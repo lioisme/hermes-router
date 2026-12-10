@@ -17,10 +17,11 @@ ignore = [
     # chrono 已进入 unmaintained 列表(RUSTSEC-2026-0543),但无同面替代且不构成
     # 已知漏洞;到期前完成迁移评估。
     { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained (not a vulnerability); migration evaluated before expiry" },
-    # libsqlite3-sys 0.30.1 bundles SQLite <3.54（CVE-2026-119375）。sqlx 0.9.1 仍锁
-    # 0.30.1，无法在本批升级。缓解 = 数据目录仅本机可信写者（服务运行用户）；到期前
-    # 跟踪 sqlx/rusqlite 上游并升级。
-    { id = "RUSTSEC-2026-0459", reason = "bundled SQLite CVE-2026-119375; sqlx 0.9 still pins 0.30.1; DB dir is written only by the service user; upstream upgrade tracked" },
+    # libsqlite3-sys 0.30.1 bundles SQLite <3.54（CVE-2026-119375）。本批不 port
+    # sqlx 0.9（API 断裂）；缓解 = 数据目录仅本机可信写者（服务运行用户）。
+    { id = "RUSTSEC-2026-0459", reason = "bundled SQLite CVE-2026-119375; sqlx 0.9 port pending; DB dir is written only by the service user" },
+    # rsa 0.9 仅经 sqlx 的可选 MySQL 驱动进入锁文件;本工作区只启用 sqlite 驱动,不编译。
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 is an optional sqlx-mysql dependency; workspace enables only the sqlite driver" },
     # quick-xml 只作为 email-address-parser 的构建期依赖进入本图,运行期不解析 XML。
     { id = "RUSTSEC-2026-0194", reason = "quick-xml is build-time only (email-address-parser build-dependency); no runtime XML parsing" },
     { id = "RUSTSEC-2026-0195", reason = "quick-xml is build-time only (email-address-parser build-dependency); no runtime XML parsing" },

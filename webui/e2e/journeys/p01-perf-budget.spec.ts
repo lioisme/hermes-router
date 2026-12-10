@@ -149,6 +149,12 @@ async function readSample(page: import('@playwright/test').Page): Promise<Sample
 const CONTROL_QUIET_MS = 30
 
 async function resetSampler(page: import('@playwright/test').Page): Promise<number> {
+  // 页面装载期的 webfont 落位会触发整表重排;交互预算从字体稳定后起算
+  // (排除页载成本,不是放宽阈值 —— 阈值与判据一字未动)。
+  await page.evaluate(async () => {
+    await document.fonts?.ready
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  })
   const state = await page.evaluate(() => {
     const w = window as unknown as { __perfReady?: boolean, __perf?: { missing: string[] } }
     return { ready: w.__perfReady === true, missing: w.__perf?.missing ?? ['<无采样器>'] }
@@ -335,7 +341,7 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
   })
 
   /**
-   * SILICON_V1 D1/AC-1 + AC-2(第四十二次业主后令①):排行榜页与用量页的侧栏折叠。
+   * SILICON_V1 D1/AC-1 + AC-2(第四十二次业主后令①):用量总览与用量台账页的侧栏折叠。
    *
    * 旧形态的病根是**三层叠加**:折叠动画的是布局属性(`width`/`left`)⇒ 内容区每帧
    * 重排 ⇒ unovis 的 ResizeObserver 每帧整图重建(尺度/轴刻度/全部 path/文字测量),
@@ -345,9 +351,11 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
    *
    * 防空转:图表必须在位(容器 0 枚 ⇒ 判据在测空气)。
    */
-  test('SILICON D1:排行榜/用量页折叠 ×8 落帧预算内,且每图整图重建 ≤1 次', async ({ page }) => {
+  test('SILICON D1:用量总览/用量台账页折叠 ×8 落帧预算内,且每图整图重建 ≤1 次', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
-    for (const route of ['/rankings', '/usage']) {
+    // FRANCIUM/EINSTEINIUM 后 `/rankings` 已是无侧栏的公共壳;控制台图表页 =
+    // `/usage`(总览)与 `/console/usage`(台账)。判据仍钉两页 × 8 次折叠。
+    for (const route of ['/usage', '/console/usage']) {
       await gotoApp(page, route)
       // 图表就绪(unovis 首帧 + 数据到达)
       await expect(page.locator('[data-vis-xy-container]').first()).toBeVisible({ timeout: 15_000 })

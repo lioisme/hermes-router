@@ -1,0 +1,18 @@
+# cargo-audit scoped exceptions (cargo-deny remains the primary gate).
+[advisories]
+ignore = [
+  # libsqlite3-sys 0.30.1 bundles SQLite < 3.54.0. The advisory requires opening a
+  # database together with a crafted sibling -wal written by a less trusted party.
+  # Hermes Router keeps its SQLite file, WAL and master keys in one trusted data
+  # directory with one writer; no untrusted party can write the WAL. Revisit when
+  # sqlx 0.9 (which allows libsqlite3-sys 0.39) is adopted.
+  "RUSTSEC-2026-0459",
+  # quick-xml is only a build-dependency of email-address-parser: it parses the
+  # parser crate's static, vendored XML tables at compile time. The vulnerable
+  # NsReader path never receives runtime or untrusted input and is not shipped.
+  "RUSTSEC-2026-0195",
+  "RUSTSEC-2026-0194",
+  # rsa 0.9.10 is an optional dependency of sqlx-mysql. This workspace enables
+  # only sqlx's sqlite driver; the MySQL driver is not compiled or shipped.
+  "RUSTSEC-2023-0071",
+]

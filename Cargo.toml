@@ -130,7 +130,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 # ── 数据(SQL 优先;默认特性 any/macros/migrate/json 与今日并集一致)────
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "derive"] }
 
 # ── 出站 HTTP 与 TLS(rustls 内嵌根,T1 单源)───────────────────────────
 # MAGPIE_ZCODE:模型同步源载荷 ≈6.7MB;显式启用 gzip/brotli 解压(feature 缺省时
