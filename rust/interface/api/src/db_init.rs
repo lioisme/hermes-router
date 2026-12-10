@@ -120,9 +120,9 @@ pub async fn init_pool(config: &Config) -> Result<SqlitePool, sqlx::Error> {
         .busy_timeout(std::time::Duration::from_millis(
             config.db_busy_timeout_ms.max(100),
         ))
-        // 单连接页缓存2MiB；映射和大临时结果不得常驻匿名内存。
+        // 单连接页缓存1.5MiB（空闲私有 RSS ≤10MiB 的余量）；映射和大临时结果不得常驻匿名内存。
         .pragma("journal_size_limit", "67108864")
-        .pragma("cache_size", "-2048")
+        .pragma("cache_size", "-1536")
         .pragma("mmap_size", "0")
         .pragma("temp_store", "FILE");
     let pool = sqlx::sqlite::SqlitePoolOptions::new()

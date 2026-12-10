@@ -396,6 +396,12 @@ impl HermesRouterContext {
         // 启动期一次性归还:初始化/播种释放的段立刻还给 OS,给空载私有 RSS
         // 留出余量(10MiB 门禁;THP 关闭后峰值只差几十 KB)。
         unsafe { libmimalloc_sys::mi_collect(true) };
+        // worker/DB 线程在启动后才分配各自的 allocator 段:等一拍再强制回收,
+        // 把空载私有 RSS 从 10.9MiB 压回预算内。
+        tokio::spawn(async {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            unsafe { libmimalloc_sys::mi_collect(true) };
+        });
         let state = self.state.clone();
         // WO-123 G-03:逐任务超时 = 所属闸周期(任务跑不过自己节奏 = 病态;
         // 硬切安全 —— 任务体全部为 sweep/巡检,DB 事务原子,中断即回滚)。
