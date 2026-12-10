@@ -684,7 +684,7 @@ function scopeObserves(): boolean {
  *
  * 实现取舍:
  *  - 档位翻转/宽度变化都**不在过渡帧重跑**:RO 回调只记宽度,
- *    宽度稳定 60ms 后一次 `syncColumns(false)` —— 逐帧调用等于把折叠动画变成重排风暴;
+ *    连续变化结束后 400ms 一次 `syncColumns(false)` —— 逐帧调用等于把折叠动画变成重排风暴;
  *  - 档位侧用**与 CSS 同一把尺**判定:容器查询里的 `rem` 以根字号解析,故
  *    阈值 = `46 × 根字号`(不是硬编码 736px;根字号可被无障碍设置放大);
  *  - `lastSig` 清空 ⇒ 即便算样式读数恰好相同,也保证这趟真的走完(而不是被
@@ -718,13 +718,13 @@ function onHostResize(entries: ResizeObserverEntry[]): void {
     return
   }
   // 同档位宽度变化（侧栏折叠 / 分窗）：百分比列宽已随容器同帧折算，
-  // 过渡期间零 JS 写入；宽度稳定 60ms 后再落一次 px 事实。
+  // 过渡期间零 JS 写入；连续折叠/缩放结束后 400ms 再落一次 px 事实（百分比已实时跟随）。
   if (lastContainerPx != null && Math.abs(w - lastContainerPx) < 1) return
   lastContainerPx = w
   scheduleSettle()
 }
 
-/** 过渡落定后的单次分配（每次 resize 重置，最后一帧后 60ms 执行）。 */
+/** 过渡落定后的单次分配（每次 resize 重置，最后一帧后 400ms 执行）。 */
 function scheduleSettle(): void {
   if (settleTimer) clearTimeout(settleTimer)
   settleTimer = setTimeout(() => {
@@ -732,7 +732,7 @@ function scheduleSettle(): void {
     // 过渡期间零 JS 写入：宽度稳定后一次落定（列宽 + 断点档的表头/格元数据）。
     lastSig = ''
     syncColumns(false)
-  }, 60)
+  }, 400)
 }
 
 watch(showSecondary, () => {
