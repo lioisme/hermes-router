@@ -243,9 +243,72 @@ jobs:
   # (`scripts/validation/e2e_run.mjs` 起网关 + mock 上游 + 播种),「全矩阵绿」因此
   # 是一次性动作而非持续门禁。本 job 复用同一入口(不另造 `webServer` 第二份启动路径:
   # 引导器还要 mock 上游与 SMTP sink,`webServer` 覆盖不了 ⇒ 会是半件门禁)。
+  e2e-perf:
+    name: WebUI e2e perf lane (p01, 24.04)
+    runs-on: ubuntu-24.04
+    needs: [webui, rust]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+
+      # 网关二进制内嵌 SPA(rust-embed 编译期读 webui/dist ⇒ 必须先有工件)
+      - name: build gateway binary (debug)
+        run: cargo build -p hermes-router-server
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hermes-router/webui/package-lock.json
+
+      - name: npm ci
+        working-directory: hermes-router/webui
+        run: npm ci
+
+      # LUTETIUM_V1 D5:journeys 全覆盖自检 —— 全部 spec 必须被某 project testMatch 覆盖,
+      # 根绝「CI 不可达孤儿测试」(m02 教训:判据存在但任何 lane 都不执行)。
+      - name: journey coverage check (LUTETIUM D5)
+        run: node scripts/validation/journey_coverage.mjs
+
+      - name: install playwright browsers
+        working-directory: hermes-router/webui
+        run: npx playwright install --with-deps chromium
+
+      - name: e2e perf lane (OSMIUM D1 · 独占 worker,帧预算判据)
+        # 帧预算测的是 CPU 让渡时序:与 4-worker 矩阵同跑时同一实现会从 82ms 涨到 262ms
+        # (判据变成在测邻居有多忙)。故独占一条 lane 先跑,矩阵步用 E2E_SKIP_PERF=1 排除该文件。
+        env:
+          PW_EXPERIMENTAL_NO_SCREENSHOT: '1'
+        run: node scripts/validation/e2e_run.mjs -- --project=p01 --workers=1
+
+      - name: upload playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-perf
+          path: |
+            hermes-router/webui/playwright-report
+            hermes-router/webui/test-results
+          retention-days: 7
   e2e:
     name: WebUI e2e (Playwright matrix)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     needs: [webui, rust]
     steps:
       - uses: actions/checkout@v4
@@ -298,13 +361,6 @@ jobs:
           else
             printf 'args=\n' >> "$GITHUB_OUTPUT"
           fi
-
-      - name: e2e perf lane (OSMIUM D1 · 独占 worker,帧预算判据)
-        # 帧预算测的是 CPU 让渡时序:与 4-worker 矩阵同跑时同一实现会从 82ms 涨到 262ms
-        # (判据变成在测邻居有多忙)。故独占一条 lane 先跑,矩阵步用 E2E_SKIP_PERF=1 排除该文件。
-        env:
-          PW_EXPERIMENTAL_NO_SCREENSHOT: '1'
-        run: node scripts/validation/e2e_run.mjs -- --project=p01 --workers=1
 
       - name: e2e (gateway + mock upstream + seed booted by e2e_run.mjs)
         env:
