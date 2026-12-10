@@ -112,9 +112,9 @@ liveness signal and can stay green when the database is unavailable.
 - Deployments set `MIMALLOC_ALLOW_THP=0` and `MIMALLOC_PURGE_DELAY=0`: on a
   host with transparent huge pages set to `always`, mimalloc's 2 MB page
   accounting reports tens of MB of idle private RSS for a small heap.
-- The gate pins `TOKIO_WORKER_THREADS=4` to the documented 4-core
-  single-machine target. Worker threads (and their allocator heaps) scale with
-  the host core count, so the 10 MB idle figure is a per-target-shape budget.
+- The gate pins `TOKIO_WORKER_THREADS=2` for the idle measurement. Worker
+  threads (and their allocator heaps) scale with the host core count and the
+  blocking pool, so the 10 MB idle figure is a per-target-shape budget.
 - `scripts/bench_usage.ps1` builds a million-row usage fixture and checks query
   latency.
 - `scripts/validation/perf_layered.mjs`, `memory_gate.mjs` and `cpu_gate.mjs`

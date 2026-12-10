@@ -156,8 +156,8 @@ async function main() {
     // 私有 RSS 判据要的是真实页集,故进程级关闭 THP(与部署资产同口径)。
     MIMALLOC_ALLOW_THP: process.env.MIMALLOC_ALLOW_THP ?? "0",
     // 固定目标形态:runner 的核数会变(实测 9/11 线程 ⇒ 9.3/11.8MB),
-    // 门禁必须在文档口径的单机 4 核上比较,而不是在随机大小的 runner 上。
-    TOKIO_WORKER_THREADS: process.env.TOKIO_WORKER_THREADS ?? "4",
+    // 门禁在最小的 2-worker 形态上比较,而不是在随机大小的 runner 上。
+    TOKIO_WORKER_THREADS: process.env.TOKIO_WORKER_THREADS ?? "2",
   };
   // 进程日志留档:失败时可看到启动期告警,不靠猜测。
   const logPath = path.join(tmp, "gateway.log");

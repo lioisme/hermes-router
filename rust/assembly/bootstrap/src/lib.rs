@@ -399,7 +399,7 @@ impl HermesRouterContext {
         // worker/DB 线程在启动后才分配各自的 allocator 段:等一拍再强制回收,
         // 把空载私有 RSS 从 10.9MiB 压回预算内。
         tokio::spawn(async {
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
             unsafe { libmimalloc_sys::mi_collect(true) };
         });
         let state = self.state.clone();
