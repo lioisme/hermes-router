@@ -32,4 +32,6 @@ regexes = [
   '''0011223344556677889900aabbccddee0011223344556677889900aabbccddee''',
   '''fedcba98765432100123456789abcdeffedcba98765432100123456789abcdef''',
   '''header\.eyJzdWIiOiIxIn0\.sig[01]''',
+  # core 测试向量:假 SDK 签名(非凭据);审计任务用本仓配置扫描 hermes-core。
+  '''Signature=6969939baf09073a7dbdba685002c30c51ae60cdb8182c6c9e060eb068c50f31''',
 ]

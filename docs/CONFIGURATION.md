@@ -72,6 +72,7 @@ Unknown keys are ignored. Environment variables take precedence over the file.
 | `HERMES_ROUTER_RETENTION_*_DAYS` | per table | TTL for marketing/audit/operational rows |
 | `RUST_LOG` | `info` | Tracing filter |
 | `HERMES_ROUTER_ALLOC_STATS` | unset | Any non-empty value emits an allocator/memory diagnostics line every 60s |
+| `MIMALLOC_ALLOW_THP` | `0` in deployment assets | Disable transparent huge pages for this process (2 MB RSS accounting inflates idle private memory) |
 | `MIMALLOC_PURGE_DELAY` | `0` in the root compose and `.env.example`; unset = mimalloc default | Eager purge delay in ms |
 
 Retired keys such as `ADMIN_EMAIL` and `ADMIN_PASSWORD` are kept only as

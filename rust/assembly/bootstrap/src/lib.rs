@@ -393,6 +393,9 @@ impl HermesRouterContext {
     /// APOGEE_V1 D5.1:限流桶清扫须高频(内存有界),checkpoint 低频 ——
     /// 节奏归属随任务自声明,调度器零域感知。
     pub fn spawn_maintenance(&self) {
+        // 启动期一次性归还:初始化/播种释放的段立刻还给 OS,给空载私有 RSS
+        // 留出余量(10MiB 门禁;THP 关闭后峰值只差几十 KB)。
+        unsafe { libmimalloc_sys::mi_collect(true) };
         let state = self.state.clone();
         // WO-123 G-03:逐任务超时 = 所属闸周期(任务跑不过自己节奏 = 病态;
         // 硬切安全 —— 任务体全部为 sweep/巡检,DB 事务原子,中断即回滚)。
