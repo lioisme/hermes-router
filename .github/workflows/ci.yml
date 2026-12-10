@@ -555,7 +555,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build image (source multi-stage)
         run: docker buildx build --load --build-context hermes-core=../hermes-core -t hermes-router-gateway:ci .
       - name: Smoke (compose up + health)
