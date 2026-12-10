@@ -149,12 +149,6 @@ async function readSample(page: import('@playwright/test').Page): Promise<Sample
 const CONTROL_QUIET_MS = 30
 
 async function resetSampler(page: import('@playwright/test').Page): Promise<number> {
-  // 页面装载期的 webfont 落位会触发整表重排;交互预算从字体稳定后起算
-  // (排除页载成本,不是放宽阈值 —— 阈值与判据一字未动)。
-  await page.evaluate(async () => {
-    await document.fonts?.ready
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  })
   const state = await page.evaluate(() => {
     const w = window as unknown as { __perfReady?: boolean, __perf?: { missing: string[] } }
     return { ready: w.__perfReady === true, missing: w.__perf?.missing ?? ['<无采样器>'] }
