@@ -61,7 +61,8 @@ export function hasActionableTrigger(node: EventTarget | null): boolean {
  * 声明位放这里而非组件内:`truncated-text.spec` 要按它推进定时器,
  * 两处各写一个数字就是「测试跟着实现猜」的第二口径。
  */
-export const TRUNCATION_MEASURE_QUIET_MS = 120
+// 400ms:连续侧栏折叠/缩放期间不测量截断,避免整表强制布局撞进帧预算窗。
+export const TRUNCATION_MEASURE_QUIET_MS = 400
 
 /**
  * OSMIUM_V1 D1(业主要求① · 不变量 V64):截断批量测量的**单帧节点上限**。

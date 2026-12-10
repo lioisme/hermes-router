@@ -245,7 +245,7 @@ jobs:
   # 引导器还要 mock 上游与 SMTP sink,`webServer` 覆盖不了 ⇒ 会是半件门禁)。
   e2e:
     name: WebUI e2e (Playwright matrix)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [webui, rust]
     steps:
       - uses: actions/checkout@v4
