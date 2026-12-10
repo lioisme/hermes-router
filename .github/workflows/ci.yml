@@ -35,7 +35,7 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -271,7 +271,7 @@ jobs:
       - name: build gateway binary (debug)
         run: cargo build -p hermes-router-server
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -340,7 +340,7 @@ jobs:
 
       # page_cards 等 SFC 解析门禁要 webui/node_modules/vue/compiler-sfc;
       # 本作业只收 dist 工件,不跑 webui 作业的 npm ci ⇒ 必须自己装一次。
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: npm ci (SFC compiler for page gates)
