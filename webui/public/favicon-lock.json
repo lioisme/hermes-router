@@ -1,0 +1,42 @@
+{
+  "source": "webui/public/icon.svg",
+  "renderer": "@resvg/resvg-js",
+  "source_sha256": "5a5bbe1cdae85883ae74b07273a701bd0852ca64ef4ab105c1a0bce6b0b313b3",
+  "files": [
+    {
+      "file": "icon-32.png",
+      "width": 32,
+      "height": 32,
+      "mode": "transparent",
+      "sha256": "70aec5fb3832023bdd2fd66dd98eeffe698a15e4a01a71e7b4704c8b76b20705"
+    },
+    {
+      "file": "icon-192.png",
+      "width": 192,
+      "height": 192,
+      "mode": "transparent",
+      "sha256": "52cb454679c7e907e2aa45f0bca4530fa56a0efd515c79598f2d3bc1f05cc542"
+    },
+    {
+      "file": "icon-512.png",
+      "width": 512,
+      "height": 512,
+      "mode": "transparent",
+      "sha256": "846315f1232bcd4d58127dd37354320453c19778983e20935d9291c42b77e244"
+    },
+    {
+      "file": "icon-512-maskable.png",
+      "width": 512,
+      "height": 512,
+      "mode": "maskable",
+      "sha256": "ae002670869c9f6d2fa503069c8cb14825bd73cc70de5f641d36cfb178f53b4a"
+    },
+    {
+      "file": "icon-touch.png",
+      "width": 180,
+      "height": 180,
+      "mode": "apple",
+      "sha256": "5c1ca675d94cb121bbd396afffbb566dab92d52321e9f8b1719e5f4f3ca13652"
+    }
+  ]
+}

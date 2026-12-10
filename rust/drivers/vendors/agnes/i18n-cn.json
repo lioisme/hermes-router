@@ -1,0 +1,22 @@
+{
+  "zh": {
+    "display_name": "AgnesAI 中国版",
+    "description": "AgnesAI 中国域接入（api.agnes-ai.cn；OpenAI 兼容，API Key）"
+  },
+  "en": {
+    "display_name": "AgnesAI 中国版",
+    "description": "AgnesAI China-region access (api.agnes-ai.cn; OpenAI-compatible, API Key)"
+  },
+  "ja": {
+    "display_name": "AgnesAI 中国版",
+    "description": "AgnesAI 中国リージョン接続（api.agnes-ai.cn、OpenAI 互換、API キー）"
+  },
+  "ko": {
+    "display_name": "AgnesAI 中国版",
+    "description": "AgnesAI 중국 리전 접속(api.agnes-ai.cn, OpenAI 호환, API 키)"
+  },
+  "pt": {
+    "display_name": "AgnesAI 中国版",
+    "description": "Acesso da região da China da AgnesAI (api.agnes-ai.cn; compatível com OpenAI, API Key)"
+  }
+}

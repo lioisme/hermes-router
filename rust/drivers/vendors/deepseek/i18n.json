@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "DeepSeek 官方 API;OpenAI 兼容 + Anthropic 兼容双原生端点"
+  },
+  "en": {
+    "description": "DeepSeek official API; dual native endpoints for OpenAI and Anthropic compatibility"
+  },
+  "ja": {
+    "description": "DeepSeek 公式 API;OpenAI 兼容 + Anthropic 兼容のデュアルネイティブエンドポイント"
+  },
+  "ko": {
+    "description": "DeepSeek 공식 API; OpenAI 및 Anthropic 호환 듀얼 네이티브 엔드포인트"
+  },
+  "pt": {
+    "description": "API oficial DeepSeek; dois pontos de entrada nativos, compatíveis com OpenAI e Anthropic"
+  }
+}

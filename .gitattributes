@@ -1,0 +1,23 @@
+# Commit default: LF everywhere, preserve CRLF for Windows-only files.
+* text=auto eol=lf
+
+# Windows-only scripts must keep their exact bytes (UTF-8 BOM + CRLF).
+*.ps1                -text
+*.bat                -text
+*.cmd                -text
+
+# Binaries
+*.png                binary
+*.jpg                binary
+*.jpeg               binary
+*.gif                binary
+*.ico                binary
+*.woff               binary
+*.woff2              binary
+*.ttf                binary
+*.db                 binary
+
+# 抓包 golden 必须**逐字节保真**:HTTP 报头的行分隔符是 CRLF,而 `* text=auto eol=lf`
+# 会把入库 blob 归一成 LF ⇒ 新检出上 `include_str!` 的 golden 与出站字节不再相等
+# (实测:HEAD 的 blob 545 B → 530 B,NEPTUNIUM_V1 D9 首提交即踩到)。故显式关掉归一化。
+rust/drivers/vendors/opencode/fixtures/* -text

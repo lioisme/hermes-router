@@ -1,0 +1,29 @@
+[package]
+name = "hermes-router-driver-opencode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+description = "OpenCode 标准开放接入(Zen/Go;OpenApi)· Hermes Router 直属驱动"
+
+[dependencies]
+hermes-core-primitives.workspace = true
+hermes-core-drivers.workspace = true
+hermes-core-protocol-openai-completions.workspace = true
+hermes-core-protocol-anthropic-messages.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+inventory.workspace = true
+
+[dev-dependencies]
+# 既有 #[tokio::test] 的 macros/rt 特性此前依赖 workspace 特性统一;
+# 补齐 dev-deps 使 crate 隔离(-p)测试自洽(ORION_V1 D3 随手修复)
+tokio = { workspace = true, features = ["rt"] }
+# NEPTUNIUM_V1 D9d:live 探针消费 StreamHandle 的流式腿(其余 vendor crate 同惯例;
+# 已在本 workspace 依赖树内,零新增供应链面)
+futures.workspace = true

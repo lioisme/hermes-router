@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "Moonshot AI(Kimi)开放平台;Chat Completions + Responses + Anthropic 兼容三原生端点"
+  },
+  "en": {
+    "description": "Moonshot AI (Kimi) open platform; native Chat Completions, Responses, and Anthropic-compatible endpoints"
+  },
+  "ja": {
+    "description": "Moonshot AI(Kimi)オープンプラットフォーム;Chat Completions + Responses + Anthropic 互換のトリプルネイティブエンドポイント"
+  },
+  "ko": {
+    "description": "Moonshot AI(Kimi) 오픈 플랫폼; Chat Completions + Responses + Anthropic 호환 트리플 네이티브 엔드포인트"
+  },
+  "pt": {
+    "description": "Plataforma aberta Moonshot AI (Kimi); endpoints nativos para Chat Completions, Responses e compatibilidade com Anthropic"
+  }
+}

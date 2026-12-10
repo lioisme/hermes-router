@@ -1,0 +1,188 @@
+<div align="center">
+
+<img src="icon.svg" alt="Hermes Router" width="96" />
+
+# Hermes Router
+
+**셀프 호스팅, OpenAI 호환 멀티 프로바이더 AI 게이트웨이 — 단일 Rust 바이너리.**
+
+[![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
+[![Release](https://img.shields.io/badge/release-v0.0.1-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
+[![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
+
+[![QQ Group](https://img.shields.io/badge/QQ-469178665-12B7F5?style=flat&logo=tencentqq&logoColor=white)](https://qm.qq.com/q/4nVsqngg1y)
+[![Telegram](https://img.shields.io/badge/Telegram-Join-26A5E4?style=flat&logo=telegram&logoColor=white)](https://t.me/+yLS1NDNlAbVmMThl)
+
+[English](README.md) | [简体中文](README.zh-CN.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [Português](README.pt.md)
+
+</div>
+
+> **이름 안내** — Hermes Router는 독립적인 셀프 호스팅 AI 게이트웨이입니다.
+> Hermes Agent 또는 “Hermes”라는 이름을 사용하는 다른 제품·프로젝트와
+> 제휴, 보증, 관련이 없습니다. 이름이 같은 것은 우연입니다.
+
+## Hermes Router를 선택하는 이유
+
+AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니다. Hermes Router는
+그 앞에 **하나의 OpenAI 호환 엔드포인트**를 둡니다 — 지갑 과금, 사용자별 API 키,
+라우팅 정책, 웹 콘솔을 갖추고 **단일 Rust 바이너리**(콘솔 내장)로 제공됩니다.
+
+- **단일 바이너리** — Rust + rustls + 내장 SQLite. Linux는 정적 musl,
+  Android는 `libc++_shared.so`를 동봉합니다. Linux, Windows, macOS, Android를
+  지원하며 Magisk 모듈도 제공합니다.
+- **투명 프록시** — 알 수 없는 요청 파라미터(추론 제어, 공급자 전용 옵션,
+  `top_k` 등)를 그대로 전달합니다. 같은 프로토콜의 본문은 재인코딩하지 않습니다.
+- **강제 과금** — 모든 추론 호출은 하나의 invoker를 거쳐 잔액 확인, 라우팅, 호출,
+  계량, 기록을 수행합니다. 우회할 수 없습니다.
+- **운영자 중심** — `/metrics`, request ID가 포함된 구조화 로그, 런타임 설정,
+  SQLite 단일 작성자 안전성, 기존 데이터베이스를 위한 오프라인 schema 마이그레이션.
+
+## 스크린샷
+
+| 사용량 개요 | 청구 |
+|---|---|
+| ![사용량 개요](docs/assets/usage.png) | ![청구](docs/assets/billing.png) |
+
+| 시장 관측 |
+|---|
+| ![시장 관측](docs/assets/rankings.png) |
+
+## 기능
+
+- **12개 자체 드라이버** — agnes, anthropic, custom, deepseek, gemini, minimaxi,
+  moonshot, ollama, openai, opencode, openrouter, zai. 등록 이름은 14개
+  (Agnes와 OpenCode가 각각 지역/요금제별 파사드 2개를 가짐). 진입 프로토콜은
+  OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, Gemini 4종.
+  `custom` 드라이버로 다른 OpenAI 호환/Anthropic/Gemini 엔드포인트에 연결할 수 있습니다.
+- **모델과 라우팅** — 플랫폼 모델을 공급자 전반의 업스트림 모델로 라우팅합니다.
+  전략: `priority_weight`, `weighted_round_robin`, `failover`, `random`,
+  `least_inflight`, `least_cost`. 엔드포인트 단위 페일오버와 프로세스 내 키 로테이션.
+- **자격 증명 상태** — 자격 증명별 상태(`active`, `cooling`, `disabled`)가
+  재시작 후에도 유지됩니다. 레거시 `retired` 행은 마이그레이션 시 `disabled`로 접힙니다. 성공한 호출은 상태 확인을 겸합니다.
+- **사용자별 API 키** — `sk-…` 키의 활성화/비활성화/삭제, 셀프서비스 reveal,
+  설정 가능한 키 개수 상한.
+- **사용량 및 과금 분석** — 호출 로그, 요약, 일별·시계열 보고서, 시간대 인식,
+  키별 귀속, 캐시 토큰 계량.
+- **지갑 경제** — micro-USD 잔액, 결제 공급자 충전, 교환 코드, 출금, 초대, 보상 캠페인.
+- **무상태 인증** — JWT access + refresh 토큰. 서버 측 세션 저장소 없음.
+  강제 로그아웃은 `token_version`을 올려 모든 세션을 무효화합니다.
+- **웹 콘솔** — Vue 3 + shadcn-vue, 라이트/다크, 5개 언어, 바이너리에 내장.
+  관리 화면은 공급자, 모델, 라우팅, 사용량, 결제, 메일, 공지, OAuth, 식별 규칙을 포함합니다.
+
+## 설치
+
+### Docker(권장)
+
+```bash
+docker run -d --name hermes-router \
+  -p 2017:2017 -v hermes-router-data:/data \
+  ghcr.io/lioisme/hermes-router:latest
+```
+
+환경 변수가 필요하지 않습니다. 데이터베이스, 마스터 키, JWT 키는 첫 시작 시
+데이터 볼륨 안에서 자동 생성됩니다. 멀티 아키텍처: `linux/amd64`, `linux/arm64`.
+
+### 릴리스 바이너리
+
+[Releases](https://github.com/lioisme/hermes-router/releases)에서 플랫폼별 아카이브를
+내려받으세요. Linux / Windows / macOS / Android × amd64 / arm64, 총 8개 타깃을
+배포합니다. Linux는 정적 musl 바이너리입니다.
+
+```bash
+tar xzf hermes-router-server-linux-amd64.tar.gz
+./hermes-router --port 2017
+```
+
+Android 아카이브에는 `libc++_shared.so`가 포함됩니다.
+`LD_LIBRARY_PATH=. ./hermes-router --port 2017`로 실행하세요.
+
+### Magisk 모듈(Android)
+
+Magisk 앱에서 `hermes-router-magisk-arm64-v8a.zip`(또는 `x86_64`)을 플래시하고
+재부팅하세요. 게이트웨이는 부팅 시 시작되며
+`/data/adb/hermes-router/server.log`에 로그를 남깁니다. 선택 설정은
+`/data/adb/hermes-router/config.env`(첫 부팅 시 기본값으로 생성)에 있습니다.
+부팅 후 `/data/adb/modules/hermes-router/verify.sh`를 실행하면 `/ready`를 확인하고
+로그 끝부분을 출력합니다.
+
+### 소스에서 빌드
+
+> 모든 Cargo 명령 전에 **프론트엔드를 먼저 빌드**하세요. 콘솔은 컴파일 시 내장되므로
+> `webui/dist`가 없으면 빌드가 실패합니다.
+>
+> `hermes-router`와 `hermes-core`를 형제 디렉터리로 두세요. 코어 리비전은
+> `.github/hermes-core-revision`에 고정되어 있습니다.
+
+```bash
+git clone https://github.com/lioisme/hermes-router.git hermes-router
+git clone https://github.com/lioisme/hermes-core.git hermes-core
+cd hermes-router
+git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
+cd webui && npm ci && npm run build && cd ..
+cargo build --release -p hermes-router-server
+# 바이너리: target/release/hermes-router
+```
+
+## 빠른 시작
+
+```bash
+./hermes-router            # http://127.0.0.1:2017
+```
+
+빈 데이터 디렉터리에서는 게이트웨이가 데이터베이스를 직접 생성하고 초기화합니다.
+브라우저에서 첫 계정을 등록하세요 — 첫 등록 사용자가 관리자가 됩니다.
+포트, 키, 세션에는 기본값이 있습니다. 재정의가 필요할 때만 `.env.example`을 참고하세요.
+
+그다음 콘솔에서 **공급자**(드라이버 + Base URL + 키), **업스트림 모델**,
+가격이 있는 **플랫폼 모델**을 만들고 계정에 잔액을 부여합니다
+(지갑 조정 또는 교환 코드). 호출용 `sk-…` 키를 만든 뒤 호출하세요:
+
+```bash
+curl http://127.0.0.1:2017/v1/chat/completions \
+  -H "Authorization: Bearer sk-…" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "my-model",
+    "messages": [{ "role": "user", "content": "Hello!" }]
+  }'
+```
+
+## 설정
+
+서버가 읽는 모든 키는 [`.env.example`](.env.example)에 설명되어 있습니다.
+우선순위: 명령줄 인자 > 환경 변수 > 설정 파일 > 기본값.
+독립 바이너리는 `--db`, `--config`, `--bind`, `--port`, `--public-base-url`,
+`--trusted-proxy`를 지원합니다. `hermes-router migrate`는 기존 데이터베이스를 위한
+일회성 schema 마이그레이션입니다. 전체 참조는
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md)를 보세요.
+
+## 프로젝트 패밀리
+
+| 저장소 | 역할 |
+|---|---|
+| [hermes-router](https://github.com/lioisme/hermes-router) | 게이트웨이 호스트: 애플리케이션 도메인, API, WebUI, 배포. |
+| [hermes-core](https://github.com/lioisme/hermes-core) | 재사용 가능한 Rust 인프라: 라우팅, 가격 계산, 사용량, 프로토콜 어댑터, 드라이버 계약. |
+
+## 문서
+
+- [문서 색인](docs/README.md)
+- [아키텍처](docs/ARCHITECTURE.md) · [코어 경계](docs/CORE_BOUNDARY.md)
+- [API](docs/API.md) · [설정](docs/CONFIGURATION.md)
+- [드라이버](docs/DRIVERS.md) · [라우팅](docs/ROUTING.md) · [과금](docs/BILLING.md)
+- [보상](docs/REWARDS.md) · [데이터](docs/DATA.md)
+- [자격 증명](docs/CREDENTIALS.md) · [프로토콜](docs/PROTOCOLS.md)
+- [운영](docs/OPERATIONS.md) · [개발](docs/DEVELOPMENT.md)
+- [WebUI](docs/WEBUI.md) · [디자인](docs/DESIGN.md) · [용어](docs/TERMS.md)
+- [변경 로그](CHANGELOG.md) · [기여 가이드](CONTRIBUTING.md) · [보안 정책](SECURITY.md)
+
+## 커뮤니티
+
+[![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
+[![Issues](https://img.shields.io/badge/issues-GitHub-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router/issues)
+
+## 라이선스
+
+[GNU Affero General Public License v3.0 only](LICENSE)(AGPL-3.0-only)로
+라이선스됩니다. 네트워크 사용자는 [hermes-router](https://github.com/lioisme/hermes-router)와 [hermes-core](https://github.com/lioisme/hermes-core) 저장소에서 대응 소스 코드를 얻을 수 있습니다.

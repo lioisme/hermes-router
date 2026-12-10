@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Telegram group
+    url: https://t.me/+yLS1NDNlAbVmMThl
+    about: Community chat (fast response for usage questions)
+  - name: 🐧 QQ group
+    url: https://qm.qq.com/cgi-bin/qm/qr?k=469178665
+    about: 中文社区交流群（469178665）
+  - name: 🔒 Security vulnerability
+    url: https://github.com/lioisme/hermes-router/security/advisories/new
+    about: Please report vulnerabilities privately (do not open an issue)

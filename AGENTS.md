@@ -1,0 +1,136 @@
+# AGENTS.md — Hermes Router engineering notes
+
+> This file is the short instruction surface for contributors and coding agents.
+> Public documentation starts at `docs/README.md`.
+
+## Repository layout
+
+Two repositories, side by side:
+
+- `hermes-router/` — gateway host: application domains, HTTP API, WebUI,
+  deployment assets.
+- `hermes-core/` — reusable Rust infrastructure: routing, pricing, usage,
+  protocol adapters and driver contracts.
+
+Keep `hermes-core/` as a sibling checkout pinned to
+`.github/hermes-core-revision`. The host `Cargo.toml` uses relative path
+dependencies, so the build fails without it.
+
+The 12 first-party vendor drivers live in `rust/drivers/vendors/`. The bundle
+crate `rust/drivers/bundle` is the single wiring point: adding or removing a
+driver means changing the bundle dependency lines, its `extern crate` lines, and
+the root workspace members/dependencies together.
+
+## Build and test
+
+The frontend build is a compile-time dependency: `rust-embed` embeds
+`webui/dist` into the binary. Build it first on a fresh clone.
+
+```bash
+cd webui && npm ci && npm run build && cd ..
+
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace -j 2
+```
+
+`-j 2` is a memory budget, not a habit: parallel linking can exhaust memory.
+
+Public gates:
+
+```bash
+node scripts/validation/license_consistency.mjs .
+node scripts/validation/doc_refs.mjs .
+node scripts/validation/public_hygiene.mjs . --brand --baseline --forbidden
+node scripts/validation/driver_set.mjs .
+node scripts/validation/modelvendor_parity.mjs
+node scripts/validation/icon_contrast.mjs .
+node scripts/validation/secret_input_single_eye.mjs .
+node scripts/lobe_assets.mjs --check
+node tools/boundary/check.mjs
+node tools/boundary/check_metadata.mjs
+```
+
+Frontend checks:
+
+```bash
+cd webui && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build && cd ..
+```
+
+A red gate is a finding, not an obstacle: identify whether it is a measurement
+error, a moved carrier, or a real defect before changing it. Never lower a
+threshold, delete a test, or invent a baseline to make a gate green.
+
+## Configuration and runtime
+
+- Default port: `2017`; default bind: `0.0.0.0`; default database:
+  `hermes-router.db`. Ports are project facts — do not silently change them.
+- Configuration precedence: CLI arguments > environment variables > config file
+  > defaults. See `.env.example` and `docs/CONFIGURATION.md`.
+- `hermes-router migrate` performs the one-shot schema migration for existing
+  databases. Migrations run before serving traffic.
+- SQLite runs in WAL mode: concurrent reads, serialized writes. **One process /
+  one container per database.** A second writer will hit `database is locked`.
+  Do not switch journal mode at runtime.
+- The master key (`hermes-router.secret`) and JWT key
+  (`hermes-router.jwt-secret`) live next to the database. Back them up; never
+  commit them.
+- Data directories and `hermes-router.db` are not caches. Do not delete them.
+
+## Secrets and public hygiene
+
+- Secrets belong in `.env` only (gitignored). Never put them in docs, source,
+  commits, issue reports, or logs.
+- `*.secret` and `*.jwt-secret` master-key files must never be committed.
+- Public docs and source must not mention private sibling repositories or
+  baseline-source projects. `public_hygiene.mjs` enforces this.
+- Public documentation is English; the four README translations (Simplified
+  Chinese, Japanese, Korean, Portuguese) mirror the English source.
+
+## Git and commits
+
+- Work on `main` unless a change explicitly needs isolation.
+- Stage files by name; do not use `git add -A`.
+- Do not bypass hooks with `--no-verify`, rewrite pushed history with
+  `--force`, or run `git reset --hard`.
+- Use a temporary identity for commits if the machine has no global Git
+  identity; do not write repository-level identity config.
+- Pushing and tagging are outward-facing actions; make sure they are intended.
+
+## Documentation map
+
+| Fact | Address |
+|---|---|
+| Documentation index | `docs/README.md` |
+| Architecture and domain ownership | `docs/ARCHITECTURE.md` |
+| Host / core boundary | `docs/CORE_BOUNDARY.md` |
+| HTTP API and conventions | `docs/API.md` |
+| Configuration keys | `docs/CONFIGURATION.md` + `.env.example` |
+| Driver contract and catalog | `docs/DRIVERS.md` |
+| Routing policies | `docs/ROUTING.md` |
+| Wallet, pricing and ledger | `docs/BILLING.md` |
+| Rewards, gates and quota cards | `docs/REWARDS.md` |
+| Credential security and lifecycle | `docs/CREDENTIALS.md` |
+| Protocol conversion and modalities | `docs/PROTOCOLS.md` |
+| Deployment, backup, metrics | `docs/OPERATIONS.md` |
+| Data lifecycle and archives | `docs/DATA.md` |
+| Build, tests, gates | `docs/DEVELOPMENT.md` |
+| Web console | `docs/WEBUI.md` |
+| Design tokens | `docs/DESIGN.md` |
+| Vendored UI modifications | `docs/VENDORED_UI.md` |
+| Terminology | `docs/TERMS.md` |
+
+## Deployment
+
+The single-machine Docker deployment entry point is
+`powershell -File scripts/deploy.ps1` (see `deploy/README.md`). It builds the
+frontend, cross-compiles the static binary, pushes it to the server, assembles a
+`FROM scratch` image, and runs a health gate with automatic rollback. Do not
+compile or pull images on the server as part of a release.
+
+## Windows / PowerShell notes
+
+- Keep `.ps1` files containing non-ASCII text as UTF-8 with BOM; losing the BOM
+  causes silent mis-encoding on Windows.
+- On Linux, run PowerShell scripts with an explicit `pwsh -NoProfile -File …`
+  invocation.

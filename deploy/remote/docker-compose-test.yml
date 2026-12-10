@@ -1,0 +1,46 @@
+# Test-leg compose (server side; same recipe as deploy/docker-compose.yml).
+# Same FROM scratch image and container guard rails as production. Differences:
+#   1. container name hermes-router-test, host port 2018 (the container still
+#      listens on 2017; the host mapping changes, not the project default);
+#   2. independent data directory ./db = independent persistent database;
+#      never share a SQLite file with production (one writer per database);
+#   3. no host 2017 mapping, so it does not collide with production.
+# Managed by deploy/remote/apply-test.sh (database guard → binary swap → health
+# gates on 2018). A scratch image has no shell, so liveness is checked from the
+# host with curl http://127.0.0.1:2018/ready.
+services:
+  hermes-router-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hermes-router-test:local
+    container_name: hermes-router-test
+    restart: unless-stopped
+    ports:
+      - "2018:2017"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "2017"
+      BIND_ADDR: "0.0.0.0"
+      DATABASE_URL: "/data/hermes-router.db"
+      DB_MAX_CONNECTIONS: "8"
+      # The test leg is a persistent staging instance. The deployment role is
+      # surfaced by /ready, /health and the public config; the console shows the
+      # staging badge. The production leg leaves the role at standalone.
+      HERMES_ROUTER_DEPLOYMENT_ROLE: "staging"
+      # Use the real LAN address of the test host so OAuth redirects and
+      # identity cookies are reachable. Replace this placeholder in your
+      # deployment .env; deploy.ps1 also writes the live value.
+      HERMES_ROUTER_PUBLIC_BASE_URL: "http://your-test-host.example:2018"
+      HERMES_ROUTER_TRUSTED_PROXIES: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7"
+    mem_limit: 1536m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    volumes:
+      # Relative to this compose file: ~/hermes-router-test/db.
+      - ./db:/data

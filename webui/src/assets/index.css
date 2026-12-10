@@ -1,0 +1,613 @@
+
+/* CAESIUM_V1 D8(业主要求⑧ · V50 首帧稳定):删掉此前的 Google Fonts 远程 @import
+   (family=Inter,而 `--font-sans` 用的是本地 'Inter Variable')。三重理由:
+   ① 远程 @import 是**渲染阻塞**资源 = 刷新白帧的来源之一;② `display=swap` 必然 FOUT
+   (字形换发 = 文字重排);③ 离线/内网部署与隐私。本地 `@fontsource-variable/inter`
+   才是唯一字体来源 —— 同族两份来源本身就是缺陷。 */
+@import "@fontsource-variable/inter";
+
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn-vue/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    /* CREST_V1 D6:显式 CJK 回退栈(Inter 无中日韩字形;缺省回退随平台落到
+       SimSun/宋体观感差;链 = 各平台现代无衬线 CJK 字体,再落系统 sans-serif) */
+    --font-sans: 'Inter Variable', 'PingFang SC', 'Hiragino Sans GB',
+        'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC',
+        'Noto Sans JP', 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo',
+        sans-serif;
+    --font-heading: var(--font-sans);
+    /* STACK_V1 TK-02(等宽轨单源):`font-mono` 全站用 **108 处 / 30 文件** 而本仓
+       从未定义 `--font-mono` ⇒ 直吃 Tailwind 缺省栈,而 `docs/DESIGN.md` 另写一份
+       (含 Cascadia/JetBrains)—— 字族权威出现三处。本行是唯一声明位:
+       列「本机已装的现代等宽族」(零网络字体,与 A9 自托管纪律不冲突),
+       DESIGN.md 改引用不重述(门禁 = 等宽族名只允许出现在此处)。 */
+    --font-mono: 'JetBrains Mono', 'Cascadia Mono', ui-monospace, 'SF Mono',
+        Menlo, Consolas, 'Liberation Mono', monospace;
+    /* STACK_V1 HS-01(字号 ramp 单源):业务面曾有 **30 处** arbitrary 字号
+       (13px 档 18 处 / 11px 档 7 处 / 10px 档 5 处),任意值在 Tailwind v4 里**拿不到
+       配套行高**(`.text-xs` 编译成
+       `font-size:var(--text-xs); line-height:var(--tw-leading,var(--text-xs--line-height))`),
+       ⇒ 字号是本地新造的两档、行高却继承父级,邻格行节奏不齐且改一处不能全站随动。
+       `--text-*` 是官方唯一的字号扩展位,注册后 `text-md`/`text-2xs` 天然成对带行高。
+       10px 一律并入 2xs(11px)—— 向上收是可读性,不是审美偏好。
+       (注释刻意不写被禁字面量原形 —— 臂 HS-01a 扫的就是本目录,共词即自触发,在册教训。) */
+    --text-md: 0.8125rem;
+    --text-md--line-height: 1.25rem;
+    --text-2xs: 0.6875rem;
+    --text-2xs--line-height: 1rem;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    /* IRIDIUM D4(V43):品牌令牌;旧深蓝令牌已随「文本面用深蓝」的分工退役
+       —— 一枚品牌色 = 一个色相,管理员只填一个值,不该出现第二套 hues。 */
+    --color-brand: var(--brand);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-success: var(--success);
+    --color-warning: var(--warning);
+    --color-info: var(--info);
+    /* STACK_V1 TK-06(状态色「墨档」成对):`--success/--warning/--info` 是**图形档**
+       (点、进度条、色块 —— 3:1 非文本判据即可),被当文字用就是实测 2.93:1/4.07:1
+       不过 AA 的那批位点。`*-foreground` = 官方成对约定(`theming.md` 新增令牌必带前景支、
+       `main.css` 的 `--selection` + `--selection-foreground` 同型),语义 =
+       「坐在该状态色(含 10% 叠底)上、且在卡面上仍可读」的前景色。
+       取值经 `_scan/contrast_check.mjs` 复算(CSS Color 4 → 线性 sRGB → WCAG),
+       两档 × 两承载面(卡面 / 卡+10% 叠底)全部 ≥4.5:1 —— 台账 TK-06 记的数字。 */
+    --color-success-foreground: var(--success-foreground);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-info-foreground: var(--info-foreground);
+    /* FRANCIUM_V1 D1(令③):方向语义令牌 —— 红涨绿跌 / 快绿慢红。
+       只服务方向与量价(收支/涨跌/延迟),状态色仍走 success/warning/destructive。
+       取值与 AA 前景支同色阶(亮档红 5.59:1、绿 5.59:1),不新增色相。 */
+    --color-market-up: var(--market-up);
+    --color-market-down: var(--market-down);
+    --color-latency-fast: var(--latency-fast);
+    --color-latency-slow: var(--latency-slow);
+    /* STACK_V1 TK-04:文本选中色(官方 `main.css:98-99,142-143,211-213` 同款成对令牌;
+       缺它时选中走浏览器缺省蓝 ⇒ 与品牌/状态色三轨并存)。 */
+    --color-selection: var(--selection);
+    --color-selection-foreground: var(--selection-foreground);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    /* UNHEXBIUM W3(令③):浮层/遮罩/滑杆专属令牌 —— 「控色权限一处」的载体。
+       浮层 = 全站唯一反色面(tooltip);遮罩与滑杆拇指此前裸黑/裸白。 */
+    --color-tooltip: var(--tooltip);
+    --color-tooltip-foreground: var(--tooltip-foreground);
+    --color-tooltip-muted: var(--tooltip-muted);
+    --color-overlay: var(--overlay);
+    --color-overlay-strong: var(--overlay-strong);
+    --color-slider-thumb: var(--slider-thumb);
+    /* UNPENTENNIUM D2(令②):徽标字形白/黑(主题不变量 —— 固定品牌色底上的
+       字形不随日夜间翻转,取值 = 墨/纸两端点;门禁按 WCAG 图形 3:1 逐品牌钉)。 */
+    --color-ink-black: var(--ink-black);
+    --color-ink-white: var(--ink-white);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    /* STACK_V1 TK-01:档位公式与档数照官方(`main.css:53-59` 乘式 + `2xl/3xl/4xl`)。
+       旧形态是 v3 减法式且只到 `xl` ⇒ `ui/sonner/Sonner.vue:36` 的 `rounded-2xl`
+       落 Tailwind 缺省 `1rem`,**脱钩 `--radius`**(改圆角半径时吐司不随动)。 */
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+    /* OPAL_V1 D3(第四十三次业主后令③):网格模板刻度(设计语言「间距/网格刻度」族)。
+       旧形态 = 两处 `grid-cols-[…]` arbitrary 值(UsersPage 钱包调整表单 / QuotaWindowRow
+       配额行),Tailwind 只扫**完整字面量**,值散在类名里改一处不能全站随动(与 HS-03
+       在册教训同律)。数值进主题后经 `grid-cols-(--grid-cols-*)` 消费,业务面零任意值。 */
+    --grid-cols-labelform: 10rem 1fr;
+    --grid-cols-quotarow: 4.5rem minmax(0, 1fr) auto auto;
+    /* FRONTEND_SYSTEMIZATION_V1:列表堆叠断点单源(46rem = 736px)。业务面一律
+       `@min-stack:`/`@max-stack:`,禁再写 `@min-[46rem]`;原型 CSS 的
+       `@container` 条件仍需要裸长度,故 StackTable 样式块是唯一另一处。 */
+    --container-stack: 46rem;
+}
+
+:root {
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    /* UNPENTENNIUM D2:字形端点(主题不变;亮暗两块同值,见下 .dark) */
+    --ink-black: oklch(0.145 0 0);
+    --ink-white: oklch(0.985 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    /* IRIDIUM D4(V43):动作面主色 = 品牌色(旧值近黑;暗档旧值「反转」为浅灰底深字,
+       一并取消 —— 两档都由品牌派生,配对见 `--brand-fg*` 的亮度 argmax)。 */
+    --primary: var(--brand);
+    --primary-foreground: var(--brand-fg);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    /* HORIZON_V1 D12(STK-07,a01 axe 实测):0.556 在 bg-muted(#f5f5f5)上仅
+       4.34:1,低于 WCAG AA 正文 4.5:1(14px 常规字重的次要文本全站可见)⇒ 加深到
+       0.52(≈5.0:1);暗档 0.708 对深色底已达阈,维持不动。 */
+    --muted-foreground: oklch(0.52 0 0);
+    /* UNHEXBIUM W3(令③):浮层三枚 + 遮罩两档 + 滑杆拇指 —— 唯一声明位。
+       浮层保持全站反色(日间深底浅字 / 夜间浅底深字);次级文本 = 主前景 78% 混底,
+       亮/暗均 ≥4.5:1(读数与门禁 = scripts/validation/theme_contract.mjs)。
+       遮罩亮档沿用旧 10%;暗档 60% —— 旧 `bg-black/10` 在深底上几乎不可见。 */
+    --tooltip: var(--foreground);
+    --tooltip-foreground: var(--background);
+    --tooltip-muted: color-mix(in oklab, var(--tooltip-foreground) 78%, var(--tooltip));
+    --overlay: oklch(0 0 0 / 10%);
+    --overlay-strong: oklch(0 0 0 / 80%);
+    --slider-thumb: oklch(1 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    /* GALLIUM_V1 D5(a01 axe 实测):亮档 0.577 在浅红徽标底(bg-destructive/10)
+       上对 12px 危险文本只有 4.0:1 < WCAG AA 4.5:1 ⇒ 加深到 0.52(≈4.9:1,
+       同 --muted-foreground 0.434→0.52 的先例)。暗档 0.704 对深底已达标,不动。 */
+    --destructive: oklch(0.52 0.21 27.325);
+    /* AURORA_V1:语义状态色单源(工厂化管理,业务组件禁写死调色板色);
+       低饱和低刺激取值,舒适优先 */
+    --success: oklch(0.58 0.11 155);
+    --warning: oklch(0.68 0.12 75);
+    --info: oklch(0.56 0.11 250);
+    /* TK-06 前景支(亮档):对 `--card` 白底 5.59 / 6.11 / 6.53:1,
+       对「卡 + 自身 10% 叠底」(徽标形态)5.13 / 5.60 / 5.98:1 ⇒ 正文 AA 全过。
+       图形档维持原三支(点/进度条走 3:1 非文本判据,不为一枚圆点牺牲色相辨识)。 */
+    --success-foreground: oklch(0.5 0.13 155);
+    --warning-foreground: oklch(0.5 0.12 75);
+    --info-foreground: oklch(0.48 0.12 250);
+    /* FRANCIUM_V1 D1:方向双通道(文字/图形同值)。红 = 涨/收入/慢,绿 = 跌/支出/快。 */
+    --market-up: oklch(0.52 0.21 27.325);
+    --market-down: oklch(0.5 0.13 155);
+    --latency-fast: var(--market-down);
+    --latency-slow: var(--market-up);
+    /* TK-04:选中底 = 墨,选中字 = 纸(官方缺省对;与本站「品牌只做动作」的 V43 一致,
+       不给选区再开一个色相)。 */
+    --selection: oklch(0% 0 0);
+    --selection-foreground: oklch(1 0 0);
+    /* IRIDIUM_V1 D4(业主要求④「品牌色太克制了…要应用于一个正常的范围」)= 不变量 V43,
+       **修订** CHROMA D7 的「克制令」(旧 V42)。取值仍单源 = `public/icon.svg` 登记的
+       Rust 品牌导览色(不换算 oklch,换算漂色相)。
+       ── 该上品牌色:动作与选中身份(一次性、瞬时、非语义)
+          主操作钮填充 / 开关·复选·单选「开」态 / 日历选中日与区间端点 / 多选芯片与分段选中
+          / 滑杆与单序列进度填充 / 焦点环 / 活跃度阶梯 / 跳转链接 / skip link
+       ── 不该上品牌色(越界即 `CB-07*` 与 e2e 计算值红):
+          `--destructive|success|warning|info`(状态可辨性优先:`--warning` 色相 78° 与 brand
+            约 40° 只差 38°,混用即失分辨)、`--chart-1..5`(相邻 ≥70° 契约,四序列可辨性)、
+          常驻 chrome(侧栏当前项 / Tabs 指示 / 分页当前页 / 表头 / Badge 状态位)、
+          正文与弱化文本(`--muted-foreground` 手工校到 4.5:1,染色即破)。
+       ── 分工:暗档品牌是**提亮版**,不是「换个颜色」—— 活跃度 α 阶梯(brand 的 20%~90%
+          叠在 `--card` 上)沿用亮档值则 20% 档与底几乎同亮、阶梯不可辨(CHROMA §13 实测)。
+          因此亮/暗两档各有一枚管理员覆写位(`--brand-in` / `--brand-in-dark`),
+          暗档由亮档派生(`lib/color.ts::liftForDark`),缺省串保留实测色值。
+       ── 文本配对:上品牌底的文字色按**相对亮度 argmax** 取白或近黑(`--brand-fg*`),
+          不给管理员「填了浅橙配白字」的机会 —— 与 HZ-13 图标底衬同一构造保证。 */
+    /* 四枚管理员覆写位(缺省 = 出厂实测值;`stores/ui.ts::applyBrandColor` 覆写之)。 */
+    --brand-in: #d34516;
+    --brand-in-dark: #ef6c33;
+    --brand-fg: #ffffff;
+    --brand-fg-dark: #0a0a0a;
+    --brand: var(--brand-in);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: var(--brand);
+    /* NEXUS_V2 D5:相邻在用色对色相间距 ≥70°(255→150→60→330 环回 75°);
+       chart-5 为预留位(当前零消费方)。亮暗双档仅调色相,L/C 基调不动。 */
+    --chart-1: oklch(0.55 0.18 255);
+    --chart-2: oklch(0.65 0.13 150);
+    --chart-3: oklch(0.62 0.15 60);
+    --chart-4: oklch(0.72 0.14 330);
+    --chart-5: oklch(0.62 0.19 300);
+    --radius: 0.625rem;
+    /* 统一置灰不透明度(Button 等 primitive 的 disabled/aria-disabled 档)。 */
+    --disabled-opacity: 0.5;
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.145 0 0);
+    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: oklch(0.205 0 0);
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: var(--brand);
+}
+
+.dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    /* UNPENTENNIUM D2:字形端点主题不变(与 :root 同值) */
+    --ink-black: oklch(0.145 0 0);
+    --ink-white: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    /* IRIDIUM D4:暗档主色仍 = 品牌(配对文字改深,旧「浅灰底 + 深字」的反转形态退役) */
+    --primary-foreground: var(--brand-fg-dark);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    /* UNHEXBIUM W3:暗档浮层/遮罩(浮层翻转为浅底深字;遮罩加深到 60%)。 */
+    --tooltip: var(--foreground);
+    --tooltip-foreground: var(--background);
+    --tooltip-muted: color-mix(in oklab, var(--tooltip-foreground) 78%, var(--tooltip));
+    --overlay: oklch(0 0 0 / 60%);
+    --overlay-strong: oklch(0 0 0 / 85%);
+    --slider-thumb: oklch(1 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --success: oklch(0.72 0.12 155);
+    --warning: oklch(0.78 0.12 78);
+    --info: oklch(0.70 0.11 250);
+    /* TK-06 前景支(暗档):对 `--card` oklch(.205) 10.09 / 10.84 / 9.54:1,
+       对叠底徽标 5.29 / 5.46 / 5.15:1。⚠ 亮/暗两支不可共用一支:实测现状
+       `--warning`(.68)在亮卡上只有 2.93:1,`--success`(.58)两档都不过(4.07 / 4.41)。 */
+    --success-foreground: oklch(0.8 0.13 155);
+    --warning-foreground: oklch(0.84 0.12 78);
+    --info-foreground: oklch(0.8 0.12 250);
+    /* FRANCIUM_V1 D1:暗档方向支(与 TK-06 同阶,卡面 ≥4.5:1)。 */
+    --market-up: oklch(0.704 0.191 22.216);
+    --market-down: oklch(0.8 0.13 155);
+    --latency-fast: var(--market-down);
+    --latency-slow: var(--market-up);
+    /* TK-04:暗档反向(选中底 = 纸,选中字 = 墨)。 */
+    --selection: oklch(0.922 0 0);
+    --selection-foreground: oklch(0.205 0 0);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    /* CHROMA D7 实测沿用的暗档品牌 = 亮档的**提亮版**(橙 `#ef6c33`)。
+       存在理由是 α 阶梯的物理约束:活跃度色块是 brand 的 20%~90% 叠在 `--card` 上,
+       沿用亮档 `#d34516`(Y 0.18)则 20% 档与底几乎同亮、阶梯不可辨;提亮后 Y 0.29 单调可读。
+       IRIDIUM D5:管理员只填一枚色 ⇒ 本位由其派生(`lib/color.ts::liftForDark`),
+       覆写位 `--brand-in-dark` 与缺省串同处;旧深蓝令牌(与橙不同色族)退役。 */
+    --brand: var(--brand-in-dark);
+    --ring: var(--brand);
+    --chart-1: oklch(0.65 0.17 255);
+    --chart-2: oklch(0.72 0.12 150);
+    --chart-3: oklch(0.7 0.14 60);
+    --chart-4: oklch(0.78 0.13 330);
+    --chart-5: oklch(0.68 0.18 300);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.922 0 0);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: var(--brand);
+}
+
+@layer base {
+  /* STACK_V1 DM-01(照官方 base 层三态):UA **原生控件**的绘制色调由 `color-scheme`
+     决定,与本站 `.dark` 类无关 —— 只翻类不改此位时,应用内强制暗色 + 系统浅色
+     会出现「黑页面配白底原生 select 弹层 / 拾色器 / 复选框 / 校验气泡 / 滚动条」。
+     `useColorMode` 恒挂**解析后**的 `.light`/`.dark`(emitAuto 只影响取值不影响挂类)
+     ⇒ 三态各有其主,`system` 档由 `html` 一支接管。 */
+  html {
+    color-scheme: light dark;
+  }
+  html.light {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  /* STACK_V1 TP-01(照官方 `main.css:226-229`):关掉浏览器的**合成假粗**。
+     五语下 `font-medium` 90 处 / `font-semibold` 18 处,而 Inter 可变轨只覆盖拉丁 ——
+     中日文由系统字体合成加粗,字重层级在 CJK 上并不成立(同屏「中粗」与「粗」糊成一团)。
+     `optimizeLegibility` 顺带打开连字/CJK 标点压缩(kern/license),是官方缺省面。 */
+  body {
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+  }
+  /* STACK_V1 TK-04:选区配色(缺省走 UA 蓝 ⇒ 与品牌/状态色三轨并存)。 */
+  ::selection {
+    @apply bg-selection text-selection-foreground;
+  }
+  /* ASTATINE_V1 D5（第八十四次业主令⑤）：「双眼睛」的根因一半是浏览器**原生**
+     密码揭示按钮（Edge/IE `::-ms-reveal`，Safari 的 credentials 按钮亦同族）。
+     全站密码框只允许 `PasswordInput` / `SecretTextarea` 提供的唯一眼睛；
+     原生按钮一律物理隐藏（不是叠在自定义眼睛旁边）。 */
+  input[type='password']::-ms-reveal,
+  input[type='password']::-ms-clear,
+  textarea[type='password']::-ms-reveal {
+    display: none;
+  }
+  /* STACK_V1 TK-03:标题字体轨**接上**。`--font-heading` 自 CAESIUM 期就声明了,
+     8 枚 `*Title.vue` 也一直在挂 `cn-font-heading`,而该工具类全站未定义
+     (产物 CSS 内 `.cn-` 规则 0)⇒ 「令牌零消费者 + 类名指向不存在的规则」双断链。
+     官方 `main.css:230-232` 正是这一条 base 规则。 */
+  .cn-font-heading {
+    @apply font-heading;
+  }
+  /* STACK_V1 TP-02:CJK 分语种字族(`documentElement.lang` 由 `locales::applyDocumentLang`
+     落真值)。单栈时代 `lang="ja"` 的正文先命中简中族 ⇒ 共用汉字出简中字形(业主五语
+     要求⑮的可读性面)。`:lang()` 是官方单栈的**语言分区**,不是第二套体系。 */
+  html:lang(ja) {
+    --font-sans: 'Inter Variable', 'Hiragino Sans', 'Yu Gothic', 'Noto Sans JP',
+        'Noto Sans CJK JP', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  }
+  html:lang(ko) {
+    --font-sans: 'Inter Variable', 'Apple SD Gothic Neo', 'Malgun Gothic',
+        'Noto Sans KR', 'Noto Sans CJK KR', 'PingFang SC', sans-serif;
+  }
+  /* STACK_V1 AC-02(WCAG 2.3.3「暂停、停止、隐藏」的动效侧):声明「减少动态」的
+     用户不该被弹层位移 / V51 律动环 / 侧栏滑出 / 吐司滑入打到。全站一处兜底,
+     比逐个动效加媒体查询可靠(缺省面 = 业内通用默认,官方与 reka 均未提供档位)。 */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    @apply font-sans;
+    }
+  /* HORIZON D1:页面 gutter 单源(REQ-01 MOB-08;恒定移动可用宽 = 375 − 2×16 − 2×16 = 295px,
+     桌面 1.5rem 与既有 lg 档一致)。AppShell main 与 CardContent 各持一份,禁页面自写 p-4 lg:p-6。 */
+  :root {
+    --gutter-page: 1rem;
+  }
+  @media (min-width: 64rem) {
+    :root {
+      --gutter-page: 1.5rem;
+    }
+  }
+  /* HORIZON D1 backstop(REQ-01 MOB-02):文档级零横滚兜底。⚠ 必须与 D13
+     m01 e2e 的「越界元素扫描」同时启用 —— clip 只隐藏滚动条,几何越界仍被
+     扫描捕获,防止本条掩盖真实缺陷(任务书 §8 风险第 3 条)。
+
+     OBSIDIAN D2(业主要求⑧根因):此声明原挂在 `html` 上。按 CSS Overflow 3,
+     只有当 `html` 的 overflow 为 `visible` 时 `body` 的 overflow 才传播到视口;
+     挂在 html 上使该传播链断裂,于是 reka-ui 弹层锁定滚动时
+     (`body{overflow:hidden}` + `padding-right = 视口滚动条宽`) 的补偿失配 ——
+     滚动条根本没消失,padding 变成**净位移**(实测 1440px 下打开头像菜单
+     整页左移 10px,且 body 因此成为最近滚动容器,`sticky` 头部的 scrollport
+     从视口降级 → Appbar 随页滚走)。改挂 `body`:横滚兜底效果等价(仍传播到视口),
+     而锁定补偿重新成立。禁改回 `html`。 */
+  body {
+    overflow-x: clip;
+  }
+  /* ZENITH_V1 D13:滚动条设计令牌单源 —— 细 overlay 风(thumb 与轨道留白,
+     hover 加深),亮暗双档走既有 border/muted-foreground 语义变量;
+     Firefox 走 scrollbar-width/color 单源;no-scrollbar 工具类保持覆盖能力。 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--border);
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--muted-foreground);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  /* HORIZON D3(REQ-01):卡内横滚容器触控收口 —— 滚动手势不外溢页级,
+     防「滑表顺手把整页带走」;宿主统一 data-hscroll 锚。 */
+  [data-hscroll] {
+    overscroll-behavior-x: contain;
+  }
+
+  /* SILICON_V1 D1(业主第四十二次后令①):离屏卡跳过渲染的**唯一声明位**(零 JS)。
+     `content-visibility: auto` 让视口外的卡整体跳过布局/绘制/样式;`contain-intrinsic-size`
+     给估高(≈一张 h-64 图 + 卡头),避免滚动条跳动。
+     用法:视口外的重卡(`RankingBoard` 第 2 枚起 / 页尾流动墙 / 用量页下段板块)加本类;
+     **首屏卡不加**(估高与实际不符会在首帧引入一次跳动)。 */
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 340px;
+  }
+
+}
+
+/* ── CAESIUM_V1 D7(业主要求⑦)· 不变量 V51 + PALLADIUM_V1 D3(V85):「在用 = 亮品牌环」单点律动 ─
+   环色本就指品牌(`--ring: var(--brand)`),缺陷在**触发态**:注册表副本清一色
+   `focus-visible:`(键盘启发式 ⇒ 触屏 tap 与非文本控件的鼠标点击**不命中**),
+   日历格更是零环 ⇒ 业主所见「有的有、有的没有」。修 = 按 `data-slot` 单点声明 `:focus`,
+   **不给 20+ 基元各补一份类**(`components/ui/**` 与 shadcn 基线继续逐字节零差 = V35 不破)。
+
+   ⚠ **必须留在 layer 之外**(与 D1 的 sonner 覆写同一条理由,且本条曾因此空转):
+   V51-UNLAYERED —— 本行是门禁锚点(`CA-07d` / `stack-and-focus-single-source.spec` 都指着它),
+   删词即红。Tailwind v4 的分层序是 `theme → base → components → utilities`,而「无层作者样式 > 任何层」。
+   本条写在 `@layer base` 里时,每件控件**自带的静态 utilities**(`border-input` / `shadow-xs`)
+   优先级更高 ⇒ 规则对恰好最需要它的载体(非文本控件 + 组合件容器)整片失效:
+   实测 Switch/Checkbox 聚焦后 border 仍 = `--input`,只有文本类输入框因 Chromium 对
+   text input 恒判 `:focus-visible` 才「顺带」亮环 = 业主抱怨的同形症状。
+
+   ── PALLADIUM_V1 D3(业主第十七次后令要求③:「框内有复制/测速/显隐钮时,中间的分割线也高亮,很丑」)
+   根因是**一次聚焦、两处上漆**:`[data-slot='input']:focus` 与 `[data-slot='input-group']:has(…)`
+   同在一枚 `:where()` 里 ⇒ 组内 input 自己也被画一圈 3px `box-shadow`。基元里**并没有**任何分割线
+   class(全仓 `divide-x`/`border-s` 于 `ui/` 之外零命中),业主看到的那条亮线就是内层光圈骑在与
+   addon 的接缝上。而 `InputGroupInput.vue:15` 自带的 `ring-0 shadow-none` 属 utilities 层,
+   被本条无层规则压掉 ⇒ 抑制必须由本条自己出,不能靠上游。
+   修 = **单载体律**:环只落容器。组内的 `input`/`textarea` 用 `:not(容器 后代)` 摘掉(选择器整体
+   仍在 `:where()` 内 ⇒ 特异度零变,不动 `CA-07a` 锚定串);OTP 的六格相邻 `border-y border-r`
+   是**字面**分割线(`InputOTPSlot.vue:23,24`),故只给 `data-active` 那一格上环。
+
+   `:not([aria-invalid='true'])` 是**让位**给校验红边:无层规则压过 utilities,
+   不加这道闸就会把 `aria-invalid:border-destructive`(V:错误必须可见)洗成品牌色;
+   组合件容器的无效态走 `data-invalid`(上游用该属性而非 `aria-invalid`),同一让位意图补第二道闸。
+   `input-group` 走 `:has()` 且**按元素形匹配**:库自己写的
+   `has-[[data-slot=input-group-control]:…]` 在本仓**恒不命中** —— `InputGroupInput.vue:13`
+   把 `data-slot="input-group-control"` 作为父级透传属性交给 `Input.vue`,而 `Input.vue`
+   自带 `data-slot="input"`,同名属性由组件自身取值胜出(真机实测:组内 input 的
+   `data-slot` == `input`,`[data-slot="input-group-control"]` 命中数 0)
+   ⇒ 上游那三条容器态样式(含刻意 `ring-0` 的配套)全是死规则,组合件的在用反馈必须由本站出。 */
+:where(
+    /* 单载体律:组内元素不自画上漆(`:not(A B)` = Selectors 4 复选择器,Chromium/Safari/FF 均支持) */
+    [data-slot='input']:focus:not([data-slot='input-group'] [data-slot='input']),
+    [data-slot='textarea']:focus:not([data-slot='input-group'] [data-slot='textarea']),
+    [data-slot='select-trigger']:focus,
+    [data-slot='native-select']:focus,
+    [data-slot='checkbox']:focus,
+    [data-slot='switch']:focus,
+    /* STACK_V1 AC-03:原此处另有一枚「单选组项」的 `:focus` 选择器,而本仓
+       `components/ui/` **没有该件**(全站零命中)⇒ 恒不命中 = 「规则在文件里
+       ≠ 规则会生效」的现行样本,删。将来 `shadcn add radio-group` 时按其官方
+       data-slot 名补回(门禁臂 `VS-12g` 会问这一位)。 */
+    [data-slot='slider-thumb']:focus,
+    [data-slot='calendar-cell-trigger']:focus,
+    /* OTP:六格相邻边框即字面分割线 ⇒ 只点亮活动格(PALLADIUM D3 / 业主要求③) */
+    [data-slot='input-otp']:focus-within [data-slot='input-otp-slot'][data-active='true'],
+    [data-slot='input-group']:has(:is(input, textarea):focus)
+  ):not([aria-invalid='true']):not([data-invalid='true']) {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+}
+
+/* PALLADIUM_V1 D3 的第二害:容器上环后,组内元素若仍带浏览器默认 `outline`,
+   在接缝处仍会读出一条线。容器既已是唯一载体,内层默认轮廓一律摘除(无层 ⇒ 稳定压过
+   `@layer base` 的 `outline-ring/50` 通配,且不改基元 class = V26/V35 不破)。
+
+   第三害是**实测补上的**:只做「本站不自画」并不够 —— 内层 input 的 `box-shadow` 是
+   Tailwind 的**五层合成串**(`--tw-*-shadow` + `--tw-ring-shadow` + `--tw-shadow`),
+   聚焦时其中 ring 层的**颜色**会被换成 `--ring`(真机:第 4 层由 `oklch(0.145 0 0)`
+   变成 `oklab(… / 0.5)`)。基元给 `InputGroupInput` 写的意图本就是 `shadow-none ring-0`,
+   但那三枚 utilities 会被任何无层规则压住 ⇒ 必须在此**显式落地同一意图**:
+   内层阴影轨恒零。组合件里的 input 是 `border-0 bg-transparent`,不给它任何阴影没有视觉损失,
+   而 `bg-transparent` 下 0 扩散的 ring 层会从背景里透出来 —— 这正是「分割线发亮」的残留通道。 */
+[data-slot='input-group'] :is(input, textarea) {
+  outline: none;
+  box-shadow: none;
+}
+
+/* ── CAESIUM_V1 D1 后续(不变量 V54:第三方基元的样式入口是资产)────────────────
+   样式一旦 import 进来,它带着的缺陷也就进来了。vue-sonner 2.0.9 的窄屏几何是**上游
+   算术错**:`@media (max-width:600px)` 同时写 `left: var(--mobile-offset-left)`(缺省
+   16px)与 `width: 100%` —— 固定元素三值全约束时 CSS 2.1 §10.3.7 在 LTR 下**忽略
+   `right`**,于是 360px 视口的右缘 = 16 + 360 = 376(m01 [ii] 实测)。吐司本体另有
+   左右内缩,故症状是「浮层宿主自己把页面撑出横向溢出」而非内容变形。
+   修在本站、不改库(V35 同源纪律):把宽度改成真正的「可用宽」= 100% − 左 − 右。
+   ⚠ 必须留在 layer 之外 —— Tailwind v4 的分层里「无层作者样式 > 任何层」,
+   放进 `@layer base` 会被 sonner 的无层规则直接压掉(导入序救不了优先级)。 */
+@media (max-width: 600px) {
+  [data-sonner-toaster] {
+    width: calc(100% - var(--mobile-offset-left) - var(--mobile-offset-right));
+    /* HIG:固定吐司避开 iPhone Home Indicator/圆角 */
+    --mobile-offset-bottom: calc(1rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* ── LUMEN D10 补 / D6(业主要求⑤):表单行窄屏堆叠单源 ──────────────────────
+   `docs/DESIGN.md` 早写了「≤640px 双列表单收敛为单列」,但无载体 —— 各页手抄
+   `sm:grid-cols-2`,而**固定侧宽的 flex 行**(`flex items-end gap-2` + `w-44`)
+   根本没有断点 ⇒ 375px 下 API Key 输入框被压到 15–20px 文字轨,甚至压到 0 并被
+   `html overflow-x: clip` 静默裁掉。规则要生效就必须有唯一承载体。
+   这里刻意用视口断点(`sm` = 40rem)而非 `@container`:弹层经 Portal 挂在 body 下,
+   没有 `@container/main` 祖先(`MailSendersCard.vue` 已实证过一次)。 */
+@utility form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  @media (width >= 40rem) {
+    flex-direction: row;
+    /* ── PLUMBUM_V1 D8(第七十一次业主令⑪ / 审计 PB-39)──────────────────
+       对齐轴由 `flex-end` 改 `flex-start`:底边对齐与「字段高度随内容变化」
+       是互斥约束 —— 任一枚字段的描述文案换行(如服务地址的 Base URL 规则串
+       在 pt 语下两行)或出现校验错误行,该字段整体变高,行内所有兄弟字段就被
+       它的底边**往上顶**,输入框各不在一条线上(业主原话「Base URL 下方的
+       文本太长导致向上挤压了输入框等其它组件」)。顶边对齐后,字段的
+       label/input 起点一致 ⇒ 输入框天然同线,变高只影响描述区(向下生长)。
+       动作钮(无 label)单独下沉到与输入框同线:偏移 = label 行高 + 字段
+       内间距(`ui/field` 的 `gap-3` = 0.75rem;`FieldLabel` 单行 ≈ 1.25rem)
+       = 2rem,写成具名 token 供日后统一改。 */
+    align-items: flex-start;
+
+    & > :is(button, [data-slot='button']) {
+      align-self: flex-start;
+      margin-top: var(--form-row-control-offset, 2rem);
+    }
+  }
+}
+
+
+
+/* ── PALLADIUM D9′:说明文字必须可收缩(墨不得横向溢出自己的盒)───────────────
+   `e2e/j23 [xv-stress]` 用 300 枚无空格字符压力测试弹层:说明段(`<p>`)默认只在
+   **空格/断点**处换行,遇到不可断的长串(译文里的长 URL、无空格语种、被插入的值)
+   就把整块弹层撑宽 —— 症状是弹层自己变成横滚源(业主在 IRIDIUM 要求⑤点过同族)。
+   修在**本站样式**而非 shadcn 注册表副本:基元层保持与上游逐字节零差(`shadcn_diff`),
+   机制归外移的无层/基座规则(CAESIUM V51 同一手法)。
+   PA-14 锚点串:overflow-wrap: anywhere */
+[data-slot='dialog-description'],
+[data-slot='alert-dialog-description'],
+[data-slot='sheet-description'],
+[data-slot='dialog-footer'] p,
+[data-slot='card-description'],
+/* RUTHENIUM_V1 D4:xvi-stress 实测弹层内 FieldDescription(裸 <p> 载体)
+   同样承载说明长串 ⇒ 纳入同一不可断长串闸(修类不修点) */
+/* NIOBIUM_V1 D6(V124):AlertDescription 是**上游错误串**的落点
+   (`webui/src/pages/PlaygroundPage.vue` 的 sendError、各表单的 apiErrorMessage)
+   ⇒ 同一类不可断长串闸,修类不修点。 */
+[data-slot='alert-description'],
+[data-slot='field-description'] {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+/* NIOBIUM_V1 D6(V124):弹层正文的**叶子文本**(p/div/span)必须同时「可收缩 + 可断」。
+   j23 压力档(逐叶灌 300 枚无空格字符)在 `/console/mail/scenes` 的主题查看弹层照出两形:
+   ① flex 行的 `<span>` 无 `min-width:0` ⇒ min-content = 整串 ⇒ 弹层自己变横滚源;
+   ② 裸 `<div>`/`<p>` 只在空格处换行 ⇒ 不可断长串撑宽。`whitespace-nowrap` 的键名轨
+   (`.kv-label`)按 CSS 语义优先于 `overflow-wrap` ⇒ 不受本条影响(V28 键轨契约不动)。 */
+[data-slot='dialog-content'] :is(p, div, span) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+
+/* FERRUM_V1 D2(R-07 · INV-FR-10)：「窄档弹层右缘锚定」的旧实测修法**整体退役**。
+   前史(FULLVALIDATION_V1 D6 / POLONIUM D4c):`NavigationMenuViewport.vue` 包装层
+   写死 `absolute top-full left-0`(贴导航根**左缘**),D4 把菜单移到 Appbar 右端后
+   390px 实测右缘越界 44px ⇒ 当时以本段 CSS 把 viewport 包装层改按右缘锚定。
+   现态:两档**一律** `viewport=false`(收纳窗单腿形态,基元零魔改;AppNavMenu
+   已随 UNTRIHEXIUM 令① 退役)+
+   内容层类位 `left-1/2 -ml-24`(居中锚;320..1280 全档不越界的唯一静态锚)⇒ DOM 里
+   不再有 `navigation-menu-viewport` 元素,**本条选择器已无命中面**(死代码清除,
+   防再被读成「在役修法」)。防裁判据不变:e2e `j25` 窄档内容层几何实测(390/320)。 */

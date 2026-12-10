@@ -1,0 +1,46 @@
+[package]
+name = "hermes-router-account"
+# LUTETIUM_V1 D6:平台套件独立 SemVer(ADR-D2-2;kit 版本轨与宿主解耦)
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# TH-WP-07:身份原语(store/jwt)下沉 identity-types;经兼容层消费。
+hermes-router-identity-types.workspace = true
+sqlx.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+serde.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+uuid = { workspace = true, features = ["v7"] }
+tracing.workspace = true
+parking_lot.workspace = true
+zeroize.workspace = true
+jsonwebtoken.workspace = true
+argon2.workspace = true
+rand.workspace = true
+hex.workspace = true
+# STACK_V1 S1.1:aes-gcm/sha2/base64 原语收敛 shared::crypto 单源,账户侧退役
+thiserror.workspace = true
+
+serde_json.workspace = true
+minijinja.workspace = true
+# MERIDIAN_V1 D8:邮箱准入 —— RFC 5322/6532 解析(语法与字段提取)+ 一次性
+# 域名库(5.5 万+ 域名持续维护;"禁止手写手搓"选型,选型记录)
+email-address-parser.workspace = true
+mailchecker.workspace = true
+hermes-router-mailer.workspace = true
+hermes-core-data.workspace = true
+hermes-router-oauth.workspace = true
+# HARMONY_V1 D6/D9:时间单源(shared::time)与限流原语面(shared::ratelimit)
+hermes-core-primitives.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
+tempfile.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

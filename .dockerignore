@@ -1,0 +1,9 @@
+# 构建产物在镜像内全新生成(FULL_V1 T7.2)
+webui/node_modules
+webui/dist
+
+target
+.git
+.env
+.env.*
+*.md

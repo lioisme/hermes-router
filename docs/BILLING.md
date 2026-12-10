@@ -1,0 +1,128 @@
+# Billing and the wallet economy
+
+All monetary arithmetic uses integer micro-USD. One US dollar is `1_000_000`
+micro-USD; token prices are converted with `TOKENS_PER_M = 1_000_000`.
+
+## Pricing
+
+A platform model carries five prices:
+
+| Price | Meaning |
+|---|---|
+| Input | Prompt tokens that are not cache reads |
+| Output | Completion tokens |
+| Cache read | Prompt tokens served from the upstream cache |
+| Cache write | Prompt tokens written to the upstream cache |
+| Per request | Flat price when the model uses `per_request` mode |
+
+`per_token` models combine the first four; `per_request` models use the flat
+price. Cache-write pricing for a one-hour cache is five-minute price × 1.6.
+Arithmetic is half-up integer rounding; no floating point enters the ledger.
+
+## Multipliers
+
+Prices can be scaled with parts-per-million multipliers (`1_000_000 = 1.0×`):
+
+- Consumer charge = `round(base × sale_multiplier_ppm / 1e6)`.
+- Producer credit = `round(base × purchase_multiplier_ppm / 1e6)`.
+
+The database and admin write paths enforce `purchase ≤ sale`. A model cannot pay
+its producer more than it charges its consumer.
+
+## Wallet and holds
+
+- `wallets` stores the user balance in micro-USD.
+- `wallet_transactions` is append-only; each row has one of six kinds:
+  `topup`, `adjust`, `usage`, `producer_income`, `withdraw`, `redeem`.
+- `wallet_holds` freezes an estimated amount for the duration of a call.
+- The request transaction writes the call record and one durable
+  `settlement_outbox` intent; it never writes a wallet or ledger row. A single
+  settlement worker claims intents in order and posts the wallet transaction,
+  the double-entry ledger entries and the hold settlement in its own
+  transaction. The call record receives the settlement projection afterwards.
+- Intents retry with backoff and are parked as `dead` after ten attempts for
+  operator replay. Settlement is therefore eventually consistent within
+  seconds; the hold plus the pending-intent reservation keep the balance gate
+  conservative in the meantime.
+- If the final cost exceeds the hold, the difference is recorded as
+  `unbilled_micros`; the response is not failed after the fact.
+
+A call is rejected with HTTP 402 before upstream contact when the balance gate
+fails and no quota card covers it. See [ROUTING.md](ROUTING.md).
+
+## Payer and payee
+
+| Model tier | Payer | Payee |
+|---|---|---|
+| `free` / `test` | Platform wallet | Producer, or platform if there is no producer |
+| Normal | User wallet | Producer if the credential belongs to another user; otherwise platform |
+
+A producer is the user who submitted the upstream credential and does not own the
+calling instance. Producer earnings are credited to that user's wallet.
+
+## Top-ups and payment providers
+
+- `wallet_topups` records a top-up intent with `topup_no`, USD amount, provider
+  amount, status and checkout carrier.
+- `payment_providers` stores provider configuration and encrypted secrets.
+- `payment_notify_attempts` records callback attempts for diagnostics.
+- A callback is signature-verified before any write. Settlement is idempotent:
+  replaying a valid callback does not credit twice.
+- Admin routes can query the PSP for an order, settle it manually or cancel it.
+
+The built-in adapter families are GMPay (HMAC-SHA256, form-urlencoded outbound,
+GET or JSON callback), EPay (MD5-key-append signature), WeChat Pay APIv3 and
+Alipay OpenAPI. Additional payment adapters follow the same provider-neutral
+interface.
+
+## Redeem codes, withdrawals and platform account
+
+- `wallet_redeem_codes` and `wallet_redeem_code_claims` implement code issuance
+  and claims. A code is single-use by default; `max_uses` can be configured from
+  1 to 100000. Codes are stored encrypted at rest.
+- `withdrawal_orders` records user withdrawal requests; admins pay or reject
+  them. Withdrawals debit the wallet and the platform account symmetrically.
+- `platform_wallet` and `platform_wallet_transactions` are the platform's own
+  account. `platform_receivables` tracks amounts owed to the platform.
+- There is no stored conservation baseline and no periodic reconciliation.
+  Every wallet mutation writes the balance, the statement row and its
+  double-entry legs inside one `BEGIN IMMEDIATE` transaction; redeem escrow is
+  frozen/released symmetrically with the platform wallet in the same
+  transaction.
+
+Platform minting is admin-only and audited. Requests at or above 1000 USD require
+a second approval; the daily cumulative limit is 10000 USD; insufficient reserves
+return HTTP 422.
+
+## Rewards and quota cards
+
+Reward campaigns currently grant quota cards only (`reward_items.item_kind` is
+`quota_card`); wallet credit and model access are not reward item types:
+
+- `reward_tasks`, `reward_items`, `reward_gates`, `reward_drops`,
+  `reward_claims`, `reward_task_*`, `reward_drop_*`.
+- `quota_cards`, `quota_card_models`, `quota_card_usage`.
+
+A quota card covers eligible model calls before the balance gate. Settlement
+consumes the card by actual token usage and records the consumption. Cards are
+not money; they never enter the wallet ledger.
+
+## Ledger
+
+`ledger_accounts`, `ledger_balances`, `ledger_entries` and
+`ledger_transactions` form the double-entry book. `hermes-router-ledger` is the
+only writer of money movements. Business code asks the ledger to post a
+transaction; it does not update balances directly. There is no periodic
+integrity or reconciliation patrol: the invariants are enforced by the write
+transactions and database constraints, not repaired after the fact.
+
+Retired table `ledger_holds` has been removed. `settlement_outbox` is now the
+live asynchronous settlement queue, not a retired shell.
+
+## What does not exist
+
+There are no subscription plans, plan multipliers, quota windows or model-level
+concurrency limits. `resolve_billing` only reads the standard price and the
+balance gate; a previous subscription engine has been removed. There is no
+stored economy-conservation baseline, no usage rollup rebuild endpoint and no
+wallet/ledger reconciliation endpoint.

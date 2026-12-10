@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="%DEFAULT_LANG%">
+  <head>
+    <meta charset="UTF-8">
+    <!-- IRIDIUM D12(业主要求⑫)+ VANADIUM_V1 D2(第二十一次后令①「标准规范的网站图标」):
+         同一份徽标的多档呈现 —— SVG(现代浏览器)→ 32/192 PNG(爬虫与旧浏览器缺档)
+         → apple-touch-icon(iOS/macOS;缺它时 Safari 拿**网页截图**当图标)。
+         `manifest` 走**运行期端点** `/manifest.webmanifest`(网关按 settings.brand_name
+         现场产出)⇒ dist 里既无清单文件也无厂牌名,V22 与 OV2-06b 同时成立。
+         title / description / theme-color / og 同理由服务端文档腿注入(`web.rs`)。 -->
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" type="image/svg+xml" href="/icon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+    <link rel="apple-touch-icon" href="/icon-touch.png">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>Loading…</title>
+    <!-- STACK_V1 QG-08/DM-03/HY-01:首帧腿(挂主题类、重放品牌覆写位与标题、定 `<html lang>`)
+         由 `vite.config.ts::firstFrame()` 在构建期注入 —— 键名与语种表只出自
+         `src/lib/storage.ts` 与 `src/locales/langs.ts`,本文件不再手抄第二份。
+         内联本身仍是必需的(品牌色/主题零闪烁是历次硬门),被消灭的是「重复的解析实现」。 -->
+    <!--first-frame-->
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

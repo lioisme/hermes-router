@@ -1,0 +1,26 @@
+/**
+ * 卡宽轨道单源(PALLADIUM_V1 D5 · 不变量 V80「一卡一骨架」)。
+ *
+ * 为什么需要这一档:设置面 18 张卡历史上各写各的宽度 —— 同页见到
+ * `max-w-2xl` / `max-w-xl` / `max-w-4xl` / `max-w-5xl` 四种,于是「一屏三种密度」
+ * (IRIDIUM D8 业主点名要治的形状)在管理台设置页原样复发。宽度是**版面契约**而不是
+ * 每卡的自由发挥,故收成两档,并按"卡里有没有多列清单"分派。
+ *
+ * ⚠ 字面量必须是**完整候选串**(Tailwind 只扫完整串,拼接 = 产物零规则,
+ * CHROMA_V1 §13.2 第 2 条在册教训):本文件里写的就是最终 class,消费方 `:class="CARD_W.settings"`。
+ */
+export const CARD_W = {
+  /** 表单/开关卡:一行一控件,行长受控(缺省档,设置面绝大多数卡用这一档) */
+  settings: 'max-w-2xl',
+  /** 含多列清单的登记卡:要容纳表格本身(线路池 / 发件池 / 保留名) */
+  roster: 'max-w-4xl',
+} as const
+
+export type CardWidth = keyof typeof CARD_W
+
+/**
+ * 开关组容器(PALLADIUM D5):行线与「首末行不吃额外留白」的补偿归**容器**管,
+ * 于是 `SettingsSwitchRow` 自己只写一份 `py-3`,不必每行再挂 `first:/last:` 臂。
+ * (旧形态把补偿写在四组各一份的行上 = 四处同规则,改一处漏三处。)
+ */
+export const SWITCH_GROUP = 'flex flex-col divide-y [&>*:first-child]:pt-0 [&>*:last-child]:pb-0'

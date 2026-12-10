@@ -1,0 +1,47 @@
+# Single-machine deployment compose (server side).
+# Used with deploy/Dockerfile to assemble a prebuilt binary into a FROM scratch
+# image: no network pull, no HEALTHCHECK (scratch has no wget; liveness is
+# checked by scripts/deploy.ps1 and external monitoring).
+# The deployment directory layout is described in deploy/README.md.
+
+services:
+  hermes-router:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hermes-router:local
+    container_name: hermes-router
+    restart: unless-stopped
+    ports:
+      - "2017:2017"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: "2017"
+      BIND_ADDR: "0.0.0.0"
+      DATABASE_URL: "/data/hermes-router.db"
+      # Structured logs go to the host volume so a container rebuild does not
+      # lose the evidence.
+      HERMES_ROUTER_LOG_DIR: "/logs"
+      HERMES_ROUTER_LOG_FORMAT: "json"
+      HERMES_ROUTER_LOG_MODE: "both"
+      # Trust loopback and private proxies by default (same as the root compose;
+      # the real client IP is preserved behind Docker or a reverse proxy).
+      HERMES_ROUTER_TRUSTED_PROXIES: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7"
+      DB_MAX_CONNECTIONS: "8"
+    # Container guard rails:
+    #  1. mem_limit: body/value clones, SQLite page cache and upstream buffers
+    #     otherwise have no cgroup limit; with a limit, an overrun is an
+    #     observable OOM-kill/restart instead of a silent hang.
+    #  2. logging rotation: container-local logs are lost on rebuild.
+    mem_limit: 1536m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    volumes:
+      # Relative to this compose file: ~/hermes-router/db and ~/hermes-router/logs.
+      - ./db:/data
+      - ./logs:/logs

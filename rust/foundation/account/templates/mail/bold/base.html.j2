@@ -1,0 +1,53 @@
+{#- bold 邮件基座布局(GRANITE_V1 D6;ZENITH_V1 D14 专业化):高对比商务风
+    —— 深色页头色带 + 品牌强调色(RUTHENIUM D4/V90:强调位吃渲染上下文 brand_color 三支,随系统品牌色;中性灰阶仍为设计位);
+    600px 表格布局 + 内联 CSS + MSO 条件注释 + supported-color-schemes 双写 +
+    preheader 补白 + 动态版权年份。变量:title / body_html / footer_note / year -#}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light">
+<title>{{ title }}</title>
+</head>
+<body style="margin:0; padding:0; background-color:{{ brand_color_soft }}; -webkit-text-size-adjust:100%;" bgcolor="{{ brand_color_soft }}">
+<!-- 预隐藏头部文本(Gmail/Outlook 摘要优化)+ 补白(防正文串入摘要) -->
+<div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">{{ preview_text }}</div>
+<div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{{ brand_color_soft }}" style="background-color:{{ brand_color_soft }}; padding:32px 16px;">
+  <tr>
+    <td align="center">
+      <!--[if mso]>
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td>
+      <![endif]-->
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px; width:100%;">
+        <!-- 深色页头色带:品牌名白字 + 标题 -->
+        <tr>
+          <td bgcolor="{{ brand_color }}" style="background-color:{{ brand_color }}; border-radius:12px 12px 0 0; padding:28px 40px; font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+            <p style="margin:0 0 6px 0; font-size:13px; font-weight:600; color:{{ brand_color_on }}; letter-spacing:0.12em; text-transform:uppercase;">{{ brand }}</p>
+            <h1 style="margin:0; font-size:22px; font-weight:700; color:#ffffff;">{{ title }}</h1>
+          </td>
+        </tr>
+        <!-- 白色主体卡片 -->
+        <tr>
+          <td bgcolor="#ffffff" style="background-color:#ffffff; border-radius:0 0 12px 12px; border:1px solid {{ brand_color_soft }}; border-top:none; padding:36px 40px; font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif; color:#111827;">
+            {{ body_html }}
+          </td>
+        </tr>
+        <!-- 页脚 -->
+        <tr>
+          <td style="padding:20px 8px 0 8px; text-align:center; font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12px; line-height:1.6; color:{{ brand_color }};">
+            <p style="margin:0 0 4px 0;">{{ footer_note }}</p>
+            <p style="margin:0;">&copy; {{ year }} {{ brand }}</p>
+          </td>
+        </tr>
+      </table>
+      <!--[if mso]>
+      </td></tr></table>
+      <![endif]-->
+    </td>
+  </tr>
+</table>
+</body>
+</html>

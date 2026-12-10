@@ -1,0 +1,22 @@
+[package]
+name = "hermes-router-mailer"
+# LUTETIUM_V1 D6:平台套件独立 SemVer(ADR-D2-2;kit 版本轨与宿主解耦)
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+hermes-core-primitives.workspace = true
+zeroize.workspace = true
+tokio.workspace = true
+lettre.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
+
+[package.metadata.docs.rs]
+all-features = true

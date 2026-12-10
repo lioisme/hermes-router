@@ -1,0 +1,84 @@
+# ── Rust ──────────────────────────────────────────────────────────────
+
+/target
+/rust/target
+/rust/.cargo
+
+# ── Node / Web ────────────────────────────────────────────────────────
+node_modules/
+
+# ── Local tools ───────────────────────────────────────────────────────
+.opencode/
+.workbuddy/
+
+# ── Local third-party reference snapshots (not distributed) ──────────
+/third_party/
+
+# ── Runtime data and secrets ─────────────────────────────────────────
+# Root-anchored: only the repository-root db/ directory is ignored; source
+# directories such as rust/**/src/db/ must never be matched.
+/db/
+/build/
+.env
+.env.*
+!.env.example
+
+# ── Logs / OS ────────────────────────────────────────────────────────
+*.log
+stderr.log
+stdout.log
+.DS_Store
+Thumbs.db
+
+# ── Editors ──────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+
+# ── Review artifacts ─────────────────────────────────────────────────
+/.impeccable/review-vue/
+
+# WebUI build artifacts (embedded into the backend at compile time)
+webui/dist/
+# Local load/forensics data and caches
+.local/
+*.tsbuildinfo
+.zcode/
+
+# Master-key files must never be committed.
+*.secret
+hermes-router.jwt-secret
+*.jwt-secret
+
+# Playwright runtime state (session tokens, reports, screenshots, traces)
+webui/e2e/.state/
+webui/test-results/
+webui/playwright-report/
+
+# Local runtime state and tool caches
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+webui/.tr*/
+
+# Local agent assets (skills / work logs), not project source
+.agents/
+.workbuddy-ai/
+# cargo-zigbuild cache (regenerable)
+.zig-cache/
+
+# Temporary e2e / CI work directories
+.tmp/
+.ci-work/
+.sandbox/
+
+# Internal/local-only material: kept on disk, never distributed.
+# Public documentation lives in docs/.
+/docs/private/
+/scripts/private/
+/backups/
+/audit/
+/deploy/ops/
+/scripts/maintenance/
+/_artifacts/

@@ -1,0 +1,103 @@
+# Terminology
+
+This glossary fixes the public vocabulary used by the API, the console and the
+documentation. Internal identifiers may keep historical spellings, but they must
+not leak into user-facing text in a different form.
+
+## Core objects
+
+| Identifier | Display term | Meaning |
+|---|---|---|
+| `virtual_model` | Platform model | The model a caller requests; carries prices, modalities and routing policy |
+| `physical_model` | Upstream model | A vendor model id on a specific channel |
+| `channel` | Provider | The upstream connection configured by an operator |
+| `channel_endpoint` | Endpoint | A base URL within a provider |
+| `channel_credential` | Credential | An upstream key or OAuth material used by a provider |
+| `provider_instance` | Provider (user) | A user-created provider instance |
+| `provider_credential` | Submitted credential | A user-submitted upstream credential for an instance |
+| `virtual_model_route` | Route | A weighted link from a platform model to an upstream model |
+| `routing_policy` | Routing policy | The strategy used to choose a route |
+| `user` | User | A person or service account |
+| `api_key` | API key | A caller key with an `sk-…` prefix |
+
+## Commercial objects
+
+| Identifier | Display term | Meaning |
+|---|---|---|
+| `wallet` | Wallet | The user's micro-USD balance |
+| `wallet_transaction` | Transaction | An append-only wallet movement |
+| `wallet_hold` | Hold | A temporary freeze for an in-flight call |
+| `wallet_topup` | Top-up | A payment intent that credits the wallet |
+| `payment_provider` | Payment provider | A configured PSP |
+| `wallet_redeem_code` | Redeem code | A code that grants credit; single-use by default, `max_uses` configurable |
+| `withdrawal_order` | Withdrawal | A user request to withdraw funds |
+| `platform_wallet` | Platform account | The operator's own account |
+| `platform_receivable` | Receivable | An amount owed to the platform |
+| `ledger_transaction` | Ledger entry | A double-entry money movement |
+| `quota_card` | Quota card | A non-cash allowance consumed by usage |
+
+## Growth and messaging
+
+| Identifier | Display term | Meaning |
+|---|---|---|
+| `invite_code` | Invite | A user's invite code |
+| `invite_relation` | Invite relation | Who invited whom |
+| `reward_task` | Reward task | A task whose completion grants a reward |
+| `reward_item` | Reward | The granted item; currently always a quota card |
+| `reward_gate` | Gate | A condition that must be met before claiming |
+| `reward_drop` | Drop | A limited reward release |
+| `reward_claim` | Claim | A user's claim record |
+| `announcement` | Announcement | An operator message shown in the console |
+| `mail_sender` | Mail sender | An SMTP account in the sender pool |
+| `mail_outbox` | Outbox | Queued outbound mail |
+| `mail_template` | Mail template | A localized message template |
+
+## Authentication and administration
+
+| Identifier | Display term | Meaning |
+|---|---|---|
+| `admin_role` | Admin role | `super_admin`, `finance_admin` or `finance_operator` |
+| `auth_event` | Auth event | A login, logout, password or OAuth event |
+| `admin_event` | Admin event | An audited admin mutation |
+| `oauth_provider` | OAuth provider | An identity provider configuration |
+| `upstream_oauth_flow` | Upstream OAuth | An in-flight authorization flow for an upstream credential |
+| `credential_health` | Credential health | `active`, `cooling` or `disabled`; legacy `retired` rows fold into `disabled` on migration |
+| `account_block` | Account block | A disable window for an upstream account |
+
+## Routing and usage
+
+| Identifier | Display term | Meaning |
+|---|---|---|
+| `routing_decision` | Routing decision | A recorded candidate list and selected route |
+| `call_log` | Call log | One inference fact |
+| `call_match` | Match | The attribution of a call to a platform/upstream model |
+| `usage_rollup` | Usage rollup | Pre-aggregated hourly or dimensional usage |
+| `error_registry` | Error registry | Stable error codes and their metadata |
+| `error_rule` | Attribution rule | Maps an upstream signal to an error class |
+
+## Protocol and driver vocabulary
+
+| Term | Meaning |
+|---|---|
+| Driver | A vendor adapter with a static manifest |
+| Protocol leg | One of the four canonical protocols |
+| Ingress | The protocol the client used |
+| Egress | The protocol used to call upstream |
+| Native call | Ingress and egress protocol are the same; no conversion |
+| Converted call | Ingress and egress differ; the request/response is translated |
+| Catalog | A live upstream model list |
+| Capability | A declared boolean such as `list_models` or `query_balance` |
+
+## Retired terms
+
+The following concepts are not part of the current model. Documentation must not
+present them as features:
+
+- Subscription, plan, plan multiplier, renewal, product, order (as a sales
+  object).
+- Quota window, model-level concurrency limit, per-minute rate limit settings.
+- Routing group, user group multiplier.
+- “Channel” as a user-facing label; the user-facing term is **Provider**.
+
+If a legacy database still contains a retired table or setting, it exists for
+upgrade compatibility only and has no live behavior.

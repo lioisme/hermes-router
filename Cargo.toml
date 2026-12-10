@@ -1,0 +1,226 @@
+[workspace]
+resolver = "2"
+
+members = [
+    # 本仓直属驱动集(仅标准 OpenAPI;组合根唯一接线点 = rust/drivers/bundle)
+    "rust/drivers/bundle",
+    "rust/drivers/vendors/agnes",
+    "rust/drivers/vendors/anthropic",
+    "rust/drivers/vendors/custom",
+    "rust/drivers/vendors/deepseek",
+    "rust/drivers/vendors/gemini",
+    "rust/drivers/vendors/minimaxi",
+    "rust/drivers/vendors/moonshot",
+    "rust/drivers/vendors/ollama",
+    "rust/drivers/vendors/openai",
+    "rust/drivers/vendors/opencode",
+    "rust/drivers/vendors/openrouter",
+    "rust/drivers/vendors/zai",
+    # WO-165(令②⑥):营销条件驱动(任务类型/门槛类型;inventory 自注册)
+    "rust/drivers/marketing",
+    "rust/foundation/account",
+    "rust/foundation/identity-types",
+    "rust/foundation/commerce",
+    "rust/foundation/ledger",
+    "rust/foundation/invite",
+    # WO-162(令①③):奖励域 —— 任务/奖励项/领取/额度卡(非资金服务权益)
+    "rust/foundation/reward",
+    "rust/foundation/oauth",
+    "rust/foundation/mailer",
+    # 业务核心域(NEODYMIUM_V1 ADR-ND-1/2:路由核心 + 统计核心独立成 crate,
+    # 业主令②「每一领域绝对独立、可作独立项目」;零迁移,纯结构位移)
+    # UNBIENNIUM P4-④:用量 SQL 执行面(Hermes Router 留守;口径/行模型/端口住 usage 核心)
+    "rust/core/usage-sqlite",
+    "rust/interface/api",
+    "rust/interface/platform",
+    "rust/interface/platform-core",
+    "rust/interface/iam",
+    "rust/interface/http-auth",
+    "rust/interface/server",
+    "rust/assembly/bootstrap",
+    "rust/platform-kit",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "AGPL-3.0-only"
+repository = "https://github.com/lioisme/hermes-router"
+homepage = "https://hermesrouter.org"
+description = "Self-hosted, OpenAI-compatible multi-provider AI gateway — one Rust binary."
+authors = ["lioisme"]
+
+# STACK_V1 S4.1/S4.2:依赖版本与基础 feature
+# 全仓单源 —— 成员一律 `<dep> = { workspace = true }`,仅允许按需**追加**
+# feature(features 语义为加法,成员不得自声明 version)。
+# 内部 crate 路径亦单源于此(成员禁再写 path 相对引用)。
+# 基线取舍:保持「今日构建的 feature 并集」零漂移 —— sqlx 默认特性
+# (any/macros/migrate/json)在数据/账户/网关侧本已开启,基线维持默认开;
+# chrono/reqwest 以 default-features=false 最小基线 + 成员加法追加。
+[workspace.dependencies]
+# ── workspace 内部 crate(路径单源)──────────────────────────────────────
+# UNBIENNIUM P5/D10:Hermes Core 候选 crate 外迁独立仓(/Users/.../hermes-core),经 path 编译时集成;
+# 搬家清单 = primitives/data/pricing/routing/usage/modelcatalog/drivers/protocol-×4/driver-support。
+hermes-core-primitives = { version = "0.1.0", path = "../hermes-core/rust/foundation/primitives" }
+hermes-core-ai-lexicon = { version = "0.1.0", path = "../hermes-core/rust/foundation/ai-lexicon" }
+hermes-core-data = { version = "0.1.0", path = "../hermes-core/rust/foundation/data" }
+hermes-core-pricing = { version = "0.1.0", path = "../hermes-core/rust/foundation/pricing" }
+hermes-core-routing = { version = "0.1.0", path = "../hermes-core/rust/core/routing" }
+hermes-core-usage = { version = "0.1.0", path = "../hermes-core/rust/core/usage" }
+hermes-core-kit = { version = "0.1.0", path = "../hermes-core/rust/kit" }
+hermes-core-modelcatalog = { version = "0.1.0", path = "../hermes-core/rust/core/modelcatalog" }
+hermes-core-drivers = { version = "0.1.0", path = "../hermes-core/rust/drivers/core" }
+hermes-core-protocol-openai-completions = { version = "0.1.0", path = "../hermes-core/rust/drivers/protocols/openai-completions" }
+hermes-core-protocol-openai-responses = { version = "0.1.0", path = "../hermes-core/rust/drivers/protocols/openai-responses" }
+hermes-core-protocol-anthropic-messages = { version = "0.1.0", path = "../hermes-core/rust/drivers/protocols/anthropic-messages" }
+hermes-core-protocol-gemini = { version = "0.1.0", path = "../hermes-core/rust/drivers/protocols/gemini" }
+hermes-core-driver-support = { version = "0.1.0", path = "../hermes-core/rust/drivers/support" }
+hermes-router-account = { version = "0.0.1", path = "rust/foundation/account" }
+hermes-router-identity-types = { version = "0.0.1", path = "rust/foundation/identity-types" }
+hermes-router-commerce = { version = "0.0.1", path = "rust/foundation/commerce" }
+hermes-router-ledger = { version = "0.0.1", path = "rust/foundation/ledger" }
+hermes-router-invite = { version = "0.0.1", path = "rust/foundation/invite" }
+hermes-router-reward = { version = "0.0.1", path = "rust/foundation/reward" }
+# WO-165(令②⑥):营销条件驱动(trait/manifest/inventory;事实由宿主注入)
+hermes-router-marketing-drivers = { version = "0.0.1", path = "rust/drivers/marketing" }
+hermes-router-oauth = { version = "0.0.1", path = "rust/foundation/oauth" }
+hermes-router-mailer = { version = "0.0.1", path = "rust/foundation/mailer" }
+hermes-router-usage-sqlite = { version = "0.0.1", path = "rust/core/usage-sqlite" }
+# 标准驱动集:本仓 12 家顶级厂商(接线单源 = rust/drivers/bundle)
+hermes-router-driver-bundle = { version = "0.0.1", path = "rust/drivers/bundle" }
+hermes-router-driver-agnes = { version = "0.0.1", path = "rust/drivers/vendors/agnes" }
+hermes-router-driver-anthropic = { version = "0.0.1", path = "rust/drivers/vendors/anthropic" }
+hermes-router-driver-custom = { version = "0.0.1", path = "rust/drivers/vendors/custom" }
+hermes-router-driver-deepseek = { version = "0.0.1", path = "rust/drivers/vendors/deepseek" }
+hermes-router-driver-gemini = { version = "0.0.1", path = "rust/drivers/vendors/gemini" }
+hermes-router-driver-minimaxi = { version = "0.0.1", path = "rust/drivers/vendors/minimaxi" }
+hermes-router-driver-moonshot = { version = "0.0.1", path = "rust/drivers/vendors/moonshot" }
+hermes-router-driver-ollama = { version = "0.0.1", path = "rust/drivers/vendors/ollama" }
+hermes-router-driver-openai = { version = "0.0.1", path = "rust/drivers/vendors/openai" }
+hermes-router-driver-opencode = { version = "0.0.1", path = "rust/drivers/vendors/opencode" }
+hermes-router-driver-openrouter = { version = "0.0.1", path = "rust/drivers/vendors/openrouter" }
+hermes-router-driver-zai = { version = "0.0.1", path = "rust/drivers/vendors/zai" }
+hermes-router-gateway = { version = "0.0.1", path = "rust/interface/api" }
+hermes-router-iam = { version = "0.0.1", path = "rust/interface/iam" }
+hermes-router-http-auth = { version = "0.0.1", path = "rust/interface/http-auth" }
+hermes-router-platform = { version = "0.0.1", path = "rust/interface/platform" }
+hermes-router-platform-core = { version = "0.0.1", path = "rust/interface/platform-core" }
+hermes-router = { version = "0.0.1", path = "rust/interface/server" }
+hermes-router-bootstrap = { version = "0.0.1", path = "rust/assembly/bootstrap" }
+
+# ── 异步运行时与 Web ────────────────────────────────────────────────────
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+axum = { version = "0.8", features = ["macros"] }
+tower = { version = "0.5", features = ["util"] }
+# RHODIUM_V1 D17(R16-3):compression-gzip 起于静态兜底腿(FROM scratch 单二进制
+# 部署无 nginx 兜底,634KB 入口块未压缩直出 = 首屏最大单项成本)。
+# WO-141 令⑤改判:GZIP/Brotli 无损压缩升为业主明令 —— 增补 compression-br,
+# 压缩门覆盖 API JSON 面 + 静态腿(运行时开关 settings `response_compression_enabled`,
+# 默认启用;推理/SSE 流式端点不进压缩门)。
+tower-http = { version = "0.6", features = ["trace", "fs", "compression-gzip", "compression-br", "request-id"] }
+http-body-util = "0.1"
+futures = "0.3"
+async-trait = "0.1"
+async-stream = "0.3"
+bytes = "1"
+
+# ── 序列化(preserve_order 全仓统一:信封键序保真依赖)──────────────────
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# ── 数据(SQL 优先;默认特性 any/macros/migrate/json 与今日并集一致)────
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
+
+# ── 出站 HTTP 与 TLS(rustls 内嵌根,T1 单源)───────────────────────────
+# MAGPIE_ZCODE:模型同步源载荷 ≈6.7MB;显式启用 gzip/brotli 解压(feature 缺省时
+# 上游协商压缩会报 `error decoding response body`;真实 models.dev 验证发现)。
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "brotli"] }
+url = "2"
+# STACK_V1 S1.2:percent-encoding 单源(路径段模板编码;authorize/scope 由 oauth2 承担)
+percent-encoding = "2"
+
+# ── 时间与 ID(UTC 单口径,R13;uuid v4 基线,账户域追加 v7)────────────
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+
+# ── 安全 ────────────────────────────────────────────────────────────────
+# STACK_V1 S1.2:OAuth 2.x 协议 wire 单源(authorize URL 构造/令牌交换/token
+# 解析),取代自研引擎手写 wire;reqwest 0.12 + rustls 适配出站单源
+oauth2 = "5"
+jsonwebtoken = "9"
+argon2 = "0.5"
+sha2 = "0.11"
+hmac = "0.13"
+subtle = "2"
+zeroize = { version = "1", features = ["derive"] }
+rand = "0.8"
+base64 = "0.22"
+hex = "0.4"
+# BISMUTH_V1:EPay(MD5-key-append)入站验签需要 md-5;此前按 FOUNDRY §0.3
+# 清单暂缓登记(无消费方不入基线),支付适配器落地即消费方出现,正式启用。
+md-5 = "0.10"
+# FOUNDRY_V1 D2(Qoder COSY)所需 RustCrypto 依赖**暂缓登记**:qoder crate 本体
+# 顺延至业主拍板 Q1/Q2/Q3(见任务书 §D2 判定),无消费方的依赖不入基线
+# (栈纪律:登记 = 即将使用;空登记会让 cargo-deny 面虚增)。
+# 届时按 §0.3 清单加入:rand_core 0.6 等尚未启用的成员。
+
+# ── 邮件 / 模板 / 邮箱准入 ─────────────────────────────────────────────
+lettre = { version = "0.11", default-features = false, features = [
+    "smtp-transport",
+    "builder",
+    "tokio1",
+    "tokio1-rustls-tls",
+] }
+minijinja = "2"
+email-address-parser = "2"
+mailchecker = "6"
+
+# ── 可观测 / 错误 / 并发 ────────────────────────────────────────────────
+# UNTRIBIUM_V1 F1:全局分配器(mimalloc;musl 静态二进制的 mallocng 在中小对象
+# 高频分配下 RSS 棘轮化不回落,jemalloc 不支持 musl ⇒ mimalloc;default-features
+# = false = 仅 Rust 侧 global_allocator,不做 C malloc 改写)。
+mimalloc = { version = "0.1", default-features = false }
+# UNTRIQUADIUM_V1 S7:分配器统计观测(mi_process_info/mi_stats_print_out)
+libmimalloc-sys = { version = "0.1", features = ["extended"] }
+# WO-146 C-T7:堆剖析 harness(heap_profiling feature 门控,optional;dhat-rs
+# = 按分配点栈 + 块尺寸剖析,退出落 dhat-heap.json)——缺省构建零编译
+dhat = "0.3"
+# UNTRIQUADIUM_V1 M2:对账扫描后 posix_fadvise DONTNEED 让出库文件页缓存
+libc = "0.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+tracing-appender = "0.2"
+# STACK_V1 S2.1:Prometheus 官方客户端(文本编码单源,禁手写 # TYPE 编解码)
+prometheus = { version = "0.13", default-features = false }
+thiserror = "2"
+dashmap = "6"
+parking_lot = "0.12"
+# STACK_V1 S5.2:settings/计划限额热路径快照(arc-swap 热交换)
+arc-swap = "1"
+
+# ── 注册 / 嵌入 / CLI ──────────────────────────────────────────────────
+inventory = "0.3"
+rust-embed = { version = "8", features = ["mime-guess"] }
+mime_guess = "2"
+clap = { version = "4", features = ["derive"] }
+dotenvy = "0.15"
+
+# ── dev ────────────────────────────────────────────────────────────────
+tempfile = "3"
+
+# WO-156 D8:自签 TLS 握手测试(dev-only)
+rcgen = "0.13"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = "0.26"
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# WO-146 C-T7:堆剖析构建档(release 基础上保符号与行信息,供 dhat 栈报告;
+# 缺省 release 构建面零变化 —— 剖析跑批用 `cargo build --profile heapprof`)
+[profile.heapprof]
+inherits = "release"
+debug = 1
+strip = false

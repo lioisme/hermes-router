@@ -1,0 +1,24 @@
+[package]
+name = "hermes-router-usage-sqlite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+hermes-core-primitives.workspace = true
+# UNHEXQUADIUM_V1 TH-WP-06:client/modelvendor/envelope 迁 ai-lexicon 后改指。
+hermes-core-ai-lexicon.workspace = true
+hermes-core-data.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+tokio.workspace = true
+parking_lot.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

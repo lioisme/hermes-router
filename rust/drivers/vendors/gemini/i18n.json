@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "Google Gemini 官方 API;原生 generateContent 协议"
+  },
+  "en": {
+    "description": "Google Gemini official API; native generateContent protocol"
+  },
+  "ja": {
+    "description": "Google Gemini 公式 API;ネイティブ generateContent プロトコル"
+  },
+  "ko": {
+    "description": "Google Gemini 공식 API; 네이티브 generateContent 프로토콜"
+  },
+  "pt": {
+    "description": "API oficial do Google Gemini; protocolo generateContent nativo"
+  }
+}

@@ -1,0 +1,36 @@
+[package]
+name = "hermes-router-oauth"
+# LUTETIUM_V1 D6:平台套件独立 SemVer(ADR-D2-2;kit 版本轨与宿主解耦)
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+hermes-core-data.workspace = true
+async-trait.workspace = true
+hex.workspace = true
+# UNPENTENNIUM D1:Telegram Login Widget 载荷核验(HMAC-SHA256,key=SHA-256(bot token))
+hmac.workspace = true
+sha2.workspace = true
+inventory.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+# STACK_V1 S1.2:RFC 6749 §4.1 wire 交由 oauth2 crate(禁手写 OAuth 协议细节)
+oauth2.workspace = true
+reqwest.workspace = true
+percent-encoding.workspace = true
+# 时间单源(shared::time::epoch_of_rfc3339 取代手写 RFC3339 解析,S1.2)
+hermes-core-primitives.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# UNPENTENNIUM D1:telegram 载荷核验往返用例
+tokio.workspace = true
+# WO-162:绑定令牌密文域往返用例(临时库)
+tempfile.workspace = true

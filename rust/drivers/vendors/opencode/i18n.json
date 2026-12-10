@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "OpenCode 按量(Zen)/ 订阅(Go)Key 接入（标准 API；匿名免费档见 OpenCode Free）"
+  },
+  "en": {
+    "description": "OpenCode pay-as-you-go (Zen) / subscription (Go) via API key (standard API; anonymous free tier lives in OpenCode Free)"
+  },
+  "ja": {
+    "description": "OpenCode 従量課金(Zen)/ サブスクリプション(Go)を API キーで利用(標準 API。キーなし匿名無料枠は OpenCode Free を参照)"
+  },
+  "ko": {
+    "description": "OpenCode 종량제(Zen)/ 구독(Go) API 키 접근(표준 API. 키 없는 익명 무료 등급은 OpenCode Free 참조)"
+  },
+  "pt": {
+    "description": "OpenCode pré-pago (Zen) / assinatura (Go) via API de chave (API padrão; o nível gratuito anônimo sem chave está no OpenCode Free)"
+  }
+}

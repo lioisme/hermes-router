@@ -1,0 +1,56 @@
+[package]
+name = "hermes-router-platform"
+# GADOLINIUM_V1 D4(ADR-GD-2):通用平台域独立 crate —— 通用平台域(身份呈现/
+# 邮件/经济/OAuth/设置/运维/支付呈现)与 AI 业务域(gateway)的物理分离。
+# 依赖面 = foundation 套件 + http-auth(鉴权关节)+ data;**禁依赖**
+# gateway/usage/routing/drivers(ND/GD 族臂 + edges.toml 负控钉死)。
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# UNHEXQUADIUM_V1 TH-WP-02:基础设施半边析出(业务呈现 → 基础设施核心,单向)。
+hermes-router-platform-core.workspace = true
+hermes-core-primitives.workspace = true
+# UNHEXQUADIUM_V1 TH-WP-06:client/modelvendor/envelope 迁 ai-lexicon 后改指。
+hermes-core-ai-lexicon.workspace = true
+hermes-core-data.workspace = true
+hermes-router-account.workspace = true
+hermes-router-oauth.workspace = true
+hermes-router-mailer.workspace = true
+hermes-router-commerce.workspace = true
+hermes-router-invite.workspace = true
+hermes-router-http-auth.workspace = true
+hermes-router-iam.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+axum.workspace = true
+tokio.workspace = true
+parking_lot.workspace = true
+zeroize.workspace = true
+arc-swap.workspace = true
+tracing.workspace = true
+reqwest.workspace = true
+subtle.workspace = true
+prometheus.workspace = true
+md-5.workspace = true
+hmac.workspace = true
+sha2.workspace = true
+base64.workspace = true
+rand.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+url.workspace = true
+hex.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+mime_guess.workspace = true
+rust-embed.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

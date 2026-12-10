@@ -1,0 +1,563 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # QG-01 / Q6 拍板:PR 只跑关键 journey + axe,全矩阵走 nightly(18:00 UTC)与手动能见。
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: hermes-router
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  webui:
+    name: WebUI (type-check / test / build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hermes-router/webui/package-lock.json
+
+      - name: npm ci
+        working-directory: hermes-router/webui
+        run: npm ci
+
+      - name: vue-tsc
+        working-directory: hermes-router/webui
+        # EN-01 起根 tsconfig 是 `files: [] + references` 三工程 ⇒ 在根上做单次
+        # 无构建检查会**一个文件都不看**(静默全绿),必须走 `-b` 让三个子工程都真被检查。
+        run: npx vue-tsc -b --force
+
+      # HORIZON_V1 D12(STK-08):ESLint 门禁 —— 正确性与死代码零豁免
+      # (eslint.config.js 记录每条被关掉的风格规则及理由;新增 disable 须同 PR 说明)
+      - name: eslint
+        working-directory: hermes-router/webui
+        run: npm run lint
+
+      - name: vitest
+        working-directory: hermes-router/webui
+        run: npx vitest run
+
+      # QG-02:覆盖率棘轮(阈值 = 实测现值下取整,只能往上抬;未达阈即 exit ≠ 0)
+      - name: vitest coverage thresholds
+        working-directory: hermes-router/webui
+        run: npm run test:coverage
+
+      # QG-04:同一次构建产 **hidden** source maps ⇒ 先单独上传工件,再把 `.map` 从 dist
+      # 删干净才交给下游。理由一在交付形态:`rust-embed` 把 `webui/dist` 整目录嵌进二进制
+      # 并原样下发 ⇒ map 进 dist = 源码公开给任意访客。
+      # 理由二在**步序不可换位**:实测 `hidden` 会改掉全部 173 个 chunk 的哈希
+      # (见 vite.config 的注),所以 map 只能与「同一次构建的 JS」配对 —— 上传与剥离之间
+      # 不得插入第二次构建,否则工件里的 map 与生产产物就是两套行号。
+      # `if-no-files-found: error` 是自证闸:档位没生效(零 map)当场红,不养静默步骤。
+      - name: lobe icons check
+        run: node scripts/lobe_assets.mjs --check
+      - name: npm run build
+        working-directory: hermes-router/webui
+        env:
+          HERMES_ROUTER_SOURCEMAP: hidden
+        run: npm run build
+
+      - name: upload sourcemaps (仅 CI 工件，不随产物下发)
+        uses: actions/upload-artifact@v4
+        with:
+          name: webui-sourcemaps
+          path: hermes-router/webui/dist/**/*.map
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: strip sourcemaps from dist (QG-04)
+        working-directory: hermes-router/webui
+        run: |
+          find dist -name '*.map' -delete
+          test -z "$(find dist -name '*.map')"
+
+      # UNQUADUNIUM_V1 令①:静态公开页(/, /about)预渲染进 dist —— 不执行 JS 的
+      # 爬虫也能读到正文。数据页刻意不预渲染(构建期无真数据,快照只会烤空态)。
+      - name: install chromium (prerender)
+        working-directory: hermes-router/webui
+        run: npx playwright install chromium
+
+      - name: prerender public pages
+        working-directory: hermes-router/webui
+        run: npm run prerender
+
+      # QG-06 / RH-16(业主要求⑯)的真正判据:入口首帧不得预载图表块。
+      # 实测:Vite 缺省分包即可满足(0 个图表预载);自研 `manualChunks` 命名组反而
+      # 把全站共享件(`cn()`)吸进图表组 ⇒ 入口静态依赖图表,首帧多付 95.7 KB gzip。
+      # 认块**按内容不按块名**(缺省分包把 @unovis 打进 StatCards.vue_… 块,grep 块名恒空转)
+      # —— 判据实现见 scripts/validation/chunk_budget.mjs(含两条防空转自证闸)。
+      - name: chunk budget — 入口零图表预载(QG-06)
+        working-directory: hermes-router
+        run: node scripts/validation/chunk_budget.mjs .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+          retention-days: 1
+
+  rust:
+    name: Rust (fmt / clippy / test)
+    runs-on: ubuntu-latest
+    needs: webui
+    env:
+      # Full debug test binaries plus both checkouts can exceed the runner disk;
+      # strip debug info and disable incremental compilation to halve usage.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - name: Free disk space
+        working-directory: .
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets -j 2 -- -D warnings
+
+      - name: cargo test (workspace)
+        env:
+          RUST_TEST_THREADS: '2'
+        run: cargo test --workspace -j 2 --no-fail-fast
+
+  # Backend memory gate: idle RSS ≤10MB (/proc VmRSS; musl static release,
+  # same shape as the deployed binary).
+  memory:
+    name: Memory gate (idle RSS <= 10MB)
+    runs-on: ubuntu-latest
+    needs: webui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - name: Install zig (C cross compiler for bundled sqlite)
+        run: pip install ziglang
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+      - name: Build (cargo-zigbuild musl release)
+        run: cargo zigbuild --release --target x86_64-unknown-linux-musl -p hermes-router-server
+      - name: memory gate (idle RSS <= 10MB)
+        run: node scripts/validation/memory_gate.mjs --binary target/x86_64-unknown-linux-musl/release/hermes-router
+
+  # Library release track builds each crate; the core repository's CI covers its
+  # 14 members.
+  # Cargo 解析宿主工作区前仍须取得 dist；KIT_CRATES 是 AR-03b/ND-07 清单锚。
+  library-kit:
+    name: Library kit standalone build (V126 + ADR-ND-3)
+    runs-on: ubuntu-latest
+    needs: webui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+
+      - name: cargo build -p (kit + core crates standalone)
+        run: |
+          # hermes-core-* 属对端工作区,不能在本仓 -p;按各仓清单分别构建。
+          CORE_CRATES="hermes-core-primitives hermes-core-ai-lexicon hermes-core-data hermes-core-routing hermes-core-usage"
+          ROUTER_CRATES="hermes-router-account hermes-router-identity-types hermes-router-oauth hermes-router-mailer hermes-router-commerce hermes-router-invite hermes-router-http-auth hermes-router-iam hermes-router-platform hermes-router-platform-core hermes-router-usage-sqlite"
+          for p in $CORE_CRATES; do cargo build --manifest-path ../hermes-core/Cargo.toml -p "$p"; done
+          for p in $ROUTER_CRATES; do cargo build -p "$p"; done
+
+  # STACK_V1 QG-01:P0 门禁 —— 19 project / 38 份 e2e 此前**全部只在人工自研闸里跑**
+  # (`scripts/validation/e2e_run.mjs` 起网关 + mock 上游 + 播种),「全矩阵绿」因此
+  # 是一次性动作而非持续门禁。本 job 复用同一入口(不另造 `webServer` 第二份启动路径:
+  # 引导器还要 mock 上游与 SMTP sink,`webServer` 覆盖不了 ⇒ 会是半件门禁)。
+  e2e:
+    name: WebUI e2e (Playwright matrix)
+    runs-on: ubuntu-latest
+    needs: [webui, rust]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+
+      # 网关二进制内嵌 SPA(rust-embed 编译期读 webui/dist ⇒ 必须先有工件)
+      - name: build gateway binary (debug)
+        run: cargo build -p hermes-router-server
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hermes-router/webui/package-lock.json
+
+      - name: npm ci
+        working-directory: hermes-router/webui
+        run: npm ci
+
+      # LUTETIUM_V1 D5:journeys 全覆盖自检 —— 全部 spec 必须被某 project testMatch 覆盖,
+      # 根绝「CI 不可达孤儿测试」(m02 教训:判据存在但任何 lane 都不执行)。
+      - name: journey coverage check (LUTETIUM D5)
+        run: node scripts/validation/journey_coverage.mjs
+
+      - name: install playwright browsers
+        working-directory: hermes-router/webui
+        run: npx playwright install --with-deps chromium
+
+      - name: e2e scope(Q6:PR = 关键 journey + axe;main / nightly = 全矩阵)
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            printf 'args=%s\n' '--project=anon --project=user --project=admin --project=t04 --project=t05 --project=a01 --project=j41 --project=j42 --project=j43' >> "$GITHUB_OUTPUT"
+          else
+            printf 'args=\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: e2e perf lane (OSMIUM D1 · 独占 worker,帧预算判据)
+        # 帧预算测的是 CPU 让渡时序:与 4-worker 矩阵同跑时同一实现会从 82ms 涨到 262ms
+        # (判据变成在测邻居有多忙)。故独占一条 lane 先跑,矩阵步用 E2E_SKIP_PERF=1 排除该文件。
+        env:
+          PW_EXPERIMENTAL_NO_SCREENSHOT: '1'
+        run: node scripts/validation/e2e_run.mjs -- --project=p01 --workers=1
+
+      - name: e2e (gateway + mock upstream + seed booted by e2e_run.mjs)
+        env:
+          E2E_SKIP_PERF: '1'
+        run: node scripts/validation/e2e_run.mjs -- ${{ steps.scope.outputs.args }}
+
+      - name: upload playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            hermes-router/webui/playwright-report
+            hermes-router/webui/test-results
+          retention-days: 7
+
+  audit:
+    name: Public gates + secrets + supply-chain
+    runs-on: ubuntu-latest
+    needs: webui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+          fetch-depth: 0
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      # page_cards 等 SFC 解析门禁要 webui/node_modules/vue/compiler-sfc;
+      # 本作业只收 dist 工件,不跑 webui 作业的 npm ci ⇒ 必须自己装一次。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm ci (SFC compiler for page gates)
+        working-directory: hermes-router/webui
+        run: npm ci
+
+      - name: install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
+      # UNQUADUNIUM_V1 令③:图标/正文明暗对比(WCAG;亮/暗双档令牌)
+      - name: icon contrast (WCAG light/dark)
+        run: node scripts/validation/icon_contrast.mjs .
+
+      # 许可证一致性:根 Cargo.toml / package.json / project.ts / 五语 README / LICENSE
+      - name: license consistency (AGPL-3.0-only)
+        run: node scripts/validation/license_consistency.mjs .
+
+      # 驱动集合契约:本仓 12 家;bundle 接线与依赖等值。
+      - name: driver set (12 first-party drivers)
+        run: node scripts/validation/driver_set.mjs .
+
+      # 业主令⑧:注入面文档指针零死链(此前仅手工离线跑,未入 CI)。
+      - name: doc references (no dead links in injection surface)
+        run: node scripts/validation/doc_refs.mjs .
+
+      # 公开仓卫生:私有材料/密钥/旧品牌/gateway source 名/已移除仓库名零命中。
+      - name: public hygiene (private paths / secrets / legacy brand / gateway sources)
+        run: node scripts/validation/public_hygiene.mjs . --brand --baseline --forbidden
+
+      # 配对仓同口径:core 也是公开树的一部分,单独跑一次防止词族回潮。
+      - name: public hygiene (paired core)
+        run: node scripts/validation/public_hygiene.mjs ../hermes-core --brand --baseline --forbidden
+
+      # ASTATINE_V1 D5（第八十四次业主令⑤）：全站密钥框唯一实现 + Edge 原生眼睛抑制。
+      - name: secret input single-eye gate (ASTATINE_V1)
+        run: node scripts/validation/secret_input_single_eye.mjs .
+
+      # 前端契约门禁:令牌成对 / 文案纪律 / 术语 / 错误码 / 版本 / UI 纪律 / SEO。
+      # 负控先跑(注入违规必红),再跑全量;任一步失败即定位到具体契约。
+      - name: frontend contract gates
+        run: |
+          node scripts/validation/ui_discipline.mjs --self-test
+          node scripts/validation/seo_contract.mjs --self-test
+          node scripts/validation/theme_contract.mjs .
+          node scripts/validation/copy_discipline.mjs .
+          node scripts/validation/banned_words.mjs .
+          node scripts/validation/term_drift.mjs .
+          node scripts/i18n_error_codes.mjs .
+          node scripts/validation/project_version.mjs .
+          node scripts/validation/ui_discipline.mjs .
+          node scripts/validation/seo_contract.mjs .
+
+      # OPAL_V1 D1(OP-02):黄金语料 parity 双实现对账 —— TS 镜像与 Rust golden 测试
+      # 对同一份 modelvendor_corpus.json 断言全等(语料 = 契约;本步骤真跑,非文件在位)。
+      - name: modelvendor corpus parity (OPAL_V1 D1/OP-02)
+        run: node scripts/validation/modelvendor_parity.mjs
+
+      # FULLVALIDATION_V1 D2(第七十三次业主令⑤):**上游模拟五轴**自包含验证 ——
+      # 弱网(RTT/抖动/丢包/带宽)· 故障转移(通道恒失败/多通道/熔断半开恢复)·
+      # 权重与优先级(通道·档位身份 + 逐通道计数)· 概率化成功率 · 同 seed 可回放
+      # + 既有 mode/前缀语义向后兼容;零依赖、**不调真实模型**(上游有成本)。
+      - name: upstream simulation five axes (FULLVALIDATION D2)
+        run: node scripts/validation/mock_sim_axes.mjs
+
+      # LUTETIUM_V1 D1(BR-04):边界清单结构化对账 —— 与 build.rs 守卫同规则的第二道闸,
+      # 兜底「守卫被整体拆除」;校验依赖边 ⇔ edges.toml 双向等集(零 cargo 依赖)。
+      - name: boundary edge ledger check (LUTETIUM D1/BR-04)
+        run: node tools/boundary/check.mjs
+
+      - name: Install pinned secret scanner
+        uses: taiki-e/install-action@v2
+        with:
+          tool: gitleaks@8.24.2
+      - name: Scan both source histories for secrets
+        run: |
+          gitleaks git --config .gitleaks.toml --redact .
+          gitleaks git --config .gitleaks.toml --redact ../hermes-core
+
+      # STACK_V1 S6.3:供应链门禁 —— licenses/advisories/bans(cargo-deny)
+      # + RustSec 漏洞扫描(cargo-audit)。cargo-audit 单独一步以便定位失败原因。
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+
+      # 历史审计 V3-01(a):边界第三道闸 —— cargo metadata 结构化对账(真实依赖图为
+      # 事实源,封 target 段/改名包/多行表三类行级盲区;行级守卫与 check.mjs 的补集)。
+      # 置于 cargo install 之前 fail fast;需工具链,故在此安装步之后。
+      - name: boundary metadata structural check (V3-01)
+        run: node tools/boundary/check_metadata.mjs
+
+      - name: install cargo-deny / cargo-audit
+        run: cargo install cargo-deny cargo-audit --locked
+
+      - name: cargo deny (licenses / advisories / bans)
+        run: cargo deny --all-features check
+
+      - name: cargo audit (RustSec advisories)
+        run: cargo audit
+
+
+  # PLUMBUM_V1 D5(业主令⑫「全量测试所有功能确保它们都可以正常工作」/ 审计 PB-63):
+  # **功能矩阵常态闸** —— 349 例判据早已存在,缺陷面是「不在任何自动路径上」
+  # (审计实证 `grep -rn phase_a .github/workflows/*.yml` 零命中)⇒ 60 红可长期存活。
+  # 本 job 用真网关 + 全新临时库 + mock 上游跑全档(T0–T7 + THZ),零外部凭据、
+  # 随机端口、无共享状态;fail=0 才绿(skip 必须逐条登记原因,见 AC-11)。
+  functional:
+    name: Functional matrix (phase_a --task all)
+    runs-on: ubuntu-latest
+    needs: webui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+
+      - name: Build gateway binary
+        run: cargo build -p hermes-router-server
+
+      - name: 'phase_a --task all (AC-11: fail = 0)'
+        run: node scripts/validation/phase_a.mjs --task all
+
+  smoke:
+    runs-on: ubuntu-latest
+    needs: webui
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+
+      - name: Build and start gateway
+        env:
+          CI_ADMIN_PASSWORD: Sm0ke-${{ github.run_id }}
+        run: |
+          cargo build -p hermes-router-server
+          # UNQUADBIUM 令③:运行期自动迁移已退役 ⇒ 起服前一次性手动迁移(空库建基线)
+          JWT_SECRET=$(openssl rand -hex 32) ./target/debug/hermes-router migrate
+          JWT_SECRET=$(openssl rand -hex 32) PORT=2017 BIND_ADDR=127.0.0.1 \
+            ./target/debug/hermes-router &
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:2017/health && break || sleep 1
+          done
+
+      - name: API smoke assertions
+        env:
+          CI_ADMIN_PASSWORD: Sm0ke-${{ github.run_id }}
+        run: |
+          # 1) /health contract: status=ok + version + embedded webui
+          curl -sf http://127.0.0.1:2017/health | grep -q '"status":"ok"' || exit 1
+          curl -sf http://127.0.0.1:2017/health | grep -q '"version":"' || exit 1
+          curl -sf http://127.0.0.1:2017/health | grep -q '"webui":"embedded"' || exit 1
+          # 2) Embedded SPA: GET / and /login fall back to index.html; API 404 stays JSON
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/)" = "200" ] || exit 1
+          curl -s http://127.0.0.1:2017/ | grep -q '<div id="app">' || exit 1
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/login)" = "200" ] || exit 1
+          curl -s http://127.0.0.1:2017/v1/definitely-missing | grep -q '"error"' || exit 1
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/v1/definitely-missing)" = "404" ] || exit 1
+          # 3) 首用户即管理员(YTTERBIUM D2:ADMIN_* 空库种子路径已退役)
+          curl -sf -X POST http://127.0.0.1:2017/api/v1/auth/register \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"ciadmin\",\"email\":\"ciadmin@example.com\",\"password\":\"$CI_ADMIN_PASSWORD\"}" \
+            | grep -q '"is_admin":true' || exit 1
+          curl -sf -X POST http://127.0.0.1:2017/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d "{\"username\":\"ciadmin\",\"password\":\"$CI_ADMIN_PASSWORD\"}" \
+            | grep -q access_token || exit 1
+          # 4) models_public 出厂 true ⇒ 匿名 /v1/models 是公开目录
+          curl -sf http://127.0.0.1:2017/v1/models | grep -q '"object":"list"' || exit 1
+          echo SMOKE_OK
+
+  docker:
+    name: Docker image build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (source multi-stage)
+        run: docker buildx build --load --build-context hermes-core=../hermes-core -t hermes-router-gateway:ci .
+      - name: Smoke (compose up + health)
+        run: |
+          # 开箱验证:无 .env、无手工密钥;首启自动建库/生成密钥。
+          docker compose up -d --build
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:2017/ready && break || sleep 2
+          done
+          curl -sf http://127.0.0.1:2017/health | grep -q '"status":"ok"' || exit 1
+          curl -sf http://127.0.0.1:2017/health | grep -q '"webui":"embedded"' || exit 1
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/)" = "200" ] || exit 1
+          echo COMPOSE_OK
+          docker compose down

@@ -1,0 +1,22 @@
+{
+  "zh": {
+    "display_name": "自定义",
+    "description": "通用 OpenAI / Anthropic / Gemini 兼容上游（全部手动配置）"
+  },
+  "en": {
+    "display_name": "Custom",
+    "description": "Generic OpenAI / Anthropic / Gemini compatible upstream (fully manual setup)"
+  },
+  "ja": {
+    "display_name": "カスタム",
+    "description": "汎用 OpenAI / Anthropic / Gemini 互換上游（完全手動設定）"
+  },
+  "ko": {
+    "display_name": "커스텀",
+    "description": "범용 OpenAI / Anthropic / Gemini 호환 업스트림(전부 수동 설정)"
+  },
+  "pt": {
+    "display_name": "Personalizado",
+    "description": "Upstream genérico compatível com OpenAI / Anthropic / Gemini (configuração totalmente manual)"
+  }
+}

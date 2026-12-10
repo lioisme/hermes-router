@@ -1,0 +1,27 @@
+{
+  "extends": "@vue/tsconfig/tsconfig.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": [
+    "vite.config.ts",
+    "elkjs-stub.ts",
+    "e2e/playwright.config.ts",
+    // 构建期与运行期共用的**纯常量**模块(vite.config 的 firstFrame 插件要读键名与语种表)。
+    // 列进来的理由不是「顺便多查两个文件」,而是 TS6307:被 node 工程 import 的文件
+    // 必须在该工程的文件清单内,否则 `vue-tsc -b` 直接拒绝。
+    "src/lib/storage.ts",
+    "src/locales/langs.ts",
+    // UNQUADUNIUM_V1 令①:构建期生成 seo-manifest.json 的纯常量面(路径表 + 五语词典)。
+    "src/lib/seo.ts",
+    "src/locales/zh.ts",
+    "src/locales/en.ts",
+    "src/locales/ja.ts",
+    "src/locales/ko.ts",
+    "src/locales/pt.ts"
+  ]
+}

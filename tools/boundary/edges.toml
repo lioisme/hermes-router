@@ -1,0 +1,202 @@
+# tools/boundary/edges.toml — 编译期依赖边守卫的唯一规则清单(LUTETIUM_V1 D1 / ADR-D2-1)
+#
+# 双消费方:① rust/**/build.rs(经 include! 共享 tools/boundary/edge_guard.rs,违规 panic ⇒
+# cargo build/check/test 直接编译失败);② tools/boundary/check.mjs(CI audit job 结构化对账)。
+# 机检:constitution_audit BR 族(清单在库 / 本仓成员 build.rs 在位 / 守卫逻辑禁复制)。
+#
+# 语法(极简子集,双解析器零依赖):三个顶层字符串数组,记录形如
+#   edges           = ["a > b", ...]        # a 的 [dependencies] 允许内部 crate hermes-router-b
+#   dev_edges       = ["a > b", ...]        # a 的 [dev-dependencies] 豁免(逐行登记 + 理由)
+#   forbid_external = [
+    "identity-types ! axum",
+    "identity-types ! reqwest","a ! b", ...]        # a 的 [dependencies] 禁含外部 crate b(家族禁令)
+# crate 名一律去 hermes-router- 前缀的短名;零内部依赖 crate 用 "a >" 占位保持「未注册即违规」语义。
+# 语义:edges.toml 存在 ⇒ 严格校验(未登记 crate = 违规);不存在 ⇒ no-op(离开仓库树的打包副本)。
+# 新增成员/依赖边 = 先 ADR(跨域契约变更)→ 改本清单 → 同批提交(账实同步规则,GOVERNANCE §5.4)。
+
+edges = [
+    # 组合根唯一驱动接线点(本仓 bundle 强制链接全部标准驱动;业务层零感知)
+    "bootstrap > driver-bundle",
+    # bundle 强制链接本仓 12 家顶级厂商驱动(门面另计)。
+    "driver-bundle > driver-agnes",
+    "driver-bundle > driver-anthropic",
+    "driver-bundle > driver-custom",
+    "driver-bundle > driver-deepseek",
+    "driver-bundle > driver-gemini",
+    "driver-bundle > driver-minimaxi",
+    "driver-bundle > driver-moonshot",
+    "driver-bundle > driver-ollama",
+    "driver-bundle > driver-openai",
+    "driver-bundle > driver-opencode",
+    "driver-bundle > driver-openrouter",
+    "driver-bundle > driver-zai",
+    # TH-WP-01:business-neutral 消费面(64a66b3c);re-export shared/data,零 AI/业务词表。
+    # ND-06 事故留痕:成员入册时漏挂 build.rs + 漏登边,CALIFORNIUM D0 补齐。
+    # UNHEXQUADIUM_V1 TH-WP-07:身份原语(store/jwt)下沉 identity-types;
+    # 鉴权关节 http-auth 改指原语 crate,零 account 依赖(可集成形态)。
+    "account > identity-types",
+    "http-auth > identity-types",
+    "account > mailer",
+    "account > oauth",
+    # PLUTONIUM_V1 D2：钱包/充值/订阅扣款与复式账本同事务
+    "commerce > ledger",
+    # BOHRIUM_V1 D9 步骤1(RT-D4 ADR-D4-1):计价单源外迁 hermes-router-pricing
+    # (纯算术 crate;commerce pub use 过渡再导出)。
+    # BOHRIUM_V1 D9(RT-D4):计价单源 crate —— 纯算术;唯一内部边 = shared
+    # (money 半进位交叉验证;零 SQL/data/ledger)。
+    # PLUTONIUM_V1 D1(ADR-PL-01):复式账本 = 经济域唯一写钱基座；
+    # 只依赖原语层，零业务符号（不认 users/channels/models/call_logs）。
+    # DARMSTADIUM_V1 D1(TG05 时间单源):mailer 测试信时间戳取时钟收编
+    # shared::time::now_epoch(基础家族边:shared = 原语层,零业务词表)。
+    # ── core 家族(NEODYMIUM_V1 ADR-ND-1/2/3;业务核心域,业主令②独立成域;
+    # GADOLINIUM_V1 D2 ADR-GD-1:QuotaLedger 端口上移 data,`usage > commerce`
+    # 实现边退役 —— 统计核心零经济域感知)──
+    # routing:限流/时间原语(shared)+ 失败类别(drivers-trait);零 sqlx/axum。
+    # usage:账本行与口径(shared/data)+ QuotaLedger 实现(data 端口,J-3)。
+    # 两核心互不依赖(端口住消费方、适配住组合根;ND-04 负控钉死)。
+    # UNBIENNIUM P4-⑦:目录归一面 crate(纯内存;行类型随迁,宿主 re-export)
+    # UNBIENNIUM P4-④:SQL 执行面 crate(Hermes Router 留守;业务表 JOIN 不入核心)
+    # RADON_V1 D2:共享驱动技术底座(非驱动;零 inventory 注册)
+    # DARMSTADIUM_V1 D3(TG05 货币单源):余额面整数算术收编 shared::money
+    # THORIUM D11(令⑬):bilibili 薄驱动(无 support 依赖)
+    # BOHRIUM_V1 D7(令⑧):accio —— drivers-trait 直连(ADK 信封自持,零第二
+    # 协议面);dev tokio = oauth 守卫测试执行器。
+    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time(秒/毫秒双面)
+    # COPERNICIUM_V1 S09/G5-T2:主流厂商五家直属新驱动(令④;文献先行)
+    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
+    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
+    # DARMSTADIUM_V1 D1(TG05 时间单源):COSY 中心站日期 RFC1123 契约字面量
+    # 收编 shared::time::format_rfc1123_utc(12 家 vendor 先例在册)。
+    # UNBIQUADIUM_V1 D8(WO-122 令③):豆包网页驱动并仓入册(仅调用面,零 bespoke
+    # 传输;OpenAI 帧翻译走协议 crate 单点)。
+    # TENNESSINE_V1(2026-11-07):交换腿成功信封改判(code==0 数字判据,业主
+    # 「拿到回调无法添加」根修)+ JWT exp→相对秒(供 sweep 主动轮换,杜绝失效)
+    # 收编 base64 解码与 shared::time(trae/cline 同款先例)。
+    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
+    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
+    # GADOLINIUM_V1 D4(ADR-GD-2):通用平台域出 crate —— 呈现半边物理分离;
+    # platform 禁 gateway/usage/routing/drivers 反向边(ND-04/GD-01 负控钉死)。
+    # UNHEXQUADIUM_V1 TH-WP-02:基础设施半边析出 platform-core(零业务符号);
+    # 业务呈现(platform)→ 基础设施核心,单向;core 零内部依赖。
+    "platform > platform-core",
+    "platform-core > ",
+    "platform > account",
+    "platform > commerce",
+    "platform > invite",
+    "platform > oauth",
+    "platform > mailer",
+    "platform > http-auth",
+    "platform > iam",
+    "gateway > platform",
+    # PLUTONIUM_V1 D1：网关组合根消费账本（消费者扣款/生产者结算）
+    "gateway > ledger",
+    "gateway > invite",
+    # WO-162:奖励域(任务证据组合 + 卡消费接入网关宿主)
+    "gateway > reward",
+    # WO-165(令②⑥):营销条件驱动注册表(任务类型/门槛类型)
+    "gateway > marketing-drivers",
+    "gateway > account",
+    "gateway > commerce",
+    "gateway > oauth",
+    "gateway > mailer",
+    "gateway > iam",
+    "gateway > http-auth",
+    # core 家族消费边(NEODYMIUM_V1):批次二 re-b 落 routing;批次三 re-c 落 usage
+    "gateway > usage-sqlite",
+    "iam > account",
+    "iam > identity-types",
+    "iam > oauth",
+    "iam > invite",
+    "iam > http-auth",
+    # TH-WP-07 载体改判:http-auth → account 直依退役(原语经 identity-types)。
+    "server > gateway",
+    "server > bootstrap",
+    "bootstrap > gateway",
+    "bootstrap > account",
+    # PLUTONIUM_V1 D1：启动期平台账户幂等物化
+    "bootstrap > ledger",
+    # RUTHERFORDIUM D3(RT-C5):结算恒等式/应收一致性周期巡检臂(经济域只读面)
+    "bootstrap > commerce",
+    # 装配层消费边(NEODYMIUM_V1 批次三 re-c):J-10 TokenAccounting 回注接缝
+    # 在组合根闭环;bootstrap 直呼统计核心维护面(rollup 巡检/回填)
+    "bootstrap > usage-sqlite",
+    # 标准 OpenAPI 驱动:零内部依赖(协议/支持面由 hermes-core 提供)
+    "driver-agnes > ",
+    "driver-anthropic > ",
+    "driver-custom > ",
+    "driver-deepseek > ",
+    "driver-gemini > ",
+    "driver-minimaxi > ",
+    "driver-moonshot > ",
+    "driver-ollama > ",
+    "driver-openai > ",
+    "driver-opencode > ",
+    "driver-openrouter > ",
+    "driver-zai > ",
+    "invite > ",
+    # WO-162(令①③):奖励域只碰自有表(零跨域 JOIN;证据/模型名由宿主注入)
+    "reward > ",
+    # WO-165(令②⑥):营销驱动零内部依赖(事实由宿主 FactSource 注入)
+    "marketing-drivers > ",
+    "ledger > ",
+    "mailer > ",
+    "oauth > ",
+    "platform-kit > ",
+    "usage-sqlite > ",
+    "identity-types > ",
+]
+
+dev_edges = [
+    # 测试经 inventory 按 manifest 名取驱动(bundle 仅 dev 链接)
+    "gateway > driver-bundle",
+    # commerce platform_kit 自足性验收夹具(subscriptions FK 需要 users 行 + 凭据端口桩)
+    "commerce > account",
+    "commerce > http-auth",
+]
+
+forbid_external = [
+    # core 家族(NEODYMIUM_V1/ND-03):路由核心零 axum/零 sqlx(逻辑面零 SQL,
+    # 类型树经 UsageRecord 决策面事实不含账本行);统计核心零 axum(HTTP 面
+    # 属网关呈现,口径门面零 wire 类型)。
+    # GADOLINIUM_V1 D4:平台域禁业务/统计/路由/驱动符号(呈现零推理面);
+    # 反向边(platform > gateway/usage/routing/drivers-trait)因「未登记即违规」
+    # 结构性禁止 —— GD-01 臂 + ND-04c 同族负控钉死。
+    "platform ! rusqlite",
+    # foundation 禁 HTTP 框架与网关栈(oauth 豁免 reqwest = 身份 OAuth 引擎出站腿 5-7,§8.10)
+    "account ! axum",
+    "account ! reqwest",
+    "commerce ! axum",
+    "commerce ! reqwest",
+    "invite ! axum",
+    "invite ! reqwest",
+    "oauth ! axum",
+    "mailer ! axum",
+    "mailer ! reqwest",
+    # drivers 禁 axum(HTTP 出站一律经装配层注入的 client,C10)
+    "driver-agnes ! axum",
+    "driver-custom ! axum",
+    "driver-deepseek ! axum",
+    "driver-minimaxi ! axum",
+    "driver-moonshot ! axum",
+    "driver-ollama ! axum",
+    "driver-openai ! axum",
+    "driver-opencode ! axum",
+    "driver-openrouter ! axum",
+    "driver-zai ! axum",
+    # 全家族禁第二套数据库驱动(持久化单栈 = sqlx,C15 同族精神)
+    "account ! rusqlite",
+    "commerce ! rusqlite",
+    "invite ! rusqlite",
+    "oauth ! rusqlite",
+    "mailer ! rusqlite",
+    "driver-agnes ! rusqlite",
+    "driver-custom ! rusqlite",
+    "driver-deepseek ! rusqlite",
+    "driver-minimaxi ! rusqlite",
+    "driver-moonshot ! rusqlite",
+    "driver-ollama ! rusqlite",
+    "driver-openai ! rusqlite",
+    "driver-opencode ! rusqlite",
+    "driver-openrouter ! rusqlite",
+    "driver-zai ! rusqlite",
+]

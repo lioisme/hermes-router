@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "Ollama 本地推理;Base URL 手动填写(如 http://127.0.0.1:11434/v1),凭据可选"
+  },
+  "en": {
+    "description": "Ollama local inference; fill in Base URL manually (e.g. http://127.0.0.1:11434/v1), credentials optional"
+  },
+  "ja": {
+    "description": "Ollama ローカル推論;Base URL は手動入力(例 http://127.0.0.1:11434/v1)、認証情報は任意"
+  },
+  "ko": {
+    "description": "Ollama 로컬 추론; Base URL 수동 입력(예: http://127.0.0.1:11434/v1), 자격 증명은 선택"
+  },
+  "pt": {
+    "description": "Inferência local Ollama; preencha o Base URL manualmente (por exemplo http://127.0.0.1:11434/v1), credenciais opcionais"
+  }
+}

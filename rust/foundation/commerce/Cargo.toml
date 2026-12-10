@@ -1,0 +1,32 @@
+[package]
+name = "hermes-router-commerce"
+# LUTETIUM_V1 D6:平台套件独立 SemVer(ADR-D2-2;kit 版本轨与宿主解耦)
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# BOHRIUM_V1 D9 步骤1:计价单源外迁过渡再导出(下一批消费面物理收口后退役)
+hermes-core-pricing.workspace = true
+hermes-core-primitives.workspace = true
+hermes-core-data.workspace = true
+# PLUTONIUM_V1 D2：经济域写钱必须落复式账本（与钱包同事务）
+hermes-router-ledger.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+# order_no = UUIDv7(TERMS §2;与 account 同法只加 v7 feature)
+uuid = { workspace = true, features = ["v7"] }
+# 兑换码生成(Crockford 100-bit;OsRng)
+rand.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
+tempfile.workspace = true
+async-trait.workspace = true
+# 平台套件内部夹具:subscriptions FK 需要 users 行(身份域仓储;仅测试)
+hermes-router-account.workspace = true
+# D17 platform_kit:凭据端口桩接入形态(仅测试)
+hermes-router-http-auth.workspace = true

@@ -1,0 +1,93 @@
+# hermes-router 部署示例(K8s):Deployment + Service + PVC + 可选 Ingress
+# 密钥通过 Secret 注入;镜像构建自仓库 Dockerfile
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hermes-router-gateway
+  labels:
+    app: hermes-router-gateway
+spec:
+  # SQLite 单写者:本产品为单实例设计,多副本共享一份 RWO PVC 会并发写损坏;
+  # 横向扩容前须先迁移至 C/S 数据库。故 replicas: 1。
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hermes-router-gateway
+  template:
+    metadata:
+      labels:
+        app: hermes-router-gateway
+    spec:
+      containers:
+        - name: hermes-router-gateway
+          image: ghcr.io/lioisme/hermes-router:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 2017
+          env:
+            - name: PORT
+              value: "2017"
+            - name: BIND_ADDR
+              value: "0.0.0.0"
+            - name: DATABASE_URL
+              value: /data/hermes-router.db
+            - name: HERMES_ROUTER_ENV
+              value: production
+          # BERKELIUM_V1 D11(令⑪):资源口径与 compose 对齐(稳态 ~21-64MiB;
+          # 旧 128Mi request 高于实测稳态 = 调度浪费,旧 1Gi limit 与 1536m 不一)。
+          resources:
+            requests:
+              cpu: 250m
+              memory: 64Mi
+            limits:
+              cpu: "2"
+              memory: 1536Mi
+          # BERKELIUM_V1 D11:探针 = /ready(真实 DB 往返);超时 10s ≥ busy_timeout
+          # (10s)同量级 + 失败阈 3 = 15-30s 观察窗(写锁/迁移期不误杀)。
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: 2017
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 2017
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: hermes-router-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hermes-router-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hermes-router-gateway
+spec:
+  selector:
+    app: hermes-router-gateway
+  ports:
+    - port: 2017
+      targetPort: 2017
+---
+# 首次启动自动建库并初始化;JWT/主密钥自动生成在 /data。
+# 生产请用外部 secret 管理保存 OAuth/邮件等可选配置(勿提交真实值)。

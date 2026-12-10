@@ -1,0 +1,7 @@
+{# 换绑邮箱 · 中文 #}
+<p style="margin:0 0 8px 0; font-size:14px; line-height:1.7; color:#374151;">您好{{ username_suffix }}，</p>
+<p style="margin:0 0 8px 0; font-size:14px; line-height:1.7; color:#374151;">您正在将 {{ brand }} 账号的绑定邮箱变更为本地址，请使用以下验证码：</p>
+<div style="margin:24px 0; text-align:center;">
+  <span style="display:inline-block; font-size:34px; font-weight:800; letter-spacing:10px; color:{{ brand_color_on }}; background-color:{{ brand_color }}; border:1px solid {{ brand_color }}; border-radius:12px; padding:18px 36px; font-family:'Consolas','Courier New',monospace;">{{ code }}</span>
+</div>
+<p style="margin:0; font-size:13px; line-height:1.7; color:#6b7280;">验证码 {{ ttl_minutes }} 分钟内有效。如果这不是您本人的操作，请忽略本邮件，当前绑定不受影响。</p>

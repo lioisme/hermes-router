@@ -1,0 +1,191 @@
+# HTTP API
+
+The gateway exposes an OpenAI-compatible inference surface at the root, a
+versioned user/admin API under `/api/v1`, and a small public surface for health,
+metrics and runtime configuration.
+
+## Authentication
+
+| Credential | Header / parameter | Applies to |
+|---|---|---|
+| User JWT | `Authorization: Bearer <jwt>` | `/api/v1/*`, `/v1/*` |
+| API key | `Authorization: Bearer sk-…` | `/v1/*` inference, usage and catalog |
+| Anthropic SDK key | `x-api-key: sk-…` | `/v1/messages` |
+| Gemini SDK key | `x-goog-api-key: …` or `?key=…` | `/v1beta/*` |
+| Admin JWT | `Authorization: Bearer <jwt>` | `/api/v1/admin/*` |
+| Metrics token | `Authorization: Bearer …` or `x-metrics-token` | `/metrics` |
+
+JWT validation checks the signature, user existence, `is_active` and
+`token_version` (immediate revocation). API keys are hashed and looked up; they
+are accepted on the gateway `/v1` surface and on usage/catalog routes that use
+`GatewayAuth`. Admin routes require an admin role (`super_admin`,
+`finance_admin` or `finance_operator`).
+
+The first registered account becomes the initial administrator
+(`is_admin=1`, `is_initial_admin=1`, `admin_role='super_admin'`). There is no
+other admin-creation path.
+
+## Inference surface
+
+Registered in `rust/interface/api/src/lib.rs` (`INGRESS_LEGS`).
+
+| Method | Path | Protocol / purpose |
+|---|---|---|
+| POST | `/v1/chat/completions` | OpenAI Chat Completions |
+| POST | `/v1/responses` | OpenAI Responses |
+| POST | `/v1/messages` | Anthropic Messages |
+| POST | `/v1beta/models/{model}:generateContent` | Gemini |
+| POST | `/v1beta/models/{model}:streamGenerateContent?alt=sse` | Gemini streaming |
+| POST | `/v1/images/generations` | Image generation |
+| POST | `/v1/images/edits` | Image editing |
+| POST | `/v1/embeddings` | Embeddings |
+| POST | `/v1/audio/speech` | Text to speech |
+| POST | `/v1/audio/transcriptions` | Speech to text |
+| POST | `/v1/audio/translations` | Speech translation |
+| POST | `/v1/rerank` | Reranking |
+| POST | `/v1/videos` | Create a video task |
+| GET | `/v1/videos/{id}` | Query a video task |
+| GET | `/v1/videos/{id}/content` | Fetch video content |
+| GET | `/v1/models` | Model list (public when `models_public`) |
+| POST | `/v1/messages/count_tokens` | Token counting, zero billing |
+| GET | `/v1/balance` | Anthropic-shaped balance |
+| GET | `/v1/dashboard/billing/subscription` | OpenAI dashboard compatibility |
+| GET | `/v1/dashboard/billing/credit_grants` | OpenAI dashboard compatibility |
+| GET | `/v1beta/dashboard/billing/subscription` | Gemini-facing compatibility |
+| GET | `/v1beta/dashboard/billing/credit_grants` | Gemini-facing compatibility |
+
+Unknown `/v1/*` paths return HTTP 404 with an OpenAI-shaped
+`Unrecognized request URL` error. They do not fall back to the SPA.
+
+Protocol switches live in settings (`protocol_enabled_<wire>`); a missing row
+means enabled. Only the ingress-only protocols (`openai-images`, `openai-speech`,
+`openai-videos`) have standalone switches. A disabled protocol returns 404
+`protocol_disabled`.
+
+Request bodies are capped at 8 MB on the inference surface regardless of the
+configured default. The API surface defaults to 8 MB.
+
+## User API (`/api/v1`)
+
+Registered on the business router; most routes require a user JWT, usage and
+catalog routes also accept API keys.
+
+| Group | Routes |
+|---|---|
+| Usage | `GET /usage/logs`, `/usage/logs/{request_id}/matches`, `/usage/summary`, `/usage/timeseries`, `/usage/daily` |
+| Rankings | `GET /analytics/rankings` (anonymous when `rankings_public` and `usage_analytics_public`) |
+| API keys | `POST/GET /keys`, `POST /keys/batch`, `DELETE/PATCH /keys/{id}`, `GET /keys/{id}/reveal` |
+| Provider instances | `GET /provider-instances`, `GET /provider-instances/{id}` (read-only; administration lives under `/admin/provider-instances`) |
+| Provider credentials | `GET/POST /provider-instances/{id}/credentials`, `/provider-credentials`, batch, validate, reveal, metrics, balance, claim, captcha config; responses include `health` |
+| Upstream OAuth | `/provider-instances/{id}/oauth-providers`, `oauth/start`, `start-qr`, `start-sms`, `complete`; public callback at `/upstream-oauth/callback` and `/auth/callback` |
+| Announcements | `GET /announcements`, `POST /read-all`, `POST /{uid}/view`, `POST /{uid}/read` |
+| Rewards | `/rewards/tasks`, `/tasks/{id}/claim`, `/drops`, `/drops/{id}/claim`, `/cards`, `/cards/{id}`, `/binding-token/reveal`; task/drop rows include limits, gate descriptions, all rewards, `verification_required` and `failed_gates` on claim rejection |
+| Wallet | `GET /wallet`, `GET /wallet/transactions`, `POST /wallet/redeem`, `GET/POST /wallet/withdrawals`, `GET /wallet/withdrawals/{id}` |
+| Payments | `GET /payment/providers`, `GET/POST /payment/orders`, `GET /payment/orders/{topup_no}`, `POST /payment/orders/{topup_no}/cancel` |
+| Invites | `GET /invites` |
+| Catalog | `GET /catalog/models`, `GET /catalog/tags` (public when `models_public`) |
+| Legal | `GET /public/legal/{kind}` (404 when not configured) |
+| Identity extras | `GET /auth/me`, `GET /auth/me/auth-events` |
+
+## Identity API (`/api/v1/auth`)
+
+Public: `POST /register`, `/login`, `/refresh`, `/logout`; `GET /verify`
+(legacy stub); `POST /email/verify`, `/resend-verification`,
+`/password/reset`, `/password/reset/confirm`; `POST /email-otp/request`,
+`/email-otp/verify` (passwordless email OTP); OAuth start/callback/directory.
+
+Authenticated: `POST /email/change`, `/email/change/confirm`;
+`PATCH /username`, `/password`; OAuth link start, identity list, profile refresh
+and unlink; `POST /sessions/revoke-all`.
+
+## Admin API (`/api/v1/admin`)
+
+Admin routes are grouped by domain; every non-GET admin request is written to
+`admin_events`, including failures (the response status is part of the detail).
+
+| Domain | Representative routes |
+|---|---|
+| Channels | `/channels`, batch, `{id}`, endpoints CRUD/batch, credentials CRUD/batch/reveal/balance, test, models, cascade, probe, account-window reset |
+| Upstream models | `/physical-models` CRUD/batch/cascade; `/instance-models/{id}/health/reset` clears model cooling/breaker |
+| Platform models | `/virtual-models` CRUD/batch, `{id}/routes` CRUD/batch, routing policy |
+| Routing | `/routing-policies` CRUD, `/channels/{id}/attempt-policy`, `/routing-decisions`, `{request_id}` |
+| Identification | `/client-whitelist`, `/model-vendor-rules`, `/email-domain-rules`, `/model-tags` |
+| Catalog | `/model-sync/status`, metadata runs, task runs, catalog models/sources/import/snapshots/overrides |
+| Usage | `/usage/logs`, matches, speed, sources, summary, timeseries, daily |
+| Debug | `/debug/status`, `/settings`, `/captures`, `/captures/{request_id}`, cleanup |
+| Economy | `/settlement`, `/settlement/{event_id}/replay`, `/archive`, platform account summary/transactions, platform wallet, inject, negative limit |
+| Users | `/users` CRUD/batch/analytics/by-username/password/auth-events/status/revoke-sessions; list accepts `sort=username|balance` and `order=asc|desc` |
+| Settings | `GET/PATCH /settings` |
+| Mail | sender pool CRUD/batch/test, outbox, template sets/templates/bindings/subjects/preview |
+| Commerce | user wallets and adjustments, wallet ledger, withdrawal payout/reject, mint approvals |
+| Redeem codes | CRUD/stats/batch/reveal/claims |
+| Invites | `GET /invite-relations` |
+| OAuth | `/oauth-providers` CRUD/reveal/bindings |
+| Payments | `/payment-drivers`, `/payment-providers` CRUD/reveal/probe, `/payment-orders` reconcile/settle-manual/cancel, `/payment-notify-attempts` |
+| Operations | `POST /backup`, `POST /restore`, `POST /rotate-secret` (initial admin), `GET /audit-events` |
+| Reserved names | `/reserved-groups`, `/reserved-names` |
+| Provider instances | `/provider-instances` and credential/OAuth administration |
+| Announcements | `/announcements` CRUD |
+| Marketing | `/admin/marketing/*` administration; tasks/drops carry `total_limit`, `per_user_limit`, `daily_limit`; gates carry a user-facing `description`; `invited` is a built-in gate kind |
+
+## Public surface
+
+| Method | Path | Behavior |
+|---|---|---|
+| GET | `/health` | Static liveness plus version, embedded WebUI marker and active instance count |
+| GET | `/ready` | Real database round-trip within 5 s; 503 on failure |
+| GET | `/metrics` | Prometheus text; loopback allowed, otherwise token-protected |
+| GET | `/metrics/heap` | Only with the `heap_profiling` feature |
+| GET | `/manifest.webmanifest` | Generated at runtime from the brand settings |
+| GET | `/robots.txt` | Runtime-generated |
+| GET | `/sitemap.xml` | Runtime-generated |
+| GET | `/api/v1/public/config` | Brand, switches, validation policy, ingress self-description |
+| GET | `/api/v1/public/repo/stats` | Cached GitHub star proxy (60 s, fail-open) |
+| GET/POST | `/payments/notify/{provider_id}` | Payment callback; signature verified before any write |
+
+## Request conventions
+
+- **Pagination**: `page` and `page_size` for offset pagination; some usage
+  endpoints use time ranges and cursors. Responses include the current page and
+  total where applicable. List endpoints that support ordering use a whitelisted
+  `sort` plus `order=asc|desc`; unknown values are rejected with 400.
+- **Batching**: admin and key routes accept `batch` bodies with `action` and
+  `ids`; results are reported per item rather than failing the whole batch.
+- **Idempotency**: payment order creation accepts `idempotency-key`; repeated
+  keys return the existing order. Redeem codes and withdrawal requests are
+  idempotent by their own identifiers.
+- **Money**: ledger arithmetic and stored balances are integer micro-USD; wallet
+  and amount API responses are USD decimal numbers converted at the boundary.
+  Display formatting remains a frontend concern.
+- **Time**: UTC seconds unless a field name says otherwise; usage queries accept
+  timezone offsets for bucketing.
+- **Errors**: a JSON envelope with a stable `code`, an HTTP status, a message
+  and optional details. Upstream errors are attributed through the error
+  registry before reaching the client.
+- **Request IDs**: every request gets an `x-request-id` response header; usage
+  logs and admin decision views can be joined on it.
+
+## Common error codes
+
+| Code | Typical status | Meaning |
+|---|---|---|
+| `invalid_request` | 400 | Malformed body or unknown field |
+| `invalid_api_key` | 401 | Missing or invalid API key |
+| `model_not_found` | 404 | Model does not exist or is not visible |
+| `insufficient_balance` | 402 | Wallet balance below the estimated cost |
+| `protocol_disabled` | 404 | Protocol switch is off |
+| `invalid_protocol` | 400 | Unknown protocol string |
+| `protocol_not_supported_by_model` | 503 | The model has no usable leg for the protocol |
+| `modality_unsupported` | 422 | The driver cannot represent the modality |
+| `catalog_unsupported` | 409 | Driver has no live catalog endpoint |
+| `credential_unavailable` | 503 | No usable upstream credential |
+| `driver_unsupported` | 502 | The driver cannot represent the request |
+| `idempotency_key_conflict` | 409 | Same key with a different request fingerprint |
+| `upstream_*` | varies | Upstream failure attributed to the driver or upstream |
+| `db_busy` | 500 | SQLite write lock contention |
+
+Some HTTP-level failures (for example 403 and 404) carry no stable `code`; treat
+the HTTP status as authoritative when `code` is null. The full registry is
+compiled from
+`rust/interface/api/src/db/error_registry_seed.sql` and exposed to
+administrators through `/api/v1/admin/error-registry`.

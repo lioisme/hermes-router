@@ -1,0 +1,15 @@
+[package]
+name = "hermes-router-platform-kit"
+description = "Business-neutral platform primitives — the consumption surface for host applications (REQ17 TH-WP-01). Re-exports the proven foundation modules without AI/business vocabulary."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "hermes_router_platform_kit"
+path = "src/lib.rs"
+
+[dependencies]
+hermes-core-primitives.workspace = true
+hermes-core-data.workspace = true

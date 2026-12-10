@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "OpenRouter 多模型聚合;OpenAI 兼容原生出口"
+  },
+  "en": {
+    "description": "OpenRouter multi-model aggregation; native OpenAI-compatible egress"
+  },
+  "ja": {
+    "description": "OpenRouter マルチモデル集約;OpenAI 互換ネイティブ出口"
+  },
+  "ko": {
+    "description": "OpenRouter 다중 모델 집계; OpenAI 호환 네이티브 출구"
+  },
+  "pt": {
+    "description": "Agregação multimodelos OpenRouter; saída nativa compatível com OpenAI"
+  }
+}

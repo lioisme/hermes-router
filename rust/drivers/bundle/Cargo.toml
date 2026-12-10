@@ -1,0 +1,23 @@
+[package]
+name = "hermes-router-driver-bundle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# 组合根唯一驱动接线点:新增/卸载驱动 = 本文件依赖行 + src/lib.rs 的 extern 行。
+# 本仓承载 12 家顶级厂商驱动。
+[dependencies]
+hermes-router-driver-agnes.workspace = true
+hermes-router-driver-anthropic.workspace = true
+hermes-router-driver-custom.workspace = true
+hermes-router-driver-deepseek.workspace = true
+hermes-router-driver-gemini.workspace = true
+hermes-router-driver-minimaxi.workspace = true
+hermes-router-driver-moonshot.workspace = true
+hermes-router-driver-ollama.workspace = true
+hermes-router-driver-openai.workspace = true
+hermes-router-driver-opencode.workspace = true
+hermes-router-driver-openrouter.workspace = true
+hermes-router-driver-zai.workspace = true

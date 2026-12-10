@@ -1,0 +1,52 @@
+services:
+  hermes-router:
+    build:
+      context: .
+      additional_contexts:
+        hermes-core: ../hermes-core
+    image: ghcr.io/lioisme/hermes-router:latest
+    container_name: hermes-router
+    restart: unless-stopped
+    ports:
+      - "2017:2017"
+    environment:
+      PORT: "2017"
+      BIND_ADDR: "0.0.0.0"
+      DATABASE_URL: "/data/hermes-router.db"
+      # UNQUADBIUM_V1 令①:内存硬门禁(空闲 RSS ≤10MB)配套参数 —— mimalloc
+      # 立即归还(与 .env.example 同源;缺省延迟回收会抬升 RSS 锯齿底)。
+      # 全局在飞闸已物理退役(PHOSPHORUS_V1 业主令):有多少请求接待多少请求。
+      MIMALLOC_PURGE_DELAY: "0"
+      # ORION_V1 D13:缺省信任环回 + 私网代理(docker 网桥/nginx 反代场景真实 IP
+      # 直达;公网直连对端不受信,XFF 不生效,伪造面不扩大)。多级代理按拓扑覆盖。
+      HERMES_ROUTER_TRUSTED_PROXIES: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7"
+      # UNQUADTRIHEXIUM_V1 T4(WO-148):池缺省 8(事故根修:单连接池下对账扫描饿死全站)
+      DB_MAX_CONNECTIONS: "8"
+      # CURIUM_V1 D1(CU-05):结构化日志落宿主持久卷(与 deploy/docker-compose.yml 同口径)
+      HERMES_ROUTER_LOG_DIR: "/logs"
+      HERMES_ROUTER_LOG_FORMAT: "json"
+      # stdout + file: `docker logs` stays useful while the volume keeps evidence.
+      HERMES_ROUTER_LOG_MODE: "both"
+      # NEXUS_V2 D1:生产部署必须显式 production(Cookie Secure/日志收紧);
+      # 公网 OAuth 须另配 HERMES_ROUTER_PUBLIC_BASE_URL=https://<你的域名>(见 .env.example)
+      HERMES_ROUTER_ENV: production
+      # 公网 OAuth 回调基址(显式锁定 redirect_uri,免依赖代理 proto 头):
+      # HERMES_ROUTER_PUBLIC_BASE_URL: https://your-domain.example
+    # POLONIUM_V1 D7d:容器护栏(与 deploy/docker-compose.yml 同口径,见该文件注释)
+    mem_limit: 1536m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    volumes:
+      - ./db:/data
+      - ./logs:/logs
+    healthcheck:
+      # POLONIUM_V1 D7c:/ready(一次真实 DB 往返);BERKELIUM_V1 D11(令⑪):
+      # 超时 3s→15s(≥ busy_timeout 10s + 余量,写锁窗不再误杀重启)+ 启动窗 30s。
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2017/ready"]
+      interval: 15s
+      timeout: 15s
+      retries: 3
+      start_period: 30s

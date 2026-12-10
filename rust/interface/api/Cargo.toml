@@ -1,0 +1,109 @@
+[package]
+name = "hermes-router-gateway"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+hermes-core-primitives.workspace = true
+# UNHEXQUADIUM_V1 TH-WP-06:client/modelvendor/envelope 迁 ai-lexicon 后改指。
+hermes-core-ai-lexicon.workspace = true
+hermes-router-platform.workspace = true
+hermes-router-invite.workspace = true
+# WO-162(令①③):奖励域(任务/领取/额度卡)宿主消费面
+hermes-router-reward.workspace = true
+# WO-165(令②⑥):营销条件驱动注册表/判定端口
+hermes-router-marketing-drivers.workspace = true
+hermes-router-account.workspace = true
+hermes-router-commerce.workspace = true
+# PLUTONIUM_V1 D1:复式账本（唯一写钱入口）
+hermes-router-ledger.workspace = true
+hermes-router-oauth.workspace = true
+hermes-core-data.workspace = true
+# NEODYMIUM_V1 ADR-ND-1:路由决策原语与 UsageSink 契约(D-15 核心消费边)
+hermes-core-routing.workspace = true
+# NEODYMIUM_V1 ADR-ND-2:用量账本与统计口径(D-16 核心消费边)
+hermes-core-modelcatalog.workspace = true
+hermes-router-usage-sqlite.workspace = true
+hermes-router-mailer.workspace = true
+hermes-router-iam.workspace = true
+hermes-router-http-auth.workspace = true
+hermes-core-drivers.workspace = true
+hermes-core-protocol-openai-completions.workspace = true
+hermes-core-protocol-openai-responses.workspace = true
+hermes-core-protocol-anthropic-messages.workspace = true
+hermes-core-protocol-gemini.workspace = true
+# PLATINUM_V1 D16:底座 [dependencies] 零厂商感知(E 断言);测试面见 dev-dependencies
+url.workspace = true
+# PLATINUM_V1 D2:凭据查找端口实现(CredentialLookup for GatewayCredentials)
+async-trait.workspace = true
+# AURUM_V1 D8:OAuth 注册表的 HTTP client(装配单例;此前仅 dev-dependencies)
+reqwest.workspace = true
+
+axum.workspace = true
+tokio = { workspace = true, features = ["full"] }
+tokio-stream.workspace = true
+# WO-149 T4(业主令③):流量计量 —— GZIP-1 理论等效(节约流量口径);
+# 已在依赖树内(tower-http compression),此处显式直连测量点。
+flate2 = "1"
+# migrate 特性随 sqlx 默认集已在基线内;此处显式仅追加 chrono(时间列绑定)
+sqlx = { workspace = true, features = ["chrono"] }
+serde.workspace = true
+serde_json.workspace = true
+futures.workspace = true
+bytes.workspace = true
+async-stream.workspace = true
+tower-http.workspace = true
+chrono = { workspace = true, features = ["serde"] }
+uuid.workspace = true
+tower.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+zeroize.workspace = true
+# STACK_V1 S5.2:热路径快照缓存(arc-swap)
+arc-swap.workspace = true
+# WO-146 C-T7:堆剖析观测面(heap_profiling feature 门控,optional = 缺省构建零差异)
+dhat = { workspace = true, optional = true }
+
+jsonwebtoken.workspace = true
+rand.workspace = true
+base64.workspace = true
+
+[dev-dependencies]
+hermes-router-driver-bundle.workspace = true
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+reqwest = { workspace = true, features = ["stream"] }
+tower.workspace = true
+http-body-util.workspace = true
+# BISMUTH_V1 支付适配器签名断言(仅测试面;生产实现住平台支付模块)
+hmac.workspace = true
+sha2.workspace = true
+md-5.workspace = true
+hex.workspace = true
+# WO-156 D8:自签 TLS 握手用例(证书生成 + 内嵌 TLS 服务端)
+rcgen.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+# RECTIFY_V3:tests 直接构造具体驱动(仅 dev-dependencies;底座 [dependencies] 零感知)
+hermes-core-protocol-openai-completions.workspace = true
+hermes-core-protocol-openai-responses.workspace = true
+hermes-core-protocol-anthropic-messages.workspace = true
+# ACTINIUM_V1 D3/D4:多 BaseURL 种入/护栏集成测试需要**含内置接入点声明**的驱动
+# URANIUM_V1 D2(业主第九十一次令②):底座缺省地址并入默认参数集的集成测试需要 amd 驱动
+# CALIFORNIUM_V1 D3(CF-10):种子化集成测试需要「快照+端点」双轨驱动真件
+# FERMIUM_V1 D3(令④):内置快照(创建即种子化 + 快照预览)集成测试需要真件
+# COPERNICIUM_V1 S06(G7-T1 F5):流发起声明闸集成测试需要 oauth 单值真件(raccoon)
+# CRAFT_V1 P4:内置接入点护栏测试需要 opencode 驱动
+# CERASUS_V1 T5:内置厂商护栏与静态目录测试
+# FOUNDRY_V1 D3/D4/D5:nvidia / cloudflare 内置厂商护栏与模板接入点测试
+# FOUNDRY_V1 D3:cline 声明式响应信封端到端解包测试
+# INDIUM_V1 D9:qoder 私有腿(COSY 混淆体 + 外层信封解包 + 设备码目录)测试
+
+[features]
+# WO-146 C-T7:堆剖析 harness(dhat 管道;/metrics/heap 活体摘要采样;
+# 全量栈报告 dhat-heap.json 由剖析器 Drop 在优雅停机时落盘)
+heap_profiling = ["dep:dhat"]

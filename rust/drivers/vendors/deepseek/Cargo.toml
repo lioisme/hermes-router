@@ -1,0 +1,22 @@
+[package]
+name = "hermes-router-driver-deepseek"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+hermes-core-primitives.workspace = true
+hermes-core-drivers.workspace = true
+hermes-core-driver-support.workspace = true
+hermes-core-protocol-openai-completions.workspace = true
+hermes-core-protocol-anthropic-messages.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+inventory.workspace = true
+
+[dev-dependencies]
+axum = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

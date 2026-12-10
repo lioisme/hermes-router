@@ -1,0 +1,39 @@
+/**
+ * STACK_V1 SD-01:`maintenanceApi` —— 资源域模块(自门面 `adminApi` 拆出,SD-01)。方法名与旧同名方法逐字一致。
+ *
+ * 迁移只换对象名不改方法名:漏改的调用点由 `vue-tsc` 直接判错,
+ * 无需人工比对 252 处调用面。
+ */
+import { http } from '../http'
+import { endpoints } from '../endpoints'
+import type { RestoreDto, BackupFileDto, SecretRotationDto } from '../types'
+
+export const maintenanceApi = {
+
+  // ── PINNACLE_V1 D6·F11:备份/恢复门面(卡内直 http 旁路收编;文件名随头)──
+  // STACK_V1 SD-04:两请求必须 `timeout: 0` —— 实例缺省 30s,而备份是 ≤512MB 字节流往返
+  // (TRUNCATE checkpoint + VACUUM INTO),大库在 30s 处**必断**;上限的权威位是服务端
+  // `body_limit_mb_*`,前端不另立第二份数字。
+  /** 在线一致性快照(.db 字节流;文件名随 Content-Disposition) */
+  async backup(): Promise<BackupFileDto> {
+    const resp = await http.post<Blob>(endpoints.adminBackup, null, { responseType: 'blob', timeout: 0 })
+    const cd = (resp.headers['content-disposition'] as string | undefined) ?? ''
+    const m = /filename="([^"]+)"/.exec(cd)
+    return { blob: resp.data, filename: m?.[1] ?? null }
+  },
+  /** 上传 .db → 服务端校验 → 暂存 pending(重启生效) */
+  async restore(file: File): Promise<RestoreDto> {
+    const { data } = await http.post<RestoreDto>(
+      endpoints.adminRestore,
+      file,
+      { headers: { 'Content-Type': 'application/octet-stream' }, timeout: 0 },
+    )
+    return data
+  },
+
+  // ── PINNACLE_V1 D0:主密钥轮换(仅初始管理员;四密文域事务内重密封)──
+  async rotateMasterSecret(oldSecret: string, newSecret: string): Promise<SecretRotationDto> {
+    const { data } = await http.post(endpoints.adminRotateSecret, { old_secret: oldSecret, new_secret: newSecret })
+    return data
+  },
+}

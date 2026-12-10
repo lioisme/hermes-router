@@ -1,0 +1,52 @@
+{#- minimal 邮件基座布局(GRANITE_V1 D6;ZENITH_V1 D14 专业化):无卡片极简风
+    —— 纯白背景、左对齐品牌字标、细线分隔、无底色页;600px 表格布局 +
+    内联 CSS + MSO 条件注释 + supported-color-schemes 双写 + preheader 补白 +
+    动态版权年份。变量:title / body_html / footer_note / year -#}
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light">
+<title>{{ title }}</title>
+</head>
+<body style="margin:0; padding:0; background-color:#ffffff; -webkit-text-size-adjust:100%;" bgcolor="#ffffff">
+<div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">{{ preview_text }}</div>
+<div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="background-color:#ffffff; padding:40px 24px;">
+  <tr>
+    <td align="center">
+      <!--[if mso]>
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td>
+      <![endif]-->
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px; width:100%;">
+        <!-- 品牌字标(左对齐,字距放宽) -->
+        <tr>
+          <td style="padding:0 0 8px 0;">
+            <span style="font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:15px; font-weight:600; color:#111827; letter-spacing:0.14em; text-transform:uppercase;">{{ brand }}</span>
+          </td>
+        </tr>
+        <tr><td style="padding:0 0 24px 0; border-bottom:1px solid #e5e7eb; font-size:0; line-height:0;">&nbsp;</td></tr>
+        <!-- 正文(无卡片,直接排版) -->
+        <tr>
+          <td style="padding:28px 0 8px 0; font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif; color:#111827;">
+            <h1 style="margin:0 0 16px 0; font-size:18px; font-weight:600; line-height:1.4; color:#111827;">{{ title }}</h1>
+            {{ body_html }}
+          </td>
+        </tr>
+        <!-- 页脚(极简单行) -->
+        <tr>
+          <td style="padding:32px 0 0 0; border-top:1px solid #f3f4f6; font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12px; line-height:1.6; color:#9ca3af;">
+            <p style="margin:0;">{{ footer_note }} &copy; {{ year }} {{ brand }}</p>
+          </td>
+        </tr>
+      </table>
+      <!--[if mso]>
+      </td></tr></table>
+      <![endif]-->
+    </td>
+  </tr>
+</table>
+</body>
+</html>

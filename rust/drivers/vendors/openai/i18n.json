@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "OpenAI 官方 API;Chat Completions + Responses 双原生端点"
+  },
+  "en": {
+    "description": "OpenAI official API; dual native Chat Completions and Responses endpoints"
+  },
+  "ja": {
+    "description": "OpenAI 公式 API;Chat Completions + Responses のデュアルネイティブエンドポイント"
+  },
+  "ko": {
+    "description": "OpenAI 공식 API; Chat Completions + Responses 듀얼 네이티브 엔드포인트"
+  },
+  "pt": {
+    "description": "API oficial da OpenAI; dois pontos de entrada nativos, Chat Completions e Responses"
+  }
+}

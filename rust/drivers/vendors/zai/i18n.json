@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "Z.AI 开放平台(智谱 GLM);OpenAI 兼容 + Anthropic 兼容双原生端点"
+  },
+  "en": {
+    "description": "Z.AI open platform (Zhipu GLM); dual native endpoints for OpenAI and Anthropic compatibility"
+  },
+  "ja": {
+    "description": "Z.AI オープンプラットフォーム(智譜 GLM);OpenAI 互換 + Anthropic 互換のデュアルネイティブエンドポイント"
+  },
+  "ko": {
+    "description": "Z.AI 오픈 플랫폼(지푸 GLM); OpenAI 및 Anthropic 호환 듀얼 네이티브 엔드포인트"
+  },
+  "pt": {
+    "description": "Plataforma aberta Z.AI (Zhipu GLM); dois pontos de entrada nativos, compatíveis com OpenAI e Anthropic"
+  }
+}

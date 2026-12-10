@@ -1,0 +1,22 @@
+# gitleaks 配置:默认规则 + CERASUS_V1 例外
+[extend]
+useDefault = true
+
+# PINNACLE_V1 D0:主密钥文件形态检测(历史上主密钥文件曾被 git 跟踪;
+# 任意 `*.secret` 文件内容命中 64-hex 即红,防入库回潮)。
+[[rules]]
+id = "hermes-router-master-secret-file"
+description = "Hermes Router master secret file committed to repository"
+path = '''(?i)\.secret$'''
+regex = '''(?i)[0-9a-f]{64}'''
+
+# DARMSTADIUM_V1 D8(F8/TG06):JWT 密钥文件形态补检 —— `hermes-router.jwt-secret`/
+# `*.jwt-secret` 名尾不命中上一条的 `\.secret$` path 规则,此前只靠 .gitignore
+# 挡(规则缺口 = 忽略规则失效即静默入库)。同一 64-hex 内容判据,文件族闭集。
+[[rules]]
+id = "hermes-router-jwt-secret-file"
+description = "Hermes Router JWT secret file committed to repository"
+path = '''(?i)(^|/)hermes-router\.jwt-secret$|\.jwt-secret$'''
+regex = '''(?i)[0-9a-f]{64}'''
+
+# No path-scoped allowlist entries are currently required.

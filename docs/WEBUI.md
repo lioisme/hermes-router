@@ -1,0 +1,161 @@
+# Web console
+
+The console is a Vue single-page application built by Vite and embedded into the
+gateway binary at compile time.
+
+## Stack
+
+- Vue 3.5, Vue Router, Pinia, vue-i18n
+- Vite 8 and TypeScript 5.7
+- Tailwind CSS 4, reka-ui, shadcn-vue components
+- `@unovis` charts, `@tanstack/vue-query`
+- zod, axios, marked, DOMPurify, qrcode
+
+The build script is `vue-tsc -b && vite build`. The output lives in
+`webui/dist`; `rust-embed` reads it during the Rust build. `STATIC_DIR` can
+override it at runtime.
+
+## Routes
+
+### Public / anonymous
+
+- `/` portal landing (gated by `landing_enabled`)
+- `/ecosystem`, `/rankings`, `/models`
+- `/about`, `/privacy`, `/terms`
+- `/login`, `/register`, `/invite/:invite`, `/verify-email`, `/auth` (OAuth
+  callback), `/forgot-password`
+- `/403`, catch-all 404
+
+### Signed-in workspace
+
+`/usage`, `/billing`, `/checkout`, `/wallet`, `/credentials`,
+`/credentials/:id`, `/invites`, `/rewards`, `/playground`, `/keys`,
+`/user/:id`, `/id/:username`, `/settings`.
+
+Legacy bookmarks (`/dashboard`, `/logs`, `/payments/:topupNo`, `/producer`,
+`/upstream`, `/platform`, `/connections`) redirect to their current homes.
+
+### Admin console
+
+`/console/usage`, `/console/models` (platform and upstream views plus create and
+detail pages), `/console/announcements`, `/console/providers` (create, config,
+models, credentials), `/console/payments`, `/console/routing`,
+`/console/redeem-codes`, `/console/mail`, `/console/platform-account`,
+`/console/users`, `/console/identification`, `/console/marketing`,
+`/console/oauth`, `/console/settings`.
+
+The admin sidebar has one registry, `webui/src/lib/adminNav.ts`. Old console
+paths redirect to the current route.
+
+## Admin console conventions
+
+- **Status is a control, not a label.** Row-level enable/disable uses the shared
+  `StatusSwitchCell`; marketing rows call the batch endpoint with a single id.
+  Read-only state is reserved for immutable facts.
+- **Health is explicit.** Credential and upstream-model rows show the effective
+  `active/cooling/disabled` state with a reason/cooldown tooltip. Cooling or
+  disabled entities expose a reset action for administrators.
+- **Lists expose the identity first.** Marketing tables show the human title
+  first and the generated code second; gate and reward chips render every
+  linked entry, with an expandable/detail view for descriptions, progress and
+  stock.
+- **Sorting is server-side and typed.** The user list accepts
+  `sort=username|balance&order=asc|desc`; the header button exposes `aria-sort`.
+- **Settings are domain-split.** `console/settings` is organized into site,
+  auth, API, inference, billing, data and legal sections. Numeric fields use
+  server-published bounds; switches and selects are used for boolean and enum
+  values. Sub-sections inside a domain are always expanded; only form-level
+  disclosures (for example "new group" inside reserved usernames) collapse.
+- **Protocol names are localised at the display layer.** Wire names from
+  `GATEWAY_WIRES` are API/database contracts; the console renders
+  `webui/src/lib/domain/protocolLabels.ts` labels instead of raw wire names.
+
+## i18n
+
+- Languages: `zh`, `en`, `ja`, `ko`, `pt`.
+- BCP-47 mapping: `zh-CN`, `en`, `ja`, `ko`, `pt-PT`.
+- Dictionaries live in `webui/src/locales/`.
+- The server negotiates `Accept-Language` for the document language and
+  pre-rendered metadata.
+- User-facing copy avoids infrastructure narration; hints explain what a field
+  does, not how the database stores it.
+
+## SEO
+
+- `src/lib/seo.ts` is the only route/description registry. The build writes
+  `dist/seo-manifest.json`; the gateway's document leg injects title,
+  description, canonical, Open Graph, Twitter, `og:locale` and JSON-LD
+  (`WebSite` + `Organization`).
+- Documents are negotiated with `Accept-Language`; responses carry
+  `Content-Language` and `Vary: Accept-Language`, so caches cannot mix
+  languages.
+- The same URL serves all five languages, so no `hreflang` alternates are
+  emitted (they require distinct URLs). Per-language path prefixes are a
+  separate routing project, not a metadata change.
+- `/robots.txt` and `/sitemap.xml` are runtime endpoints derived from the same
+  registry; private prefixes are `noindex` and `Disallow`ed.
+
+## Build and pre-render
+
+```bash
+cd webui
+npm ci
+npx vue-tsc -b --force
+npm run lint
+npx vitest run
+npm run build
+```
+
+- CI builds with `HERMES_ROUTER_SOURCEMAP=hidden` and strips the maps before the
+  dist is embedded; a plain `npm run build` omits source maps.
+- `npm run prerender` produces static snapshots for public pages; the gateway
+  serves them with a runtime CSP nonce and localized metadata.
+- `scripts/webui_prerender.mjs` defines the pre-render scope.
+
+## Loading and layout conventions
+
+- First-load placeholders use the shared primitives: `CardSkeleton`,
+  `TablePanelSkeleton` and `StatCards :loading`. Do not hand-build a skeleton
+  outline from bare `Skeleton` blocks; the primitives mirror the real card,
+  toolbar, table header, page-size rows and pager. `TablePanelSkeleton` takes
+  `bare` for pages that already render their own card shell.
+- Dense tables declare `data-col-priority="secondary"` for time, channel,
+  protocol, counters and notes; below the stack breakpoint those columns sit
+  behind the row's `More` expander. Identity, status, amount and the primary
+  action are never folded.
+- `PieChart` owns a fixed chart area (`h-64`) and keeps its legend in normal
+  flow. Do not wrap it in another fixed-height container or the legend will be
+  clipped by `Card`'s `overflow-hidden`.
+- Identification tables do not opt into `wide-scroll`; long values use
+  `TruncatedText` (ellipsis + tooltip) and bounded column tiers.
+
+## Embedded serving
+
+`rust/interface/platform/src/web.rs` serves the embedded assets:
+
+- Hashed assets get long cache headers; HTML is `no-store`.
+- The SPA fallback returns `index.html` for known app paths; unknown API paths
+  stay JSON 404s.
+- Security headers: `nosniff`, referrer policy, `X-Frame-Options: DENY`.
+- gzip/Brotli compression is enabled by default and controlled by the
+  `response_compression_enabled` setting.
+- `/manifest.webmanifest`, `/robots.txt` and `/sitemap.xml` are generated at
+  runtime from the brand settings.
+
+## Design and assets
+
+- Design tokens are declared once in `webui/src/assets/index.css`; see
+  [DESIGN.md](DESIGN.md).
+- Brand icons come from the Lobe icon pool plus the dashboard-icons channel for
+  non-AI brands. Their lockfiles record hashes; `lobe_assets.mjs --check`
+  verifies the pool.
+- Site icons are generated from `webui/public/icon.svg` by
+  `scripts/webui_favicon.mjs`; `favicon-lock.json` records the hashes.
+
+## Testing
+
+- Vitest covers stores, components, API clients, i18n keys and formatting.
+- Playwright e2e drives a real gateway through `scripts/validation/e2e_run.mjs`.
+- The e2e suite covers public journeys, auth, billing, providers, model sync,
+  payments, icons and accessibility. A stale binary is a common cause of
+  “cannot reproduce”; rebuild before rerunning.

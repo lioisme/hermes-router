@@ -1,0 +1,17 @@
+{
+  "zh": {
+    "description": "Anthropic 官方 API;原生 Messages 协议"
+  },
+  "en": {
+    "description": "Anthropic official API; native Messages protocol"
+  },
+  "ja": {
+    "description": "Anthropic 公式 API;ネイティブ Messages プロトコル"
+  },
+  "ko": {
+    "description": "Anthropic 공식 API; 네이티브 Messages 프로토콜"
+  },
+  "pt": {
+    "description": "API oficial da Anthropic; protocolo Messages nativo"
+  }
+}

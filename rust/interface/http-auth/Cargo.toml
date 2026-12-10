@@ -1,0 +1,26 @@
+[package]
+name = "hermes-router-http-auth"
+# LUTETIUM_V1 D6:平台套件独立 SemVer(ADR-D2-2;kit 版本轨与宿主解耦)
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# APOGEE_V1 D4:统一鉴权关节(提取器族 + resolve 管线单实现)。
+# 边界(C11/C12 重定义):仅依赖身份组件与共享底层,零网关依赖;
+# 网关与 iam 呈现层共同消费本 crate(各自 FromRef 投影同一关节实例)。
+[dependencies]
+hermes-core-primitives.workspace = true
+hermes-router-identity-types.workspace = true
+hermes-core-data.workspace = true
+axum.workspace = true
+sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+subtle.workspace = true
+# STACK_V1 S1.1:sha256_hex 收敛 shared::crypto 单源(keys.rs 为其 re-export)
+parking_lot.workspace = true
+tracing.workspace = true
+# PLATINUM_V1 D2:凭据查找端口 trait 的 async 方法(async-trait 单源)
+async-trait.workspace = true

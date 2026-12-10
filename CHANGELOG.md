@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+- Unified credential and upstream-model lifecycle: one persisted
+  `active/cooling/disabled` state per credential and per physical model, linear
+  `N/2N/3N` cooling that escalates to a breaker, `Retry-After` awareness, and a
+  model-level breaker that no longer cools the whole channel for one missing
+  model. Enabling a credential validates it first; all-disabled pools fail
+  closed instead of issuing an anonymous upstream call. Health is visible and
+  resettable from the console.
+- Marketing: task/drop-wide and per-user lifetime claim limits, gate
+  descriptions that explain how to qualify, an `invited` gate kind, all
+  rewards rendered (not just the first), and row-level status switches.
+- Admin user list sorts by username or balance in both directions.
+- Schema 25 adds the unified health state and marketing limit/gate-note
+  columns.
+- Settlement is decoupled from call writes: the request writes one durable
+  `settlement_outbox` intent, and an economy worker posts wallet/ledger rows in
+  its own transaction (retry, dead-letter, admin replay).
+- Schema 24 adds cold-archive manifest/watermarks. Settled call logs are
+  exported to NDJSON.gz and trimmed by hot row count; rollups keep history.
+- Configurable TTL release for audit, marketing and operational data.
+- Invite-only registration: `invite_required` (default off) blocks password
+  signup without a code and refuses third-party auto-signup.
+- Peak daily requests KPI; the theoretical GZIP savings metric was removed.
+- Log destination modes (stdout/file/both), configurable rotation retention,
+  and semantic security audit for password, email, API key, session and invite
+  operations.
+
+## [0.0.1] - 2026-12-07
+
+Initial public release.
+
+- Self-hosted, OpenAI-compatible multi-provider AI gateway shipped as a single
+  Rust binary with the web console embedded.
+- 12 first-party drivers (14 registered names): agnes, anthropic, custom,
+  deepseek, gemini, minimaxi, moonshot, ollama, openai, opencode, openrouter and
+  zai; four ingress protocols (OpenAI Chat Completions, OpenAI Responses,
+  Anthropic Messages, Gemini).
+- Wallet billing in micro-USD, top-ups, redeem codes, withdrawals, invites and
+  reward campaigns; routing policies, credential health and per-user API keys.
+- Eight binary release targets (Linux / Windows / macOS / Android × amd64 /
+  arm64), two Magisk modules, and multi-arch Docker images.
+- AGPL-3.0-only licensing with corresponding source at the project repository.

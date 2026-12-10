@@ -1,0 +1,39 @@
+[package]
+name = "hermes-router-bootstrap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# 组合根唯一驱动接线点(标准 OpenAPI 驱动清单住本仓 bundle)
+hermes-router-driver-bundle.workspace = true
+hermes-router-gateway.workspace = true
+# NEODYMIUM_V1 批次三:统计核心维护面直呼(rollup 巡检/回填/归因回填)
+hermes-router-usage-sqlite.workspace = true
+hermes-core-primitives.workspace = true
+hermes-router-account.workspace = true
+hermes-router-ledger.workspace = true
+hermes-router-commerce.workspace = true
+hermes-core-drivers.workspace = true
+# 厂商驱动注册入口 —— 拆卸 = 删除对应行 + workspace members 行。
+# 本仓驱动集:agnes / anthropic / custom / deepseek / gemini / minimaxi /
+# moonshot / ollama / openai / opencode / openrouter / zai。
+
+axum.workspace = true
+tokio = { workspace = true, features = ["full"] }
+# UNTRIQUADIUM_V1 S7:分配器统计观测(mi_process_info;全局分配器 = server 侧 mimalloc)
+libmimalloc-sys.workspace = true
+# UNTRIQUADIUM_V1 M2:对账扫描后让出库文件页缓存(posix_fadvise)
+libc.workspace = true
+# 出站 TLS 单源:内嵌 webpki 根(rustls-tls)—— 信任锚编入二进制,确定性且
+# 与部署形态一致(FROM scratch 零系统证书);运行时读系统根已全面移除(审计 T1),
+# 本机抓包代理属环境级事项,不入产品信任链。
+reqwest = { workspace = true, features = ["stream"] }
+tracing.workspace = true
+sqlx.workspace = true
+
+[dev-dependencies]
+# NEPTUNIUM_V1 D10a:单实例租约契约测试(临时目录多路径/重入语义)
+tempfile.workspace = true

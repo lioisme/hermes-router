@@ -1,0 +1,7 @@
+id=hermes-router
+name=Hermes Router
+version=@VERSION@
+versionCode=@VERSION_CODE@
+author=lioisme
+description=Self-hosted OpenAI-compatible AI gateway (single static binary, web console embedded). Console: http://<device-ip>:2017 after boot. Config: /data/adb/hermes-router/config.env
+minMagisk=25000

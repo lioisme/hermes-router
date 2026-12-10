@@ -1,0 +1,31 @@
+name: Checkout paired Hermes Core
+description: Fetch the immutable core source beside the host checkout
+inputs:
+  token:
+    description: Token with read access to the paired repository
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Read core revision
+      id: revision
+      working-directory: hermes-router
+      shell: bash
+      run: |
+        revision="$(tr -d '\r\n' < .github/hermes-core-revision)"
+        [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { printf 'Invalid Hermes Core revision\n' >&2; exit 1; }
+        test ! -e ../hermes-core
+        printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
+      with:
+        repository: lioisme/hermes-core
+        ref: ${{ steps.revision.outputs.sha }}
+        token: ${{ inputs.token }}
+        path: hermes-core
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify sibling source
+      shell: bash
+      env:
+        CORE_REVISION: ${{ steps.revision.outputs.sha }}
+      run: test "$(git -C hermes-core rev-parse HEAD)" = "$CORE_REVISION"

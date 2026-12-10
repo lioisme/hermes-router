@@ -1,0 +1,480 @@
+name: Release
+
+on:
+  push:
+    # 宿主轨 = v*;平台套件独立版本轨 = kit-v*(LUTETIUM_V1 D6,ADR-D2-2)
+    tags: ['v*', 'kit-v*']
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: hermes-router
+
+env:
+  CARGO_TERM_COLOR: always
+  APP_NAME: hermes-router
+
+jobs:
+  webui:
+    name: WebUI dist (embed prerequisite)
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/kit-v')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hermes-router/webui/package-lock.json
+
+      - name: npm ci
+        working-directory: hermes-router/webui
+        run: npm ci
+
+      - name: npm run build
+        working-directory: hermes-router/webui
+        run: npm run build
+
+      # UNQUADUNIUM_V1 令①:静态公开页预渲染(见 scripts/webui_prerender.mjs 的范围纪律)
+      - name: install chromium (prerender)
+        working-directory: hermes-router/webui
+        run: npx playwright install chromium
+
+      - name: prerender public pages
+        working-directory: hermes-router/webui
+        run: npm run prerender
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+          retention-days: 1
+
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    needs: webui
+    if: startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ── Linux (musl static, cross via cargo-zigbuild) ──
+          - target: linux-amd64
+            rust_target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+            archive: tar
+          - target: linux-arm64
+            rust_target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04
+            archive: tar
+          # ── macOS (arm64 native on arm64 runner; amd64 cross-compiled) ──
+          - target: macos-arm64
+            rust_target: aarch64-apple-darwin
+            os: macos-latest
+            archive: tar
+          - target: macos-amd64
+            rust_target: x86_64-apple-darwin
+            os: macos-latest
+            archive: tar
+          # ── Windows (MSVC; arm64 uses MSVC ARM64 toolchain) ──
+          - target: windows-amd64
+            rust_target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+          - target: windows-arm64
+            rust_target: aarch64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+          # ── Android (NDK) ──
+          - target: android-arm64
+            rust_target: aarch64-linux-android
+            os: ubuntu-24.04
+            archive: tar
+          - target: android-amd64
+            rust_target: x86_64-linux-android
+            os: ubuntu-24.04
+            archive: tar
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Install cross toolchain (Linux cross targets)
+        if: startsWith(matrix.os, 'ubuntu') && !contains(matrix.target, 'android')
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Install zig (C cross compiler for bundled sqlite)
+        if: startsWith(matrix.os, 'ubuntu') && !contains(matrix.target, 'android')
+        run: pip install ziglang
+
+      - name: Install Android NDK toolchain
+        if: contains(matrix.target, 'android')
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r28c
+          add-to-path: false
+
+      - name: Configure Android linker env
+        if: contains(matrix.target, 'android')
+        run: |
+          toolbin="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "PATH=$toolbin:$PATH" >> "$GITHUB_ENV"
+          t="${{ matrix.rust_target }}"
+          u="${t^^}"; u="${u//-/_}"
+          api=24
+          cc="$toolbin/${t}${api}-clang"
+          echo "CC_${t//-/_}=$cc"                 >> "$GITHUB_ENV"
+          echo "AR_${t//-/_}=$toolbin/llvm-ar"    >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_${u}_LINKER=$cc"     >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${{ steps.ndk.outputs.ndk-path }}" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: hermes-router
+          key: ${{ matrix.rust_target }}
+
+      - name: Build (cargo-zigbuild)
+        if: startsWith(matrix.os, 'ubuntu') && !contains(matrix.target, 'android')
+        run: cargo zigbuild --release --target ${{ matrix.rust_target }} -p hermes-router-server
+
+      - name: Build (native cargo)
+        if: startsWith(matrix.os, 'windows') || startsWith(matrix.os, 'macos')
+        run: cargo build --release --target ${{ matrix.rust_target }} -p hermes-router-server
+
+      - name: Build (android cargo)
+        if: contains(matrix.target, 'android')
+        run: cargo build --release --target ${{ matrix.rust_target }} -p hermes-router-server
+
+      # ── Package (unix: tar.gz / windows: zip) ──
+      - name: Package (unix)
+        if: matrix.archive == 'tar'
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          STAGE="$APP_NAME-server-${{ matrix.target }}"
+          mkdir -p "pack/$STAGE"
+          cp "target/${{ matrix.rust_target }}/release/hermes-router" "pack/$STAGE/"
+          cp README.md LICENSE NOTICE "pack/$STAGE/"
+          if [[ "${{ matrix.target }}" == android-* ]]; then
+            triple="${{ matrix.rust_target }}"
+            cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/$triple/libc++_shared.so" "pack/$STAGE/"
+          fi
+          tar -czf "pack/$STAGE.tar.gz" -C pack "$STAGE"
+          sha256sum "pack/$STAGE.tar.gz" >> "pack/sha256sums-${{ matrix.target }}.txt"
+
+      - name: Package (windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $version = "$env:GITHUB_REF_NAME" -replace '^v',''
+          $stage = "$env:APP_NAME-server-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "pack/$stage" | Out-Null
+          Copy-Item "target/${{ matrix.rust_target }}/release/hermes-router.exe" "pack/$stage/"
+          Copy-Item README.md, LICENSE, NOTICE "pack/$stage/"
+          Compress-Archive -Path "pack/$stage" -DestinationPath "pack/$stage.zip"
+          $hash = (Get-FileHash "pack/$stage.zip" -Algorithm SHA256).Hash.ToLower()
+          # LF (not CRLF): the release job verifies checksums with GNU sha256sum.
+          [IO.File]::AppendAllText("pack/sha256sums-${{ matrix.target }}.txt", "$hash  pack/$stage.zip`n", [Text.Encoding]::ASCII)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: hermes-router/pack/*
+          if-no-files-found: error
+          retention-days: 3
+
+  docker:
+    name: Docker multi-arch (amd64 + arm64)
+    runs-on: ubuntu-latest
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: hermes-router/dist
+          pattern: dist-linux-*
+          merge-multiple: true
+
+      - name: Prepare build context
+        run: |
+          mkdir -p docker/artifacts/hermes-router-linux-amd64 \
+                   docker/artifacts/hermes-router-linux-arm64
+          for t in linux-amd64 linux-arm64; do
+            tar -xzf dist/hermes-router-server-$t.tar.gz -C /tmp
+            cp /tmp/hermes-router-server-$t/hermes-router docker/artifacts/hermes-router-$t/
+          done
+          cp README.md LICENSE NOTICE docker/artifacts/
+          ls -laR docker/artifacts
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=dev-${{ github.run_number }},enable=${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: hermes-router/docker
+          file: hermes-router/docker/artifact.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  magisk:
+    name: Magisk module ${{ matrix.abi }}
+    runs-on: ubuntu-latest
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: android-arm64
+          - abi: x86_64
+            target: android-amd64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: hermes-router/dist-${{ matrix.target }}
+
+      - name: Stage module tree
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION_CODE="$(date +%Y%m%d)"
+          tar -xzf dist-${{ matrix.target }}/hermes-router-server-${{ matrix.target }}.tar.gz -C /tmp
+          mkdir -p "module/bin"
+          cp -a magisk/. module/
+          cp /tmp/hermes-router-server-${{ matrix.target }}/hermes-router module/bin/
+          cp /tmp/hermes-router-server-${{ matrix.target }}/libc++_shared.so module/bin/
+          cp LICENSE NOTICE module/
+          printf '%s\n' "${{ matrix.abi }}" > module/abi
+          sed -i "s/@VERSION@/${VERSION}/; s/@VERSION_CODE@/${VERSION_CODE}/" module/module.prop
+          chmod 755 module/service.sh module/uninstall.sh module/verify.sh module/customize.sh module/bin/hermes-router
+          sh -n module/service.sh
+          sh -n module/uninstall.sh
+          sh -n module/verify.sh
+          grep -q '^id=hermes-router$' module/module.prop
+          [ "$(cat module/abi)" = "${{ matrix.abi }}" ]
+          [ -x module/bin/hermes-router ]
+          [ -f module/bin/libc++_shared.so ]
+          [ -f module/LICENSE ] && [ -f module/NOTICE ]
+          file module/bin/hermes-router | tee /tmp/magisk-elf.txt
+          if [ "${{ matrix.abi }}" = "arm64-v8a" ]; then
+            grep -Eq 'ARM aarch64|ARM64|aarch64' /tmp/magisk-elf.txt
+          else
+            grep -Eq 'x86-64|x86_64' /tmp/magisk-elf.txt
+          fi
+          ( cd module && zip -qr "../${APP_NAME}-magisk-${{ matrix.abi }}.zip" . )
+          unzip -t "${APP_NAME}-magisk-${{ matrix.abi }}.zip"
+          zipinfo -l "${APP_NAME}-magisk-${{ matrix.abi }}.zip" | grep -E 'service\.sh|uninstall\.sh|verify\.sh|customize\.sh' | tee /tmp/magisk-perms.txt
+          if grep -E '(service|uninstall|verify|customize)\.sh' /tmp/magisk-perms.txt | grep -qv '^-rwx'; then
+            echo "Magisk scripts must be executable inside the zip" >&2
+            exit 1
+          fi
+          sha256sum "${APP_NAME}-magisk-${{ matrix.abi }}.zip" >> "magisk-sha256sums-${{ matrix.abi }}.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magisk-${{ matrix.abi }}
+          path: |
+            hermes-router/hermes-router-magisk-*.zip
+            hermes-router/magisk-sha256sums-${{ matrix.abi }}.txt
+          if-no-files-found: error
+          retention-days: 3
+
+  # 跨仓 path 依赖与 build.rs 守卫要求两仓相邻；kit-v* 发布已检出提交的源码包。
+  library-kit-release:
+    name: Library kit release (kit-v*)
+    runs-on: ubuntu-latest
+    needs: webui
+    if: startsWith(github.ref, 'refs/tags/kit-v')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: hermes-router
+
+      - name: Verify source workspaces
+        run: |
+          cargo build --workspace -j 2 --locked
+          cargo build --manifest-path ../hermes-core/Cargo.toml --workspace -j 2 --locked
+
+      - name: Stage kit source bundle from checked-out commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#kit-v}"
+          STAGE="hermes-router-library-kit-${VERSION}"
+          mkdir -p "pack/$STAGE"
+          for repo in hermes-router hermes-core; do
+            revision="$(git -C "../$repo" rev-parse HEAD)"
+            printf '%s %s\n' "$repo" "$revision" >> "pack/$STAGE/MANIFEST.txt"
+            git -C "../$repo" archive --format=tar --prefix="$repo/" "$revision" -- . \
+              ':!backups' ':!target' ':!webui/node_modules' ':!webui/dist' \
+              ':!pack' ':!db' ':!logs' ':!.env' ':!.env.*' ':!*.secret' \
+              | tar -xf - -C "pack/$STAGE"
+          done
+          test "$(git -C ../hermes-core rev-parse HEAD)" = "$(tr -d '\r\n' < "pack/$STAGE/hermes-router/.github/hermes-core-revision")"
+          test -f "pack/$STAGE/hermes-router/tools/boundary/edge_guard.rs"
+          test -f "pack/$STAGE/hermes-router/scripts/validation/driver_sources.mjs"
+          test -f "pack/$STAGE/hermes-core/tools/boundary/edge_guard.rs"
+          tar -czf "pack/$STAGE.tar.gz" -C pack "$STAGE"
+          ( cd pack && sha256sum "$STAGE.tar.gz" > sha256sums.txt )
+
+      - name: Create kit release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Library Kit $GITHUB_REF_NAME" \
+            --notes "Source bundle of the checked-out Hermes Router and Hermes Core commits (SHAs in MANIFEST.txt). Extract together to preserve sibling path dependencies and build guards. Build hermes-router/webui with npm ci && npm run build before cargo; generated assets and secrets are excluded. This is source, not crates.io packages." \
+            pack/*.tar.gz pack/sha256sums.txt
+
+  release:
+    name: GitHub Release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    needs: [build, magisk]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: magisk-*
+          merge-multiple: true
+
+      - name: Collect assets
+        run: |
+          mkdir -p release
+          find dist -maxdepth 1 -name '*.tar.gz' -exec cp {} release/ \;
+          find dist -maxdepth 1 -name '*.zip' -exec cp {} release/ \;
+          cat dist/sha256sums-*.txt dist/magisk-sha256sums-*.txt \
+            | sed 's|pack/||' > release/sha256sums.txt
+          ( cd release && sha256sum -c sha256sums.txt )
+          ls -la release
+
+      # 业主 2026-12-05：Release 必须恰好有 8 二进制 + 2 Magisk 共 10 个载荷；
+      # 任一目标缺失（含产物与校验文件同时缺失）在此 fail-closed，而不是静默少发。
+      - name: Verify payload set (8 binaries + 2 Magisk)
+        run: |
+          expected=(
+            hermes-router-server-linux-amd64.tar.gz
+            hermes-router-server-linux-arm64.tar.gz
+            hermes-router-server-macos-arm64.tar.gz
+            hermes-router-server-macos-amd64.tar.gz
+            hermes-router-server-windows-amd64.zip
+            hermes-router-server-windows-arm64.zip
+            hermes-router-server-android-arm64.tar.gz
+            hermes-router-server-android-amd64.tar.gz
+            hermes-router-magisk-arm64-v8a.zip
+            hermes-router-magisk-x86_64.zip
+          )
+          for f in "${expected[@]}"; do
+            test -f "release/$f" || { echo "missing payload: $f" >&2; exit 1; }
+          done
+          count="$(find release -maxdepth 1 \( -name '*.tar.gz' -o -name '*.zip' \) | wc -l)"
+          test "$count" -eq 10 || { echo "payload count = $count, expected 10" >&2; exit 1; }
+          echo "payload set OK: 10"
+
+      - name: Create or replace release (idempotent)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="$GITHUB_REF_NAME"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA"
+            gh release upload "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber \
+              release/*
+          else
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Hermes Router $TAG" \
+              --generate-notes \
+              release/*
+          fi

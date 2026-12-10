@@ -1,0 +1,86 @@
+{
+  "source": "homarr-labs/dashboard-icons",
+  "version": "d767d7327db7f8ebd3715b552523f61889eea41c (2026-11-08)",
+  "license": "Apache-2.0",
+  "provenance": "https://github.com/homarr-labs/dashboard-icons(svg/ 逐枚取回;WO-123 令⑪业主钦定品牌图标源 —— github/gitlab/linux.do/qq/telegram/google 等非 AI 生态品牌一律走本通道,lobe 池仅限 AI 生态位)",
+  "files": {
+    "gitlab.svg": "f7142d76fac3c23b08ae67b9994a06fa7df9e776781df6b5fb1ba030f9a12111",
+    "linuxdo.svg": "df449c09f2ee28adc9925b7afd09d4ae76ac01e2bf81350679082f3d530dbc57",
+    "qq.svg": "623aecc2c3cee2a1c3fe6a479c5f47d59aa52845abc35a791dbd208e29427c3f",
+    "telegram.svg": "29edf9cfe2d4c80eb0acd087312eaabba8f7b4c14a4651ccaab51c35b3bb608c",
+    "github.svg": "cdfb82ff14c8c2484eacba9d211d86cd0c993c933855cad2b03633414fa10ddb",
+    "google.svg": "b68e01a0dd2b0cc6a3bcb9d61419f39a7722dd88517bfbf2904214a6d84aa2f3",
+    "apple.svg": "72ab034548d45f1bfa327f97b9fb96f7931362a8296289b1512bbe44512df235",
+    "google-cloud.svg": "eb848405c6a1ed56510e7cc88ffe6e2e12cd8331be4b0c8c31048d0b0e6d53a9",
+    "vue-js.svg": "dd3b8b7da4487e7911a84e90c86fad7efc5bc8217b1a58fac07525575bb9cd63",
+    "tailwind.svg": "fcf91faf13f58d3a506fcd1ded396db883294109e03b30aaa4b8d4d3227ced29",
+    "rust.svg": "fcc4f63486c52aaf968e0ed660ccaad3729d755da26570188cb14d5eeedd8c39",
+    "sqlite.svg": "c9b1490b34532aaa125f7a757297500127788b3950140132eb117920fbd98e36"
+  },
+  "meta": {
+    "github": {
+      "title": "GitHub",
+      "url": "https://github.com",
+      "category": "Application"
+    },
+    "vue-js": {
+      "title": "Vue",
+      "url": "https://vuejs.org",
+      "category": "Programming Language"
+    },
+    "tailwind": {
+      "title": "Tailwind CSS",
+      "url": "https://tailwindcss.com",
+      "category": "Programming Language"
+    },
+    "rust": {
+      "title": "Rust",
+      "url": "https://rust-lang.org",
+      "category": "Programming Language"
+    },
+    "sqlite": {
+      "title": "SQLite",
+      "url": "https://sqlite.org",
+      "category": "Programming Language"
+    },
+    "gitlab": {
+      "title": "GitLab",
+      "url": "https://gitlab.com",
+      "category": "Application"
+    },
+    "google": {
+      "title": "Google",
+      "url": "https://google.com",
+      "category": "Provider"
+    },
+    "linuxdo": {
+      "title": "LINUX DO",
+      "url": "https://linux.do",
+      "category": "Application"
+    },
+    "qq": {
+      "title": "QQ",
+      "url": "https://qq.com",
+      "category": "Application"
+    },
+    "telegram": {
+      "title": "Telegram",
+      "url": "https://telegram.org",
+      "category": "Application"
+    },
+    "apple": {
+      "title": "Apple",
+      "url": "https://apple.com",
+      "category": "Application"
+    },
+    "google-cloud": {
+      "title": "Google Cloud",
+      "url": "https://cloud.google.com",
+      "category": "Cloud"
+    }
+  },
+  "notes": [
+    "github.svg/google.svg 于 UNTRIHEXIUM_V1 令⑫(2026-11-19)曾移交 lobe 池;UNTRISEPTIUM_V1 令⑥(第一百三十五次,2026-11-19)业主改判「非 AI 图标优先 dashboardicons,禁将就共用 lobehub」⇒ github/google/apple/google-cloud 四品牌自 lobe 池迁回本通道(telegram 核验 = 与 dashboardicons.com/icons/telegram 同源同字节)",
+    "UNPENTENNIUM D1/令②(2026-11-28):关于页徽标本地化 —— vue-js/tailwind/rust/sqlite 四品牌入通道(上游 svg/ 原样取回,sha256 实算;上游无 lucide/shadcn 素材,致谢徽标按既有惯例 github 兜底)"
+  ]
+}
