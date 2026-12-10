@@ -48,8 +48,8 @@ http.defaults.adapter = async (config) => {
   )
 }
 
-const token0 = 'header.eyJzdWIiOiIxIn0.sig0'
-const token1 = 'header.eyJzdWIiOiIxIn0.sig1'
+const token0 = 'access-token-0'
+const token1 = 'access-token-1'
 const refresh0 = 'refresh-0'
 
 beforeEach(() => {

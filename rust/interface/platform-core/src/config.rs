@@ -415,7 +415,7 @@ pub(crate) mod tests_support_config {
             database_url: db_url.to_string(),
             jwt_secret_hex: "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2".into(),
             jwt_secret_old_hex: None,
-            channel_secret: "0011223344556677889900aabbccddee0011223344556677889900aabbccddee"
+            channel_secret: "abababababababababababababababababababababababababababababababab"
                 .into(),
             channel_secret_source: "explicit".into(),
             static_dir: String::new(),

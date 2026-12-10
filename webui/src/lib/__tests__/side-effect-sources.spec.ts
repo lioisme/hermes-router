@@ -93,9 +93,15 @@ const REGISTERED: Array<{ file: string, kind: PatternKey, count: number, why: st
   { file: 'components/app/StackTable.vue', kind: 'mutationObserver', count: 2, why: '表头/表体分档观察(R-8 登记件);onBeforeUnmount 两个都 disconnect' },
   {
     file: 'components/app/StackTable.vue',
+    kind: 'timeout',
+    count: 1,
+    why: '宽度过渡落定 60ms 静默窗:每次 resize 重置,onBeforeUnmount 清零;过渡帧零 JS 写入/零布局读(避免 1000 格逐帧强制重排)',
+  },
+  {
+    file: 'components/app/StackTable.vue',
     kind: 'resizeObserver',
     count: 1,
-    why: 'LUTETIUM_V2 D7(令⑪/审计 LU-41)+FERRUM_V1 D1(令①):跨 46rem 档位切换时重建 td[data-col-*](卡片档与表格档的列标签/对齐不可滞留);同档位内宽度变化只重算富余分配(reapplyDistribution,~N 次 style 写,不重跑墨宽测量)。观察宿主自身,onBeforeUnmount disconnect',
+    why: 'LUTETIUM_V2 D7(令⑪/审计 LU-41)+FERRUM_V1 D1(令①):跨 46rem 档位切换时重建 td[data-col-*](卡片档与表格档的列标签/对齐不可滞留);宽度变化/档位翻转均在稳定 60ms 后一次 syncColumns(false)(过渡帧零 JS 写入/零布局读)。观察宿主自身,onBeforeUnmount disconnect',
   },
   { file: 'main.ts', kind: 'listener', count: 2, why: '应用 bootstrap:全局错误腿(QG-04),生命周期 = 页面本身,无解绑语义' },
   // STACK_V1 ST-01/PS-03 注销:`stores/public-config.ts` 曾自挂一枚 `visibilitychange`

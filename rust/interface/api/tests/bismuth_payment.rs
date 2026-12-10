@@ -18,7 +18,7 @@ use tower::ServiceExt;
 
 use common::*;
 
-const MASTER: &str = "0011223344556677889900aabbccddee0011223344556677889900aabbccddee";
+const MASTER: &str = "abababababababababababababababababababababababababababababababab";
 const PSP_SECRET: &str = "psp-test-secret";
 
 // ── 测试侧独立签名实现(与被测代码零共享) ─────────────────────────────────
@@ -865,7 +865,7 @@ async fn manual_settle_requires_force_and_honors_frozen_amount() {
 async fn rotate_secret_covers_payment_domain() {
     let (rig, _psp) = rig("http://pay-merchant.test", 1).await;
     let provider_id = seed_provider(&rig, "gmpay", "http://127.0.0.1:1", true).await;
-    let new_secret = "fedcba98765432100123456789abcdeffedcba98765432100123456789abcdef";
+    let new_secret = "0000000000000000000000000000000000000000000000000000000000000000";
     let (status, body) = req(
         &rig.state,
         "POST",
@@ -905,7 +905,7 @@ async fn rotate_secret_reseals_both_payment_cipher_columns() {
     let provider_id = seed_wechat_provider(&rig, &base).await;
     set_cny_rate(&rig, 7_150_000).await;
 
-    let new_secret = "fedcba98765432100123456789abcdeffedcba98765432100123456789abcdef";
+    let new_secret = "0000000000000000000000000000000000000000000000000000000000000000";
     let (status, body) = req(
         &rig.state,
         "POST",

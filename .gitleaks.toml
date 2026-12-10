@@ -19,4 +19,17 @@ description = "Hermes Router JWT secret file committed to repository"
 path = '''(?i)(^|/)hermes-router\.jwt-secret$|\.jwt-secret$'''
 regex = '''(?i)[0-9a-f]{64}'''
 
-# No path-scoped allowlist entries are currently required.
+
+# Lobe 图标源清单是生成物:每条 = 资产内容的 SHA-256 摘要(非凭据)。
+# generic-api-key 规则会把高熵摘要误判为密钥,故按生成物路径整体豁免。
+[allowlist]
+description = "Generated icon SHA-256 manifest and historical fake test fixtures (not credentials)"
+paths = ['''webui/src/assets/lobe/lock\.json''']
+# 首次公开提交的历史里含下列测试夹具值;当前树已改为低熵占位,但历史不可改写
+# (不得 force-push)。按**精确值**豁免,仅覆盖这三类假数据,不按文件放宽。
+regexTarget = "secret"
+regexes = [
+  '''0011223344556677889900aabbccddee0011223344556677889900aabbccddee''',
+  '''fedcba98765432100123456789abcdeffedcba98765432100123456789abcdef''',
+  '''header\.eyJzdWIiOiIxIn0\.sig[01]''',
+]

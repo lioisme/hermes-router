@@ -34,6 +34,7 @@ fi
         export PORT="${PORT:-2017}"
         export BIND_ADDR="${BIND_ADDR:-0.0.0.0}"
         export DATABASE_URL="${DATABASE_URL:-$DATADIR/hermes-router.db}"
+        export MIMALLOC_ALLOW_THP="${MIMALLOC_ALLOW_THP:-0}"
         echo "==== $(date) starting hermes-router (port $PORT) ====" >> "$LOG"
         "$BIN" >> "$LOG" 2>&1
         code=$?

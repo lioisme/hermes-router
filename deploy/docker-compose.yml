@@ -21,6 +21,10 @@ services:
       PORT: "2017"
       BIND_ADDR: "0.0.0.0"
       DATABASE_URL: "/data/hermes-router.db"
+      # 空闲内存硬门禁(与根 compose/.env.example 同口径):THP 会把 RSS
+      # 记账粒度抬到 2MB;purge=0 立即归还,避免空闲锯齿底。
+      MIMALLOC_ALLOW_THP: "0"
+      MIMALLOC_PURGE_DELAY: "0"
       # Structured logs go to the host volume so a container rebuild does not
       # lose the evidence.
       HERMES_ROUTER_LOG_DIR: "/logs"

@@ -18,7 +18,7 @@ use hermes_router_gateway::db::{api_keys, channel_credentials, channels, mail_se
 use hermes_router_gateway::{db, AppState};
 use hermes_router_platform::crypto;
 
-const OLD: &str = "0011223344556677889900aabbccddee0011223344556677889900aabbccddee";
+const OLD: &str = "abababababababababababababababababababababababababababababababab";
 const NEW: &str = "55667788aabbccdd00112233445566778899aabbccddeeff0011223344556677";
 
 fn auth_headers(token: &str) -> HeaderMap {

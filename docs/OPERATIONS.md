@@ -109,6 +109,9 @@ liveness signal and can stay green when the database is unavailable.
   RSS (RssAnon) ≤ 10 MB**. Total VmRSS is reported alongside, but includes the
   embedded frontend binary's file-backed text (≈17–18 MB) and is not the
   application heap budget.
+- Deployments set `MIMALLOC_ALLOW_THP=0` and `MIMALLOC_PURGE_DELAY=0`: on a
+  host with transparent huge pages set to `always`, mimalloc's 2 MB page
+  accounting reports tens of MB of idle private RSS for a small heap.
 - `scripts/bench_usage.ps1` builds a million-row usage fixture and checks query
   latency.
 - `scripts/validation/perf_layered.mjs`, `memory_gate.mjs` and `cpu_gate.mjs`

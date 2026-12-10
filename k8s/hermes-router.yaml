@@ -31,6 +31,10 @@ spec:
               value: "0.0.0.0"
             - name: DATABASE_URL
               value: /data/hermes-router.db
+            - name: MIMALLOC_ALLOW_THP
+              value: "0"
+            - name: MIMALLOC_PURGE_DELAY
+              value: "0"
             - name: HERMES_ROUTER_ENV
               value: production
           # BERKELIUM_V1 D11(令⑪):资源口径与 compose 对齐(稳态 ~21-64MiB;

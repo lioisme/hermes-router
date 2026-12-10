@@ -27,7 +27,7 @@ pub fn test_config(db_path: &str) -> Config {
         database_url: db_path.to_string(),
         jwt_secret_hex: "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2".into(),
         jwt_secret_old_hex: None,
-        channel_secret: "0011223344556677889900aabbccddee0011223344556677889900aabbccddee".into(),
+        channel_secret: "abababababababababababababababababababababababababababababababab".into(),
         channel_secret_source: "explicit".into(),
         static_dir: String::new(),
         environment: "test".into(),
@@ -966,7 +966,7 @@ pub fn jwt_service() -> JwtService {
 
 /// 测试夹具主密钥(与 [`test_config`] 的 `channel_secret` 同值)。
 pub const TEST_CHANNEL_SECRET: &str =
-    "0011223344556677889900aabbccddee0011223344556677889900aabbccddee";
+    "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// FERRUM_V1 D3/D4(ADR-FR-03/04;AC-10):管理端「平台创商」面物理退役 ——
 /// 存量用例的创建动作改走**仓储层替身**,返回与旧 201 同形的

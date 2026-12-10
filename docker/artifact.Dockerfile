@@ -20,7 +20,9 @@ COPY artifacts/NOTICE /NOTICE
 
 ENV PORT=2017 \
     BIND_ADDR=0.0.0.0 \
-    DATABASE_URL=/data/hermes-router.db
+    DATABASE_URL=/data/hermes-router.db \
+    MIMALLOC_ALLOW_THP=0 \
+    MIMALLOC_PURGE_DELAY=0
 
 EXPOSE 2017
 # 不声明 VOLUME:匿名卷会在更新时造成库分叉(与 deploy/Dockerfile 同口径)。

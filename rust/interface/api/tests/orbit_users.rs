@@ -16,7 +16,7 @@ use tower::ServiceExt;
 mod common;
 use common::{pool_path, setup_db, test_config};
 
-const MASTER_SECRET: &str = "0011223344556677889900aabbccddee0011223344556677889900aabbccddee";
+const MASTER_SECRET: &str = "abababababababababababababababababababababababababababababababab";
 
 async fn app() -> (AppState, SqlitePool, tempfile::TempDir) {
     let (pool, dir) = setup_db().await;

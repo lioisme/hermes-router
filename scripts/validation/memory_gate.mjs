@@ -152,10 +152,16 @@ async function main() {
     PORT: String(port),
     BIND_ADDR: "127.0.0.1",
     MIMALLOC_PURGE_DELAY: process.env.MIMALLOC_PURGE_DELAY ?? "0",
+    // THP 把 RSS 记账粒度抬到 2MB;空闲网关在 THP=always 的宿主上会被记成 30MB+。
+    // 私有 RSS 判据要的是真实页集,故进程级关闭 THP(与部署资产同口径)。
+    MIMALLOC_ALLOW_THP: process.env.MIMALLOC_ALLOW_THP ?? "0",
   };
+  // 进程日志留档:失败时可看到启动期告警,不靠猜测。
+  const logPath = path.join(tmp, "gateway.log");
+  const logFd = fs.openSync(logPath, "a");
   const child = spawn(binary, ["--db", db, "--port", String(port), "--bind", "127.0.0.1"], {
     env,
-    stdio: "ignore",
+    stdio: ["ignore", logFd, logFd],
   });
 
   try {
@@ -182,6 +188,25 @@ async function main() {
     const fileNote = file > 0 ? `,其中文件映射 ${mb(file)}MB` : "";
     console.log(`  · 空载私有 RSS(RssAnon):末值 ${mb(last)}MB / 峰值 ${mb(peak)}MB(预算 ${MAX_BYTES} 字节;总 VmRSS 末值 ${mb(totalLast)}MB / 峰值 ${mb(totalPeak)}MB${fileNote})`);
     if (peak > MAX_BYTES) {
+      // 失败取证:线程数与匿名映射 TOP(THP=always 时单条 2MB,趋势一眼可辨)。
+      const status = fs.readFileSync(`/proc/${child.pid}/status`, "utf8");
+      const threads = status.match(/^Threads:\s+(\d+)/m)?.[1] ?? "?";
+      const anon = new Map();
+      let name = "[anon]";
+      try {
+        for (const line of fs.readFileSync(`/proc/${child.pid}/smaps`, "utf8").split("\n")) {
+          if (/^[0-9a-f]+-[0-9a-f]+\s/.test(line)) {
+            name = line.trim().split(/\s+/).slice(5).join(" ") || "[anon]";
+          } else if (line.startsWith("Anonymous:")) {
+            const kb = Number(line.split(/\s+/)[1]);
+            if (kb > 0) anon.set(name, (anon.get(name) ?? 0) + kb);
+          }
+        }
+      } catch {}
+      const top = [...anon].sort((a, b) => b[1] - a[1]).slice(0, 5)
+        .map(([n, kb]) => `${n}=${mb(kb * 1024)}MB`).join(", ");
+      console.error(`  · 线程 ${threads};匿名映射 TOP: ${top || "不可读"}`);
+      try { console.error(fs.readFileSync(logPath, "utf8").split("\n").slice(-8).join("\n")); } catch {}
       fail(`内存门禁:空载私有 RSS(RssAnon)峰值 ${mb(peak)}MB 超过 ${MAX_BYTES} 字节(令① 硬指标)`);
     }
     console.log(`PASS  memory_gate:空载私有 RSS(RssAnon)峰值 ${mb(peak)}MB ≤ ${(MAX_BYTES / 1024 / 1024).toFixed(0)}MB`);
@@ -189,6 +214,7 @@ async function main() {
     try {
       child.kill();
     } catch {}
+    try { fs.closeSync(logFd); } catch {}
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

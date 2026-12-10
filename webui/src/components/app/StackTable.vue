@@ -292,7 +292,7 @@ function cellInkWidth(cell: HTMLElement, padL: number): number {
 
 /**
  * 按列聚合值墨宽（RK-02：按列聚合 + 上界绑定即早退，避免 100 行 × 10 列的全量表走查
- * 拖爆帧预算；本函数只在**签名变化**的那一趟跑，resize 重修走 `reapplyDistribution`）。
+ * 拖爆帧预算；本函数只在**签名变化**的那一趟跑，宽度过渡期间零测量）。
  *
  *  * 无名控件列（勾选/操作）跳过：其列宽 = 声明宽（控件几何），值墨不进公式；
  *  * `colspan` 格（展开行/空态行）跳过：跨列格不属于任何单列；
@@ -364,14 +364,21 @@ function measureControlInk(
   return ink
 }
 
-/** 本趟的测量输入（容器 resize 时只重算富余分配，不重测墨宽 —— 见 `reapplyDistribution`）。 */
+/** 本趟的测量输入（容器 resize 时只重算富余分配，不重测墨宽；落定后见 `scheduleSettle`）。 */
 let lastInputs: ColumnMeasureInput[] | null = null
 let lastHeads: HTMLElement[] = []
 /** 单元格元数据签名：只改容器宽/富余时不重写 1000 格属性。 */
 let lastMetaSig = ''
-/** 最近一次分配用的容器宽与追齐剩余帧（FERRUM_V1 D1；见 `chaseContainer`）。 */
+/**
+ * 表头对齐缓存:操作列的 `text-align` 在宽/窄档由容器查询切换(end ⇄ start)。
+ * 若每次断点翻转都重读算样式,`metaSig` 必变 ⇒ 1000 格属性重写(实测百毫秒级长任务)。
+ * 对齐事实只在表头/数据真正变化时重读(`remeasure`),翻档复用缓存。
+ */
+let lastAligns: string[] | null = null
+/** 最近一次分配用的容器宽；宽度过渡期间只记录，落定后再一次性分配。 */
 let lastContainerPx = -1
-let chasing = 0
+/** 宽度稳定后的分配定时器（无逐帧布局读）。 */
+let settleTimer: ReturnType<typeof setTimeout> | 0 = 0
 
 /** 表格宿主内容宽（表体的 `w-full` 宿主 = `table-container`；缺失时回落宿主自身）。 */
 function containerWidthOf(root: HTMLElement): number {
@@ -407,11 +414,22 @@ function syncColumns(remeasure = true): void {
   for (const head of heads) {
     if (!head.hasAttribute('scope')) head.setAttribute('scope', 'col')
   }
+  // 容器宽变化（含断点翻转）不改列标签/角色/对齐：直接复用上趟测量结果，
+  // 跳过全表文本指纹与 800 格查询；只在数据/字体/表头真变时走全量重建。
+  if (!remeasure && lastInputs && lastHeads.length === heads.length) {
+    const containerPx = containerWidthOf(root)
+    lastContainerPx = containerPx
+    applyColumnWidths(lastHeads, planWithContainer(containerPx))
+    return
+  }
   const labels = heads.map(head => (head.textContent ?? '').trim())
-  const aligns = heads.map((head) => {
-    const v = getComputedStyle(head).textAlign
-    return v === 'start' || v === 'left' ? 'start' : v
-  })
+  const aligns = (!remeasure && lastAligns?.length === heads.length)
+    ? lastAligns
+    : heads.map((head) => {
+        const v = getComputedStyle(head).textAlign
+        return v === 'start' || v === 'left' ? 'start' : v
+      })
+  lastAligns = aligns
   // 勾选列 = 表头里坐着 Checkbox 本身(无文字)⇒ 与「空表头 = 操作列」判据同形;
   // 不分开则两列同时被绝对定位到行首右上 ⇒ 16/32px 相交(m01 [iv] 实测 UsersPage)。
   const checks = heads.map(head => !!head.querySelector('[role="checkbox"],input[type="checkbox"]'))
@@ -511,8 +529,8 @@ function syncColumns(remeasure = true): void {
   // (宽档末列/操作列对齐错、窄档标签丢失)。行身份指纹 = 表体文本的长度 + 首尾片段
   // (换页必换内容;O(rows) 读取一次,远廉于 900 格写)。
   //
-  // FERRUM_V1 D1：**基宽**进签名（不是渲染宽）—— 富余分配随容器变（resize 重修走
-  // `reapplyDistribution`），把它放进签名会让同档 resize 每次都重跑全量测量；
+  // FERRUM_V1 D1：**基宽**进签名（不是渲染宽）—— 富余分配随容器变（落定后见
+  // `scheduleSettle`），把它放进签名会让同档 resize 每次都重跑全量测量；
   // 基宽变化 = 墨宽/上界/文本真变了（字体装载后的 T-04 型失配照样被清签名兜住）。
   const body = root.querySelector<HTMLElement>('[data-slot="table-body"]')
   const bodyText = body?.textContent ?? ''
@@ -625,50 +643,6 @@ function applyColumnWidths(
   }
 }
 
-/**
- * 容器宽变化（同档位内 resize / 侧栏折叠动画）时的**廉价重修**（FERRUM_V1 D1）：
- * 只重算富余分配与 `--col-w` 写入（每表 ≤N 次 style 写），不重跑墨宽测量
- * —— 全量测量只在签名变化的那一趟跑（OSMIUM V64 / p01 帧预算纪律）。
- * 没有这一条，Σ列宽 ≠ 容器宽 会让 `table-fixed` 把差额按比例摊给所有列（旧病灶）。
- */
-function reapplyDistribution(): void {
-  if (!lastInputs || !host.value) return
-  const w = containerWidthOf(host.value)
-  lastContainerPx = w
-  applyColumnWidths(lastHeads, planWithContainer(w))
-}
-
-/**
- * 宽度过渡期间的**逐帧追齐**(FERRUM_V1 D1 修正;m01 动画臂 @1024 实测 24px/帧)。
- *
- * 背景:渲染宽已由 `--col-pct`（百分比,与容器同帧折算）承担 ⇒ 过渡态本身零溢出。
- * 本循环保的是**px 事实的新鲜度**:`--col-w` 是单测/门禁/探针读的「计划宽」,
- * 过渡中它每帧落后一步（RO 回调在布局后、本轮绘制前）⇒ rAF 追齐把它推到与容器同步
- * 的最终值。稳态（宽度不再变）⇒ 倒计时归零即停摆,零写入,零空转。
- */
-function chaseContainer(): void {
-  if (!host.value || !lastInputs) { chasing = 0; return }
-  const w = containerWidthOf(host.value)
-  if (w !== lastContainerPx) {
-    reapplyDistribution()
-    chasing = CHASE_FRAMES
-  }
-  else {
-    chasing -= 1
-  }
-  if (chasing > 0) requestAnimationFrame(chaseContainer)
-  else chasing = 0
-}
-
-/** 过渡追齐的帧预算（侧栏折叠 ≈ 200ms ≈ 12 帧；变化中自动续期，稳态即停）。 */
-const CHASE_FRAMES = 12
-
-function beginChase(): void {
-  if (chasing > 0) return
-  chasing = CHASE_FRAMES
-  requestAnimationFrame(chaseContainer)
-}
-
 function scheduleSync(remeasure = true): void {
   if (remeasure) pendingRemeasure = true
   if (frame) return
@@ -709,8 +683,8 @@ function scopeObserves(): boolean {
  * 「跨档滞留」)。
  *
  * 实现取舍:
- *  - 只在**档位侧翻转**时重跑(`< 46rem` ⇄ `>= 46rem`),不是每帧 resize ——
- *    `syncColumns` 要读全表文本做行身份指纹,按帧调用等于把折叠动画变成重排风暴;
+ *  - 档位翻转/宽度变化都**不在过渡帧重跑**:RO 回调只记宽度,
+ *    宽度稳定 60ms 后一次 `syncColumns(false)` —— 逐帧调用等于把折叠动画变成重排风暴;
  *  - 档位侧用**与 CSS 同一把尺**判定:容器查询里的 `rem` 以根字号解析,故
  *    阈值 = `46 × 根字号`(不是硬编码 736px;根字号可被无障碍设置放大);
  *  - `lastSig` 清空 ⇒ 即便算样式读数恰好相同,也保证这趟真的走完(而不是被
@@ -730,27 +704,35 @@ function containerNarrow(): boolean {
   return el.clientWidth < 46 * rootFont
 }
 
-function onHostResize(): void {
+function onHostResize(entries: ResizeObserverEntry[]): void {
   if (!host.value) return
-  const narrow = containerNarrow()
+  // 用 RO 回调自带宽度，**不在过渡帧读 clientWidth**：读宽会同步整表重排，
+  // 侧栏 200ms 过渡 × 每帧一次 = 百毫秒级长任务（CPU profile 实测 containerWidthOf 660ms）。
+  const w = entries[0]?.contentRect.width ?? containerWidthOf(host.value)
+  const rootFont = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  const narrow = w < 46 * rootFont
   if (narrow !== narrowSide) {
     narrowSide = narrow
-    lastSig = ''
-    scheduleSync(false)
-    beginChase()
+    lastContainerPx = w
+    scheduleSettle()
     return
   }
-  // 同档位内的宽度变化（侧栏折叠 / 分窗）：重算富余分配（Σ列宽 ⇄ 容器宽恒等，
-  // 不给 `table-fixed` 留下按比例摊派的余量），不重跑墨宽测量。
-  // SEABORGIUM_V1 D1(令①):仅当容器宽**实际改变 ≥1px** 才重分配 —— 连续窗口缩放时
-  // ResizeObserver 反复投递,同一宽度重复 reapply + chase 是纯冗余(亚像素抖动/稳态
-  // 零写入);真实变宽仍逐帧追齐,自然收缩/放大体验不回退(与 chaseContainer 的
-  // `w !== lastContainerPx` 同源,同一把尺)。
-  const w = containerWidthOf(host.value)
+  // 同档位宽度变化（侧栏折叠 / 分窗）：百分比列宽已随容器同帧折算，
+  // 过渡期间零 JS 写入；宽度稳定 60ms 后再落一次 px 事实。
   if (lastContainerPx != null && Math.abs(w - lastContainerPx) < 1) return
-  reapplyDistribution()
-  // 过渡态（宽度还在逐帧变）⇒ 排一帧追齐；稳态一次调用即无事发生。
-  beginChase()
+  lastContainerPx = w
+  scheduleSettle()
+}
+
+/** 过渡落定后的单次分配（每次 resize 重置，最后一帧后 60ms 执行）。 */
+function scheduleSettle(): void {
+  if (settleTimer) clearTimeout(settleTimer)
+  settleTimer = setTimeout(() => {
+    settleTimer = 0
+    // 过渡期间零 JS 写入：宽度稳定后一次落定（列宽 + 断点档的表头/格元数据）。
+    lastSig = ''
+    syncColumns(false)
+  }, 60)
 }
 
 watch(showSecondary, () => {
@@ -790,8 +772,8 @@ onBeforeUnmount(() => {
   widthObserver = null
   if (frame) cancelAnimationFrame(frame)
   frame = 0
-  // 追齐循环随件卸载即刻停摆（宿主置空后下一帧自停，此处把预算清零免空转）。
-  chasing = 0
+  if (settleTimer) clearTimeout(settleTimer)
+  settleTimer = 0
 })
 </script>
 
