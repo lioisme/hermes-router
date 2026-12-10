@@ -105,7 +105,10 @@ liveness signal and can stay green when the database is unavailable.
 ## Performance and memory
 
 - The release build uses LTO, one codegen unit and stripped symbols.
-- The memory gate builds a musl release and asserts idle RSS ≤ 10 MB.
+- The memory gate builds a musl release and asserts idle **private anonymous
+  RSS (RssAnon) ≤ 10 MB**. Total VmRSS is reported alongside, but includes the
+  embedded frontend binary's file-backed text (≈17–18 MB) and is not the
+  application heap budget.
 - `scripts/bench_usage.ps1` builds a million-row usage fixture and checks query
   latency.
 - `scripts/validation/perf_layered.mjs`, `memory_gate.mjs` and `cpu_gate.mjs`

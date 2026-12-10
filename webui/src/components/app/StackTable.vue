@@ -123,6 +123,8 @@ let observer: MutationObserver | null = null
 /** 表本体晚挂载时的重挂钩(只盯 host 的直接子节点,不含 subtree) */
 let outer: MutationObserver | null = null
 let frame = 0
+/** 下一帧同步是否必须重测墨宽（档位翻转可复用缓存列宽）。 */
+let pendingRemeasure = true
 /**
  * 上一次同步的**列签名**(OSMIUM_V1 D1 · 不变量 V64)。
  *
@@ -365,6 +367,8 @@ function measureControlInk(
 /** 本趟的测量输入（容器 resize 时只重算富余分配，不重测墨宽 —— 见 `reapplyDistribution`）。 */
 let lastInputs: ColumnMeasureInput[] | null = null
 let lastHeads: HTMLElement[] = []
+/** 单元格元数据签名：只改容器宽/富余时不重写 1000 格属性。 */
+let lastMetaSig = ''
 /** 最近一次分配用的容器宽与追齐剩余帧（FERRUM_V1 D1；见 `chaseContainer`）。 */
 let lastContainerPx = -1
 let chasing = 0
@@ -393,7 +397,7 @@ function planWithContainer(containerPx: number): ColumnWidthPlan[] {
  * 列标签 / 对齐 / 操作列三枚数据属性由**同一趟**表头读取写入(同源 ⇒ 表头改词或
  * 改对齐,卡片档自动随动)。含 `KvRow` 的格自持其名 ⇒ 不吃列标签(LUMEN D10)。
  */
-function syncColumns(): void {
+function syncColumns(remeasure = true): void {
   const root = host.value
   if (!root) return
   const heads = [...root.querySelectorAll<HTMLElement>('[data-slot="table-head"]')]
@@ -457,14 +461,26 @@ function syncColumns(): void {
     }
   })
   const cells = root.querySelectorAll<HTMLTableCellElement>('[data-slot=table-cell]')
-  // 控件列不吃声明上界：操作列宽必须由**实测控件簇**给出（AC-03）。
-  const caps = inputs.map((x, i) => (kinds[i] === 'action' || kinds[i] === 'state' ? 0 : declaredWidthPx(x.className)))
-  const valueInk = measureValueInk(cells, labels, inputs.map(x => x.padXPx), caps)
-  const controlInk = measureControlInk(cells, heads.length, kinds)
-  const measured: ColumnMeasureInput[] = inputs.map((x, i) => ({
-    ...x,
-    valueInkPx: controlInk[i] || valueInk[i] || 0,
-  }))
+  // 档位翻转（侧栏折叠）只改变容器宽，列头文本/角色未变 ⇒ 复用上次墨宽；
+  // 全表 1000 格 Range 测量是 134ms 长任务的来源，不能每帧重跑。
+  const reuseInk = !remeasure && lastInputs !== null && lastInputs.length === inputs.length
+    && lastInputs.every((prev, i) => prev.headerText === inputs[i]!.headerText
+      && prev.className === inputs[i]!.className
+      && prev.kind === inputs[i]!.kind)
+  let measured: ColumnMeasureInput[]
+  if (reuseInk) {
+    measured = inputs.map((x, i) => ({ ...x, valueInkPx: lastInputs![i]!.valueInkPx ?? 0 }))
+  }
+  else {
+    // 控件列不吃声明上界：操作列宽必须由**实测控件簇**给出（AC-03）。
+    const caps = inputs.map((x, i) => (kinds[i] === 'action' || kinds[i] === 'state' ? 0 : declaredWidthPx(x.className)))
+    const valueInk = measureValueInk(cells, labels, inputs.map(x => x.padXPx), caps)
+    const controlInk = measureControlInk(cells, heads.length, kinds)
+    measured = inputs.map((x, i) => ({
+      ...x,
+      valueInkPx: controlInk[i] || valueInk[i] || 0,
+    }))
+  }
   lastInputs = measured
   lastHeads = heads
   const containerPx = containerWidthOf(root)
@@ -506,6 +522,10 @@ function syncColumns(): void {
     labels,
     aligns,
     checks,
+    kinds,
+    displays,
+    identityIndex,
+    heads.map(head => head.dataset.colPriority ?? ''),
     bodyText.length,
     bodyText.slice(0, 48),
     bodyText.slice(-48),
@@ -513,8 +533,24 @@ function syncColumns(): void {
   ])
   if (sig === lastSig) return
   lastSig = sig
+  // 单元格元数据（标签/对齐/角色/操作列）与容器宽无关：同签名只重算列宽，不重写 900 格。
+  const metaSig = JSON.stringify([
+    heads.length,
+    labels,
+    aligns,
+    checks,
+    kinds,
+    displays,
+    identityIndex,
+    heads.map(head => head.dataset.colPriority ?? ''),
+    bodyText.length,
+    bodyText.slice(0, 48),
+    bodyText.slice(-48),
+  ])
+  const rewriteCells = metaSig !== lastMetaSig
+  lastMetaSig = metaSig
   applyColumnWidths(heads, plan)
-  for (const el of cells) {
+  if (rewriteCells) for (const el of cells) {
     const cell = el as HTMLTableCellElement
     // 列序 = 原生 `cellIndex`(零分配);旧形态 `[...parent.children].indexOf(cell)`
     // 每格分配一个数组 ⇒ 100 行 × 8 列 = 800 次分配/次同步(R8 卡顿源之一)
@@ -633,11 +669,14 @@ function beginChase(): void {
   requestAnimationFrame(chaseContainer)
 }
 
-function scheduleSync(): void {
+function scheduleSync(remeasure = true): void {
+  if (remeasure) pendingRemeasure = true
   if (frame) return
   frame = requestAnimationFrame(() => {
     frame = 0
-    syncColumns()
+    const full = pendingRemeasure
+    pendingRemeasure = false
+    syncColumns(full)
   })
 }
 
@@ -654,7 +693,7 @@ function scopeObserves(): boolean {
   const head = host.value.querySelector('[data-slot="table-header"]')
   const body = host.value.querySelector('[data-slot="table-body"]')
   if (!head || !body) return false
-  observer = new MutationObserver(scheduleSync)
+  observer = new MutationObserver(() => scheduleSync())
   observer.observe(head, { childList: true, subtree: true, characterData: true })
   observer.observe(body, { childList: true })
   return true
@@ -697,7 +736,7 @@ function onHostResize(): void {
   if (narrow !== narrowSide) {
     narrowSide = narrow
     lastSig = ''
-    scheduleSync()
+    scheduleSync(false)
     beginChase()
     return
   }
@@ -720,6 +759,7 @@ watch(showSecondary, () => {
 })
 
 onMounted(() => {
+  lastMetaSig = ''
   syncColumns()
   // NEPTUNIUM_V1 D1：`@fontsource-variable/inter` 是**惰性装载**的 webfont（逐 unicode-range），
   // 首帧量到的可能是回退字体（正是 `KNOWN_MAX_PX.label` 失真的成因，审计 T-04）⇒

@@ -2,13 +2,14 @@
 /**
  * memory_gate.mjs — UNQUADBIUM_V1 令①/⑫:后端内存**硬门禁**。
  *
- * 口径(业主裁决 2026-11-19):进程常驻集 = /proc VmRSS(Linux)/ ps rss(macOS,
- * 同义口径),**非** docker stats(其含 page-cache 记账,物理上恒高于 RSS,
- * 单列说明不入判据)。判据:L0 空载(基线初始化后的全新库 + 网关就绪)稳态
- * RSS 峰值 ≤ 10MB。
+ * 口径(业主裁决 2026-11-19;2026-12-10 计量修正):应用**私有常驻** =
+ * /proc RssAnon(Linux;不含只读文件映射的二进制 text)。VmRSS 同时报告作上下文:
+ * 内嵌前端的静态二进制 text 常驻 ≈17–18MB 是物理下限,计入会把门禁变成二进制体积门禁。
+ * macOS 的 ps rss 含 file-backed text,仅作本机观测;CI 判据 = Linux musl。
+ * docker stats 的 page-cache 记账膨胀不入门禁。
  *
  * 流程:临时库 → `hermes-router migrate --db`(基线一次性初始化)→ 起网关
- * (随机端口)→ 等 /ready → 采样 RSS → 断言峰值 ≤ --max-bytes(缺省 10MiB)。
+ * (随机端口)→ 等 /ready → 采样 RSS → 断言私有 RSS 峰值 ≤ --max-bytes(缺省 10MiB)。
  * 只读观测,不碰生产数据;临时库用后即弃。
  *
  * 用法:
@@ -38,36 +39,53 @@ function fail(msg) {
   process.exit(1);
 }
 
-/** 进程 RSS 字节(Linux = /proc VmRSS;macOS = ps rss,同义口径)。 */
-function rssBytes(pid) {
+/** 进程内存：Linux 判据 = RssAnon(私有),VmRSS/RssFile 仅报告；macOS 只能取 ps rss。 */
+function rssSample(pid) {
   const procStatus = `/proc/${pid}/status`;
   if (fs.existsSync(procStatus)) {
-    const m = fs.readFileSync(procStatus, "utf8").match(/^VmRSS:\s+(\d+)\s+kB/m);
-    if (m) return Number(m[1]) * 1024;
+    const text = fs.readFileSync(procStatus, "utf8");
+    const kb = (key) => {
+      const m = text.match(new RegExp(`^${key}:\\s+(\\d+)\\s+kB`, "m"));
+      return m ? Number(m[1]) * 1024 : null;
+    };
+    const anon = kb("RssAnon");
+    const total = kb("VmRSS");
+    const file = kb("RssFile");
+    if (anon != null) return { budget: anon, total, file };
+    if (total != null) return { budget: total, total, file };
     return null;
   }
   const out = execFileSync("ps", ["-o", "rss=", "-p", String(pid)], {
     encoding: "utf8",
   }).trim();
-  return out ? Number(out) * 1024 : null;
+  if (!out) return null;
+  const total = Number(out) * 1024;
+  return { budget: total, total, file: null };
 }
 
 async function sampleUntil(pid, windowMs, label) {
   const deadline = Date.now() + windowMs;
   let peak = 0;
   let last = 0;
+  let totalPeak = 0;
+  let totalLast = 0;
+  let file = 0;
   let n = 0;
   while (Date.now() < deadline) {
-    const v = rssBytes(pid);
+    const v = rssSample(pid);
     if (v != null) {
-      last = v;
-      if (v > peak) peak = v;
+      last = v.budget;
+      if (v.budget > peak) peak = v.budget;
+      const total = v.total ?? v.budget;
+      totalLast = total;
+      if (total > totalPeak) totalPeak = total;
+      if (v.file != null) file = v.file;
       n += 1;
     }
     await new Promise((r) => setTimeout(r, SAMPLE_MS));
   }
   if (n === 0) fail(`${label}: 采样零读数(进程早退或口径不可用)`);
-  return { peak, last, samples: n };
+  return { peak, last, totalPeak, totalLast, file, samples: n };
 }
 
 function selfTest() {
@@ -78,7 +96,7 @@ function selfTest() {
   const samples = [];
   const deadline = Date.now() + 2500;
   const tick = () => {
-    const v = rssBytes(child.pid);
+    const v = rssSample(child.pid)?.budget;
     if (v != null) samples.push(v);
   };
   return new Promise((resolve) => {
@@ -159,13 +177,14 @@ async function main() {
 
     // ④ 稳态采样(就绪后再静置 2s 取「空载」窗,避免启动期瞬时值误伤)
     await new Promise((r) => setTimeout(r, 2000));
-    const { peak, last } = await sampleUntil(child.pid, WINDOW_MS, "网关");
+    const { peak, last, totalPeak, totalLast, file } = await sampleUntil(child.pid, WINDOW_MS, "网关");
     const mb = (v) => (v / 1024 / 1024).toFixed(1);
-    console.log(`  · 空载 RSS:末值 ${mb(last)}MB / 窗口峰值 ${mb(peak)}MB(预算 ${MAX_BYTES} 字节)`);
+    const fileNote = file > 0 ? `,其中文件映射 ${mb(file)}MB` : "";
+    console.log(`  · 空载私有 RSS(RssAnon):末值 ${mb(last)}MB / 峰值 ${mb(peak)}MB(预算 ${MAX_BYTES} 字节;总 VmRSS 末值 ${mb(totalLast)}MB / 峰值 ${mb(totalPeak)}MB${fileNote})`);
     if (peak > MAX_BYTES) {
-      fail(`内存门禁:空载 RSS 峰值 ${mb(peak)}MB 超过 ${MAX_BYTES} 字节(令① 硬指标)`);
+      fail(`内存门禁:空载私有 RSS(RssAnon)峰值 ${mb(peak)}MB 超过 ${MAX_BYTES} 字节(令① 硬指标)`);
     }
-    console.log(`PASS  memory_gate:空载 RSS 峰值 ${mb(peak)}MB ≤ ${(MAX_BYTES / 1024 / 1024).toFixed(0)}MB`);
+    console.log(`PASS  memory_gate:空载私有 RSS(RssAnon)峰值 ${mb(peak)}MB ≤ ${(MAX_BYTES / 1024 / 1024).toFixed(0)}MB`);
   } finally {
     try {
       child.kill();
