@@ -142,7 +142,7 @@ jobs:
           name: webui-dist
           path: hermes-router/webui/dist
 
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.120.0
         with:
           components: rustfmt, clippy
 
@@ -180,7 +180,7 @@ jobs:
         with:
           name: webui-dist
           path: hermes-router/webui/dist
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.120.0
         with:
           targets: x86_64-unknown-linux-musl
       - uses: taiki-e/install-action@v2
@@ -217,7 +217,7 @@ jobs:
           name: webui-dist
           path: hermes-router/webui/dist
 
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.120.0
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -254,7 +254,7 @@ jobs:
           name: webui-dist
           path: hermes-router/webui/dist
 
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.120.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -415,7 +415,7 @@ jobs:
 
       # STACK_V1 S6.3:供应链门禁 —— licenses/advisories/bans(cargo-deny)
       # + RustSec 漏洞扫描(cargo-audit)。cargo-audit 单独一步以便定位失败原因。
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.120.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -460,7 +460,7 @@ jobs:
           name: webui-dist
           path: hermes-router/webui/dist
 
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.120.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -489,7 +489,7 @@ jobs:
           name: webui-dist
           path: hermes-router/webui/dist
 
-      - uses: dtolnay/rust-toolchain@1.96.0
+      - uses: dtolnay/rust-toolchain@1.120.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
