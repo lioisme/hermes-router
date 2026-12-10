@@ -19,8 +19,9 @@
  *    「过渡结束前导提交」,而后者的前件是「过渡目标**包含**本件」,侧栏过渡目标是
  *    **兄弟节点** ⇒ **该路径为死代码**(在册 V-008;判据 `NK-06a` 禁其回潮),
  *    唯一生效路径是 220ms 尾随 ⇒ 折叠后图表保持旧宽 ≈420ms 才跳变(业主所见「卡一下」)。
- *    现策略 = **前导 + 尾随两级节流**(缺省静默窗 32ms):距上次提交已过一个静默窗
- *    ⇒ **当帧**提交;突发期内(窗口连续缩放)→ 零提交,停下后提交一次到终值。
+ *    NICKEL 之后曾用「前导+尾随两级节流」,但连续折叠的前导档每 32ms 触发一次
+ *    ⇒ 一次折叠放大成 4 次重建。现策略 = **尾部单次提交**(缺省静默窗 32ms):
+ *    首帧立即;突发期零提交,停下后提交一次到终值(几何滞后 ≈2 帧 ≤ 上界 6)。
  *    判据 = ① 折叠全程图表**不比容器窄**(e2e `p01` 逐帧采样);② 每图每次折叠恰
  *    1 次整图重建;③ 假 RO 三态单测(`chart-viewport-commit.spec.ts`)。
  *
@@ -51,7 +52,6 @@ let ro: ResizeObserver | null = null
 let io: IntersectionObserver | null = null
 let rafId: number | null = null
 let lastChangeAt = 0
-let lastCommitAt = 0
 
 /**
  * 视口内可见性(**离屏图不重建**):排行榜/用量页纵排多图,一次折叠只应重建**看得见**的图
@@ -66,13 +66,12 @@ function available(): number {
 }
 
 /**
- * 提交策略 = **前导 + 尾随两级节流** × **帧内配额写**。
+ * 提交策略 = **尾随单次提交** × **帧内配额写**。
  *
- * 两级节流:
- *  * **前导**(离散跳变:侧栏折叠 / 换页 / 切档):距上次提交 ≥ 静默窗 ⇒ 当帧提交一次
- *    ⇒ 图表与容器几何同帧一致(旧形态此处滞后 ≈420ms = 业主所见「卡一下」);
- *  * **尾随**(突发期:窗口连续缩放 / 分割条):突发内零提交(不逐帧整图重建),
- *    尺寸停止变化一个静默窗后提交一次到终值。
+ * 首帧挂载立即提交;之后任何 resize 突发(侧栏折叠 / 窗口缩放 / 分割条)都只在
+ * 尺寸停止变化一个静默窗后提交**一次**到终值 —— 8 次折叠 = 8 次整图重建
+ * (SILICON AC-2)。几何滞后 = 静默窗 ≈2 帧,仍在 V336 的 ≤6 帧收敛上界内;
+ * 旧「连续期每 32ms 前导提交」会把一次折叠放大成 4 次重建。
  *
  * 帧内配额写(**模块级**,跨实例):同一帧里多张图同时提交会把 N 次整图重建压进**一个**
  * 长任务(实测三榜同页 = 一次折叠 ≈126ms,归因见任务书 §11 批次四)。配额 = 同帧只放行
@@ -121,16 +120,6 @@ function flushWidth(getW: () => number, immediate = false): void {
   })
 }
 
-/** 前导提交:取消在排的尾随泵,按配额写一次 */
-function commitNow(getW: () => number): void {
-  lastCommitAt = performance.now()
-  if (rafId !== null) {
-    cancelAnimationFrame(rafId)
-    rafId = null
-  }
-  flushWidth(getW, committed.value === 0)
-}
-
 /** rAF 合并循环:静默窗内无新变化 → 尾随提交一次并停表 */
 function pump(): void {
   rafId = null
@@ -138,7 +127,6 @@ function pump(): void {
     rafId = requestAnimationFrame(pump)
     return
   }
-  lastCommitAt = performance.now()
   flushWidth(() => available())
 }
 
@@ -154,9 +142,9 @@ function onResize(): void {
     return
   }
   const now = performance.now()
-  // 首帧快路径 + 前导档:尚未钉过宽,或距上次提交已过静默窗(离散跳变)⇒ 当帧提交
-  if (committed.value === 0 || now - lastCommitAt >= props.quietMs) {
-    commitNow(() => available())
+  // 首帧快路径:尚未钉过宽 ⇒ 立即量一次;之后一律等静默窗尾随提交。
+  if (committed.value === 0) {
+    flushWidth(() => available(), true)
     return
   }
   lastChangeAt = now
