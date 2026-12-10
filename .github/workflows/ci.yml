@@ -143,7 +143,7 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: webui-dist
           path: hermes-router/webui/dist
@@ -182,7 +182,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: webui-dist
           path: hermes-router/webui/dist
@@ -218,7 +218,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: webui-dist
           path: hermes-router/webui/dist
@@ -255,7 +255,7 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: webui-dist
           path: hermes-router/webui/dist
@@ -333,7 +333,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: webui-dist
           path: hermes-router/webui/dist
@@ -464,7 +464,7 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: webui-dist
           path: hermes-router/webui/dist
@@ -493,7 +493,7 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: webui-dist
           path: hermes-router/webui/dist
