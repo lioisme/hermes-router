@@ -137,6 +137,9 @@ const srvEnv = {
   // 供「预播种生产规模库」的内存复现实验挂载(实验先离线播种再由此引导)。
   DATABASE_URL: process.env.HERMES_ROUTER_E2E_DB ?? path.join(runDir, 'db.sqlite'),
   JWT_SECRET: crypto.randomBytes(32).toString('hex'),
+  // 全矩阵 4 worker 跑 ~30min > 默认 access TTL 15min;过期后并发刷新会种族
+  // ⇒ 40 个 401。测试引导器把 access TTL 拉到 4h(生产默认不变)。
+  JWT_ACCESS_TTL: '14400',
   HERMES_ROUTER_CHANNEL_SECRET: crypto.randomBytes(32).toString('hex'),
   HERMES_ROUTER_ENV: 'dev', RUST_LOG: 'info',
 };
