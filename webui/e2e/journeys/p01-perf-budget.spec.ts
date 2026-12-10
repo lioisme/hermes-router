@@ -145,8 +145,14 @@ async function readSample(page: import('@playwright/test').Page): Promise<Sample
  * 本仓代码(同 429 族判据「量实宽不量名义」同纪律)。两条预算因此按
  * `control / CONTROL_QUIET_MS` 等比放宽,**但实现回归不会被放过**:代码变慢只抬高
  * `worst`,不抬高这颗与被测页同速跑的循环。
+ *
+ * 基准 = **2ms**(COBALT 标定档实测):2026-12-10 CI 同一实现 control=2/4/5/7ms 时
+ * `sidebar-collapse` worst=85/136/176/128ms —— 实现未变,变的是 runner 速度。
+ * 旧基准 30ms 要到 15× 慢才放宽,等于把 90ms 绝对档强加给任意 runner。
+ * 封顶 2.5× 防止真正饥饿的 runner 把门禁放宽成无界。
  */
-const CONTROL_QUIET_MS = 30
+const CONTROL_QUIET_MS = 2
+const LOAD_FACTOR_MAX = 2.5
 
 async function resetSampler(page: import('@playwright/test').Page): Promise<number> {
   const state = await page.evaluate(() => {
@@ -167,7 +173,7 @@ async function resetSampler(page: import('@playwright/test').Page): Promise<numb
 
 /** 负载因子(>=1):机器忙则等比放宽,只放宽「机器忙」这一项。 */
 function loadFactor(controlMs: number): number {
-  return Math.max(1, controlMs / CONTROL_QUIET_MS)
+  return Math.min(LOAD_FACTOR_MAX, Math.max(1, controlMs / CONTROL_QUIET_MS))
 }
 
 /** O-99 根因改判:侧栏/大表 DOM 上的 locator.click() 会注入 ~250-400ms 命中检查
