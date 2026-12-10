@@ -58,7 +58,7 @@ jobs:
         working-directory: hermes-router/webui
         run: npm run prerender
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: webui-dist
           path: hermes-router/webui/dist
@@ -206,7 +206,7 @@ jobs:
           # LF (not CRLF): the release job verifies checksums with GNU sha256sum.
           [IO.File]::AppendAllText("pack/sha256sums-${{ matrix.target }}.txt", "$hash  pack/$stage.zip`n", [Text.Encoding]::ASCII)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.target }}
           path: hermes-router/pack/*
@@ -334,7 +334,7 @@ jobs:
           fi
           sha256sum "${APP_NAME}-magisk-${{ matrix.abi }}.zip" >> "magisk-sha256sums-${{ matrix.abi }}.txt"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: magisk-${{ matrix.abi }}
           path: |

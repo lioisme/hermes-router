@@ -82,7 +82,7 @@ jobs:
         run: npm run build
 
       - name: upload sourcemaps (仅 CI 工件，不随产物下发)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: webui-sourcemaps
           path: hermes-router/webui/dist/**/*.map
@@ -114,7 +114,7 @@ jobs:
         working-directory: hermes-router
         run: node scripts/validation/chunk_budget.mjs .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: webui-dist
           path: hermes-router/webui/dist
@@ -313,7 +313,7 @@ jobs:
 
       - name: upload playwright report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
