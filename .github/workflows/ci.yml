@@ -523,9 +523,9 @@ jobs:
           curl -sf http://127.0.0.1:2017/health | grep -q '"status":"ok"' || exit 1
           curl -sf http://127.0.0.1:2017/health | grep -q '"version":"' || exit 1
           curl -sf http://127.0.0.1:2017/health | grep -q '"webui":"embedded"' || exit 1
-          # 2) Embedded SPA: GET / and /login fall back to index.html; API 404 stays JSON
+          # 2) Embedded SPA: GET / serves the prerendered home snapshot; /login falls back to index.html
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/)" = "200" ] || exit 1
-          curl -s http://127.0.0.1:2017/ | grep -q '<div id="app">' || exit 1
+          curl -s http://127.0.0.1:2017/ | grep -q 'id="app"' || exit 1
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/login)" = "200" ] || exit 1
           curl -s http://127.0.0.1:2017/v1/definitely-missing | grep -q '"error"' || exit 1
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/v1/definitely-missing)" = "404" ] || exit 1

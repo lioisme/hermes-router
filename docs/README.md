@@ -40,8 +40,9 @@ Internal task ledgers and audit artifacts are not part of the public tree.
 ## Maintenance
 
 - Add or rename a public document: update this index in the same change.
-- Every `docs/...` and `backups/...` path token in `AGENTS.md`, `README.md`,
+- Every `docs/...` path token in `AGENTS.md`, `README.md`,
   `deploy/README.md` and this file is checked by
-  `node scripts/validation/doc_refs.mjs .`.
+  `node scripts/validation/doc_refs.mjs .`. Private archive paths are checked
+  only when a private checkout is present; they are not public targets.
 - API and behavior statements must be traceable to current code. If a document
   and the code disagree, the code wins; fix the document.
