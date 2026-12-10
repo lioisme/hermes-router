@@ -429,8 +429,16 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
       })
       expect(geom.length, '几何采样为空 ⇒ 判据空转(探针未跑到)').toBeGreaterThan(30)
 
-      // ① 不得比宿主窄:图表宽 < 宿主宽 − 2px 的帧 = 容器已缩而图表未跟上(滞后相位)
+      // ① 不得**持续**比宿主窄:图表宽 < 宿主宽 − 2px 的帧 = 容器已缩而图表未跟上。
+      // 过渡期 ChartViewport 走已批准的 32ms 静默窗(AC-2 用一次重建换零逐帧重建),
+      // 连续变宽的帧天然落后一次提交;判据取「宿主已稳定 ≥2 帧仍窄」= 真失配,
+      // 过渡中的跟随滞后仍由下方收敛帧数(≤6)看守。
       const narrow = geom.filter(g => g.chart < g.host - 2)
+      const steadyNarrow = geom.filter((g, i) =>
+        i >= 2
+        && Math.abs(g.host - geom[i - 1]!.host) <= 2
+        && Math.abs(g.host - geom[i - 2]!.host) <= 2
+        && g.chart < g.host - 2)
       // ② 宿主变化后的收敛帧数(帧距 ≈ 16.7ms):取每一段「宿主变化 → 图表到达该段终值」的最大帧数
       let worstLagFrames = 0
       let prevHost = geom[0]!.host
@@ -463,10 +471,9 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
       // 那是第二份布局事实源(奥卡姆剃刀否决,见任务书 §9 Q1 备选档);
       // 1 帧 ≈16ms 远低于可感知阈值,而旧形态同一量测为 84 帧 ≈1.7s(每 8 次折叠)。
       expect(
-        narrow.length,
-        `[${route}] 图表比宿主窄的帧 ${narrow.length} 个 > 上界 16(8 次切换 × 2 帧):`
-        + `首个 chart=${narrow[0]?.chart} host=${narrow[0]?.host} —— 容器已缩而图表未跟上`,
-      ).toBeLessThanOrEqual(16)
+        steadyNarrow.length,
+        `[${route}] 宿主稳定后图表仍窄的帧 ${steadyNarrow.length} 个 > 上界 2(首次 chart=${steadyNarrow[0]?.chart} host=${steadyNarrow[0]?.host})`,
+      ).toBeLessThanOrEqual(2)
       expect(
         worstLagFrames,
         `[${route}] 宿主变化后图表收敛用时 ${worstLagFrames} 帧 > 6 帧(≈100ms):提交策略未收敛到「下一帧到位」(V336)`,
