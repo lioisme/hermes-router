@@ -348,7 +348,9 @@ jobs:
         run: npm ci
 
       - name: install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ripgrep
 
       # UNQUADUNIUM_V1 令③:图标/正文明暗对比(WCAG;亮/暗双档令牌)
       - name: icon contrast (WCAG light/dark)
