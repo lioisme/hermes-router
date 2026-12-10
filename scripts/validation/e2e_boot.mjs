@@ -137,9 +137,6 @@ const srvEnv = {
   // 供「预播种生产规模库」的内存复现实验挂载(实验先离线播种再由此引导)。
   DATABASE_URL: process.env.HERMES_ROUTER_E2E_DB ?? path.join(runDir, 'db.sqlite'),
   JWT_SECRET: crypto.randomBytes(32).toString('hex'),
-  // 全矩阵 4 worker 跑 ~30min > 默认 access TTL 15min;过期后并发刷新会种族
-  // ⇒ 40 个 401。测试引导器把 access TTL 拉到 4h(生产默认不变)。
-  JWT_ACCESS_TTL: '14400',
   HERMES_ROUTER_CHANNEL_SECRET: crypto.randomBytes(32).toString('hex'),
   HERMES_ROUTER_ENV: 'dev', RUST_LOG: 'info',
 };
@@ -166,6 +163,13 @@ await waitHealthy(mockBase + '/__health', 15000, 'mock upstream');
 await waitHealthy(base + '/health', 90000, 'gateway');
 const http = new Http(base);
 const S = await seed({ http, mockBase, smtpPort });
+// 全矩阵 4 worker 跑 ~24min > 默认 access TTL 15min;过期后并发刷新会种族
+// ⇒ 大批 401。TTL 是 DB 设置键(env 通道已退役),用 admin PATCH 拉到 4h。
+const ttlRes = await http.req(null, 'PATCH', '/api/v1/admin/settings', {
+  token: S.admin,
+  json: { jwt_access_ttl_secs: 14400 },
+});
+if (ttlRes.status !== 200) throw new Error(`seed jwt access ttl: ${ttlRes.status} ${ttlRes.text?.slice(0, 150)}`);
 
 /** 以 HTTP 登录取 token 对,产出 Playwright storage state(localStorage 键与 webui 单源)。 */
 async function storageState(username, password) {
