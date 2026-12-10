@@ -29,6 +29,12 @@ jobs:
         with:
           path: hermes-router
 
+      # 单源契约测试要读配对仓源码(Rust 闭集 ⇄ 词典/展示名对账):
+      # `clientName.spec.ts` 等从仓库根再上一级找 `hermes-core`。
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
