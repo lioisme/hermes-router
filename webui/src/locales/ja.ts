@@ -23,7 +23,6 @@ export default {
     // PINNACLE_V1 D1(P1):著作権表示は言語非依存の固定値
     copyright: '© {year} {brand}',
     loading: '読み込み中…',
-    lastLegConfirm: '無効化すると一部のプラットフォームモデルが応答可能な回線を全て失い、ただちにモデル目録から消えます。続行しますか?',
     cancel: 'キャンセル',
     optional: '任意',
     confirm: '確認',
@@ -49,7 +48,6 @@ export default {
     meRefreshFail: 'アカウント情報の更新に失敗しました。一部表示が遅れる場合があります',
     configRefreshFail: 'サイト設定の更新に失敗しました。キャッシュ値を表示中です',
     close: '閉じる',
-    more: 'その他',
     morePages: '他のページ',
     toggleSidebar: 'サイドバー切り替え',
     breadcrumb: 'パンくずリスト',
@@ -2487,7 +2485,6 @@ sectionDriverParams: 'ドライバーパラメーター',
     catalogCleanup: '存在しないモデルを整理',
     catalogCleanupTitle: '上流に存在しないモデルの整理',
     catalogCleanupBody: '以下の {n} 件は上流に存在しません：{models}',
-    catalogCleanupReferenced: 'うち {n} 件はマッピング参照中のためスキップされます。',
     catalogCleanupDone: '{deleted} 件のモデルを整理しました',
     catalogCleanupNone: '整理が必要なモデルはありません',
 

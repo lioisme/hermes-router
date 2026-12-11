@@ -72,6 +72,8 @@ const propContainerNarrow = ref<boolean | null>(null)
 /** 首帧窄档预判：视口 <46rem 即卡片档（容器查询随后纠正；手机端不闪表格）。 */
 function initialNarrow(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  // jsdom 无布局（clientWidth 与 innerWidth 恒 0）：预判必假，避免单测挂载即走移动分支丢表格语义面。
+  if (window.innerWidth === 0 || window.document.documentElement.clientWidth === 0) return false
   return window.matchMedia('(max-width: 45.99rem)').matches
 }
 const isNarrow = computed(() => propContainerNarrow.value ?? initialNarrow())
@@ -718,6 +720,7 @@ function onHostResize(entries: ResizeObserverEntry[]): void {
   const narrow = w < 46 * rootFont
   if (narrow !== narrowSide) {
     narrowSide = narrow
+    // jsdom 桩 ResizeObserver 不回调；真实环境此值即容器事实（预判只管首帧）。
     propContainerNarrow.value = narrow
     lastContainerPx = w
     scheduleSettle()
@@ -753,7 +756,8 @@ onMounted(() => {
     scheduleSync()
   })
   narrowSide = containerNarrow()
-  propContainerNarrow.value = narrowSide
+  // jsdom 无布局：clientWidth=0 会误判窄档；仅真实布局下才以容器事实覆写预判。
+  if (host.value.clientWidth > 0) propContainerNarrow.value = narrowSide
   if (!host.value) return
   outer = new MutationObserver(() => {
     scopeObserves()

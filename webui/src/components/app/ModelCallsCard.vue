@@ -209,7 +209,7 @@ const rows = computed(() => props.logs.map(log => ({ key: `l:${log.id}`, log }))
                 {{ row.log.request_path || EMPTY_VALUE }} → {{ row.log.upstream_endpoint || EMPTY_VALUE }}
               </MobileCardField>
               <MobileCardField :label="t('metrics.clientIp')" mono>
-                {{ row.log.client_ip || EMPTY_VALUE }}
+                <TruncatedText :text="row.log.client_ip || EMPTY_VALUE" />
               </MobileCardField>
               <MobileCardField :label="t('metrics.reasoningEffort')">
                 {{ row.log.reasoning_effort ?? EMPTY_VALUE }}

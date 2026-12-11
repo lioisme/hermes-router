@@ -34,7 +34,7 @@ const isEmpty = computed(() => !props.loading && props.rows.length === 0)
     :data-testid="`${testid}-loading`"
     aria-busy="true"
   >
-    <div v-for="i in 4" :key="i" class="space-y-2.5 px-3.5 py-3">
+    <div v-for="i in 4" :key="i" class="flex flex-col gap-2.5 px-3.5 py-3">
       <div class="flex items-center justify-between gap-3">
         <Skeleton class="h-4 w-32" />
         <Skeleton class="h-5 w-16 rounded-md" />

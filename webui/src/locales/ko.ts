@@ -23,7 +23,6 @@ export default {
     // PINNACLE_V1 D1(P1): 저작권 표기는 언어와 무관한 고정값
     copyright: '© {year} {brand}',
     loading: '불러오는 중…',
-    lastLegConfirm: '비활성화하면 일부 플랫폼 모델이 응답 가능한 회선을 모두 잃고 즉시 모델 카탈로그에서 사라집니다. 계속하시겠습니까?',
     cancel: '취소',
     optional: '선택',
     confirm: '확인',
@@ -49,7 +48,6 @@ export default {
     meRefreshFail: '계정 정보를 새로고침하지 못했습니다. 일부 표시가 늦을 수 있습니다',
     configRefreshFail: '사이트 설정을 새로고침하지 못했습니다. 캐시된 값을 표시합니다',
     close: '닫기',
-    more: '더보기',
     morePages: '더 많은 페이지',
     toggleSidebar: '사이드바 전환',
     breadcrumb: '이동 경로',
@@ -2487,7 +2485,6 @@ sectionDriverParams: '드라이버 파라미터',
     catalogCleanup: '없는 모델 정리',
     catalogCleanupTitle: '업스트림에 없는 모델 정리',
     catalogCleanupBody: '다음 {n}개 모델이 업스트림에 없습니다: {models}',
-    catalogCleanupReferenced: '그중 {n}개는 매핑에서 참조 중이라 건너뜁니다.',
     catalogCleanupDone: '모델 {deleted}개를 정리했습니다',
     catalogCleanupNone: '정리할 모델이 없습니다',
 
