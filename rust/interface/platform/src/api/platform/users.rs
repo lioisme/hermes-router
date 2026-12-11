@@ -557,6 +557,28 @@ async fn delete_user(
     }
     // UNPENTENNIUM D6(令⑤):删户同事务回填 rollup 用户维墓碑(CU-12 崩溃窗纪律)
     let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // 业主令（2026-12-11 第二批）：凭证仅对提供商实例负责，用户删除不再被
+    // submitter FK 阻塞。删户前退役其 private 凭证（public 保留，归属行 SET NULL）。
+    let now = hermes_core_primitives::time::now_epoch();
+    sqlx::query(
+        "UPDATE channel_credentials SET is_active = 0 \
+         WHERE id IN (SELECT channel_credential_id FROM provider_credentials \
+                      WHERE submitter_user_id = ? AND visibility = 'private')",
+    )
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE provider_credential_health \
+         SET state = 'retired', reason = 'submitter_deleted', cooldown_until = NULL, \
+             failure_streak = 0, open_count = 0, updated_at = ? \
+         WHERE credential_id IN (SELECT channel_credential_id FROM provider_credentials \
+                                 WHERE submitter_user_id = ? AND visibility = 'private')",
+    )
+    .bind(now)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
     let deleted = users::delete_user_tx(&mut tx, &id).await?;
     // 墓碑回填经端口(实现 = 网关 usage-sqlite;ND-04 platform 禁 usage 反向边)
     app.rollup_tombstone.unbind_user_tx(&mut tx, &id).await?;

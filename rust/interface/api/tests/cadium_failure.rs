@@ -587,12 +587,11 @@ async fn cadium_upstream_identity_body_header_and_ledger() {
     // 响应头 `X-Upstream-Model`(上方断言)是它仅剩的合法出口 —— 附加事实,非指标。
 }
 
-// ─── 批次四 R9:可服务性写侧护栏(AC-15 / V-009)──────────────────────────────
+// ─── 业主令 2026-12-11 第二批：last_routable_leg 守卫退役 ─────────────────────
 
-/// 停掉某 Offer 的最后一条可服务腿 ⇒ 409 `last_routable_leg` 且**不改数据**;
-/// `force=true` 放行,且该 Offer 即刻从 `/v1/models` 消失(与 V140 目录侧同源)。
+/// 停用/删除最后一条可服务腿不再 409；数据如实落地，目录按同一谓词剔除该 Offer。
 #[tokio::test]
-async fn cadium_last_routable_leg_guard_blocks_then_forces() {
+async fn cadium_last_routable_leg_guard_retired() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
@@ -609,7 +608,7 @@ async fn cadium_last_routable_leg_guard_blocks_then_forces() {
         .unwrap();
     let vm = seed.virtual_model_id;
 
-    // ① 行内停用最后一条腿 ⇒ 409,数据未动
+    // ① 行内停用最后一条腿 ⇒ 200，数据落地
     let (status, body) = req(
         &state,
         "PATCH",
@@ -618,16 +617,33 @@ async fn cadium_last_routable_leg_guard_blocks_then_forces() {
         Some(json!({"is_active": false})),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["error"]["code"], "last_routable_leg", "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     let active: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM virtual_model_routes WHERE is_active = 1")
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(active, 1, "被拦的写必须零落地");
+    assert_eq!(active, 0, "停用必须真实落地");
+    let (_, catalog) = req(&state, "GET", "/v1/models", &user, None).await;
+    assert!(
+        !catalog["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"] == json!("my-gpt")),
+        "无可服务腿后目录仍列该 Offer: {catalog}"
+    );
 
-    // ② 加一条腿后,停其中一条不再被拦(守卫只保「全部失去」这一事实)
+    // ② 重新启用 + 加一条腿；停其中一条仍 200
+    let (status, _) = req(
+        &state,
+        "PATCH",
+        &format!("/api/v1/admin/virtual-models/{vm}/routes/{route_id}"),
+        &admin,
+        Some(json!({"is_active": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
     let pm2 = add_leg(&pool, vm, &mock.base_url, 1).await;
     let route2: i64 =
         sqlx::query_scalar("SELECT id FROM virtual_model_routes WHERE physical_model_id = ?")
@@ -645,29 +661,11 @@ async fn cadium_last_routable_leg_guard_blocks_then_forces() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    // ③ 现在剩下的正是最后一条 ⇒ 删除拦;force 放行且目录即刻剔除该 Offer
+    // ③ 删除剩下的最后一条腿 ⇒ 200；目录仍不列该 Offer
     let (status, body) = req(
         &state,
         "DELETE",
         &format!("/api/v1/admin/virtual-models/{vm}/routes/{route_id}"),
-        &admin,
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    let (_, before) = req(&state, "GET", "/v1/models", &user, None).await;
-    assert!(
-        before["data"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|m| m["id"] == json!("my-gpt")),
-        "删除前目录应有此 Offer: {before}"
-    );
-    let (status, body) = req(
-        &state,
-        "DELETE",
-        &format!("/api/v1/admin/virtual-models/{vm}/routes/{route_id}?force=true"),
         &admin,
         None,
     )

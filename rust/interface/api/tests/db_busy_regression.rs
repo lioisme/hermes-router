@@ -53,6 +53,6 @@ async fn concurrent_immediate_writes_do_not_return_busy() {
         task.await.expect("writer task panicked");
     }
 
-    let balance = wallet::balance(&*pool, &user.id).await.unwrap();
+    let balance = wallet::balance(&pool, &user.id).await.unwrap();
     assert_eq!(balance, 10_000_000 + 32 * 20);
 }

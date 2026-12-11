@@ -10,6 +10,8 @@ use serde::Serialize;
 use sqlx::FromRow;
 use std::collections::HashMap;
 
+use hermes_core_routing::capacity::CapacityLimits;
+
 use super::{
     channel_credentials::ChannelCredentialRow, channel_endpoints::ChannelEndpointRow,
     channels::ChannelRow, physical_models::PhysicalModelRow,
@@ -39,6 +41,8 @@ pub struct InvocationTargets {
     pub blocked_models: std::collections::HashSet<i64>,
     /// 本平台模型内 physical_model_id → virtual_model_routes.id(健康写点定位)。
     pub route_ids: HashMap<i64, i64>,
+    /// 实例容量上限预解析(config 每请求只解析一次;选路热路径零 JSON 解析)。
+    pub capacity: HashMap<i64, CapacityLimits>,
     active_models: std::collections::HashSet<i64>,
 }
 
@@ -71,13 +75,10 @@ impl InvocationTargets {
             }) {
                 continue;
             }
-            let Some(instance) = self.instances.get(&channel_id) else {
+            if !self.instances.contains_key(&channel_id) {
                 continue;
-            };
-            let config = serde_json::from_str(&instance.config)
-                .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
-            let limits = crate::router::capacity::capacity_limits(&config)
-                .map_err(|error| sqlx::Error::Protocol(error.error.message))?;
+            }
+            let limits = self.capacity.get(&channel_id).copied().unwrap_or_default();
             let credentials = self
                 .credentials
                 .get(&channel_id)
@@ -197,6 +198,13 @@ pub async fn invocation_targets_for_channels(
         .into_iter()
         .map(|row| (row.channel_id, row))
         .collect();
+    for instance in targets.instances.values() {
+        let config: serde_json::Value = serde_json::from_str(&instance.config)
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        let limits = crate::router::capacity::capacity_limits(&config)
+            .map_err(|error| sqlx::Error::Protocol(error.error.message))?;
+        targets.capacity.insert(instance.channel_id, limits);
+    }
     let endpoints: Vec<ChannelEndpointRow> = sqlx::query_as(
         "SELECT id, channel_id, base_url, priority, is_active, protocols, built_in, \
                 created_at, updated_at FROM channel_endpoints \
@@ -467,80 +475,9 @@ const ROUTABLE_WHERE: &str = "FROM virtual_model_routes r \
 /// 模型/渠道全停用 = `model_inactive`)。集合侧需要的是一个布尔结论(列不列),
 /// 调用侧需要的是归因精度,两者吃同一条 `ROUTABLE_WHERE` 谓词、各取所需,
 /// 而不是把「能否服务」在两处各写一遍尺。
-/// CADMIUM_V1 R9(AC-15 / V-009):哪几个 Offer 会因这次停用而**失去最后一条可服务腿**?
 ///
-/// 复用 [`ROUTABLE_WHERE`] 同一判据(路由行 ∧ 上游模型 ∧ 渠道三者启停)—— 目录侧
-/// 已按它剔除死广告(V140),写侧必须按同一把尺拦人,否则「目录不说谎」是靠
-/// 管理员不小心造成的。返回受影响平台模型名(空 = 安全)。
-///
-/// `exclude` = 本次要停用/删除的对象;`vm_of` 只取其当前活跃路由所属的 Offer。
-pub async fn offers_losing_last_leg(
-    pool: &sqlx::SqlitePool,
-    exclude: LegChange,
-) -> Result<Vec<String>, sqlx::Error> {
-    let (col, id) = match exclude {
-        LegChange::Route(v) => ("r.id", v),
-        LegChange::PhysicalModel(v) => ("r.physical_model_id", v),
-        LegChange::Channel(v) => ("pm.channel_id", v),
-    };
-    let sql = format!(
-        "SELECT vm.name \
-         FROM (SELECT DISTINCT r.virtual_model_id AS vm \
-               FROM virtual_model_routes r \
-                 JOIN physical_models pm ON pm.id = r.physical_model_id \
-               WHERE {col} = ?1 AND r.is_active = 1) x \
-         JOIN virtual_models vm ON vm.id = x.vm \
-         WHERE NOT EXISTS ( \
-             SELECT 1 {} AND r.virtual_model_id = x.vm AND {col} <> ?1 \
-         ) \
-         ORDER BY vm.name COLLATE NOCASE",
-        ROUTABLE_WHERE
-    );
-    sqlx::query_scalar::<_, String>(&sql)
-        .bind(id)
-        .fetch_all(pool)
-        .await
-}
-
-/// 守卫入参:被停用/删除的对象层级(CADMIUM_V1 R9)。
-pub enum LegChange {
-    Route(i64),
-    PhysicalModel(i64),
-    Channel(i64),
-}
-
-/// CADMIUM_V1 R9 的批量面:一次停用/删除**多条**腿时,必须以集合为单位判断
-/// 「是否仍有其它可服务腿」——逐条判断会把同批其它腿当成幸存者,从而漏报。
-pub async fn offers_losing_last_leg_routes(
-    pool: &sqlx::SqlitePool,
-    route_ids: &[i64],
-) -> Result<Vec<String>, sqlx::Error> {
-    if route_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let marks = vec!["?"; route_ids.len()].join(",");
-    let sql = format!(
-        "SELECT vm.name \
-         FROM (SELECT DISTINCT r.virtual_model_id AS vm \
-               FROM virtual_model_routes r \
-               WHERE r.id IN ({marks}) AND r.is_active = 1) x \
-         JOIN virtual_models vm ON vm.id = x.vm \
-         WHERE NOT EXISTS ( \
-             SELECT 1 {ROUTABLE_WHERE} AND r.virtual_model_id = x.vm \
-             AND r.id NOT IN ({marks}) \
-         ) \
-         ORDER BY vm.name COLLATE NOCASE"
-    );
-    let mut q = sqlx::query_scalar::<_, String>(&sql);
-    for id in route_ids {
-        q = q.bind(id);
-    }
-    for id in route_ids {
-        q = q.bind(id);
-    }
-    q.fetch_all(pool).await
-}
-
+/// 业主令（2026-12-11 第二批）：`offers_losing_last_leg*` 与 `LegChange` 随
+/// `last_routable_leg` 守卫一并退役；启停自由，目录按 `ROUTABLE_WHERE` 如实反映。
 pub async fn routable_virtual_model_ids(
     pool: &sqlx::SqlitePool,
 ) -> Result<std::collections::BTreeSet<i64>, sqlx::Error> {

@@ -69,7 +69,6 @@ import { BatchToolbar, NumberInput, PagerBar, RowActions, StackTable } from '@/l
 import { useClientPager } from '@/composables/useClientPager'
 import { batchErrorLabel } from '@/lib/batchErrorLabel'
 import { notifyBatchResult, notifyError, notifyErrorText, notifySuccess } from '@/lib/notify'
-import { withLastLegForce } from '@/composables/lastLegForce'
 import { useBatchSelection } from '@/composables/useBatchSelection'
 
 const route = useRoute()
@@ -225,14 +224,12 @@ async function submitMapping() {
     mappingSubmitting.value = false
   }
 }
-// 历史任务书 D3(CADMIUM R9 放行通路):停/删路由切断某平台模型最后一条可服务腿时,
-// 后端回 409 `last_routable_leg` ⇒ 确认后同一次调用带 force 重试(护栏在 composable 单源)。
+// 历史任务书 D3（CADMIUM R9）的 last_routable_leg 放行通路已随业主
+// 2026-12-11 第二批令退役：停用/删除最后一条腿不再 409。
 async function toggleRoute(r: RouteDto, is_active: boolean) {
   routeRowBusy.value = r.id
   try {
-    const updated = await withLastLegForce(
-      force => virtualModelsApi.updateRoute(vmId.value, r.id, { is_active }, force),
-    )
+    const updated = await virtualModelsApi.updateRoute(vmId.value, r.id, { is_active })
     await routesHandle.applySnapshot<RouteDto>(
       row => row.id === r.id,
       () => mergeToggleSnapshot(updated, 'is_active', is_active),
@@ -303,7 +300,7 @@ async function remove(r: RouteDto) {
   })
   if (!ok) return
   try {
-    await withLastLegForce(force => virtualModelsApi.deleteRoute(vmId.value, r.id, force))
+    await virtualModelsApi.deleteRoute(vmId.value, r.id)
     notifySuccess('common.deleteSuccess')
     // ZENITH D1:删除 → 行级移除(零整表重取)
     routesHandle.removeItem<RouteDto>(row => row.id === r.id)
@@ -331,8 +328,7 @@ async function runRouteBatch(kind: 'enable' | 'disable' | 'delete'): Promise<voi
   if (!ok) return
   batchBusy.value = true
   try {
-    const result = await withLastLegForce(force =>
-      virtualModelsApi.batchRoutes(vmId.value, ids, kind, force))
+    const result = await virtualModelsApi.batchRoutes(vmId.value, ids, kind)
     notifyBatchResult(result)
     for (const item of result.results.filter(x => !x.ok)) {
       notifyErrorText(batchErrorLabel(item.id, item.error))

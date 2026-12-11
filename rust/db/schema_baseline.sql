@@ -2183,7 +2183,7 @@ CREATE TABLE "payment_providers" (
 -- table physical_models
 CREATE TABLE "physical_models" (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    channel_id        INTEGER NOT NULL REFERENCES channels(id) ON DELETE RESTRICT,
+    channel_id        INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
     vendor_model_id   TEXT NOT NULL,
     config            TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(config)),
     is_active         INTEGER NOT NULL DEFAULT 1
@@ -2233,7 +2233,7 @@ CREATE TABLE "provider_credentials" (
     id                    INTEGER PRIMARY KEY AUTOINCREMENT,
     instance_id           INTEGER NOT NULL REFERENCES provider_instances(id) ON DELETE CASCADE,
     channel_credential_id INTEGER NOT NULL UNIQUE REFERENCES channel_credentials(id) ON DELETE CASCADE,
-    submitter_user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    submitter_user_id     TEXT REFERENCES users(id) ON DELETE SET NULL,
     auth_method           TEXT NOT NULL CHECK (auth_method IN ('api_key','token','account_password','cookie','oauth')),
     validated_at          INTEGER,
     created_at            INTEGER NOT NULL,
@@ -2818,7 +2818,7 @@ CREATE TABLE "users" (
 CREATE TABLE virtual_model_routes (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     virtual_model_id INTEGER NOT NULL REFERENCES virtual_models(id) ON DELETE CASCADE,
-    physical_model_id INTEGER NOT NULL REFERENCES physical_models(id) ON DELETE RESTRICT,
+    physical_model_id INTEGER NOT NULL REFERENCES physical_models(id) ON DELETE CASCADE,
     weight           INTEGER NOT NULL DEFAULT 100,
     priority         INTEGER NOT NULL DEFAULT 0,
     is_active        INTEGER NOT NULL DEFAULT 1,
@@ -3783,8 +3783,26 @@ END;
 -- trigger trg_provider_credentials_submitter_immutable
 CREATE TRIGGER trg_provider_credentials_submitter_immutable
 BEFORE UPDATE OF submitter_user_id ON provider_credentials
-WHEN OLD.submitter_user_id <> NEW.submitter_user_id
+WHEN NEW.submitter_user_id IS NOT NULL
+     AND OLD.submitter_user_id IS NOT NEW.submitter_user_id
 BEGIN
     SELECT RAISE(ABORT, 'provider_credentials.submitter_user_id is immutable');
+END;
+-- trigger trg_provider_credentials_ownership_insert
+-- 凭证仅对提供商实例负责：密文行所属渠道必须与归属实例的渠道一致。
+CREATE TRIGGER trg_provider_credentials_ownership_insert
+BEFORE INSERT ON provider_credentials
+WHEN (SELECT pi.channel_id FROM provider_instances pi WHERE pi.id = NEW.instance_id)
+     IS NOT (SELECT cc.channel_id FROM channel_credentials cc WHERE cc.id = NEW.channel_credential_id)
+BEGIN
+    SELECT RAISE(ABORT, 'provider_credentials.instance_id does not own the channel credential');
+END;
+-- trigger trg_provider_credentials_ownership_update
+CREATE TRIGGER trg_provider_credentials_ownership_update
+BEFORE UPDATE OF instance_id, channel_credential_id ON provider_credentials
+WHEN (SELECT pi.channel_id FROM provider_instances pi WHERE pi.id = NEW.instance_id)
+     IS NOT (SELECT cc.channel_id FROM channel_credentials cc WHERE cc.id = NEW.channel_credential_id)
+BEGIN
+    SELECT RAISE(ABORT, 'provider_credentials.instance_id does not own the channel credential');
 END;
 COMMIT;

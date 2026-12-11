@@ -76,7 +76,7 @@ catalog routes also accept API keys.
 | Rankings | `GET /analytics/rankings` (anonymous when `rankings_public` and `usage_analytics_public`) |
 | API keys | `POST/GET /keys`, `POST /keys/batch`, `DELETE/PATCH /keys/{id}`, `GET /keys/{id}/reveal` |
 | Provider instances | `GET /provider-instances`, `GET /provider-instances/{id}` (read-only; administration lives under `/admin/provider-instances`) |
-| Provider credentials | `GET/POST /provider-instances/{id}/credentials`, `/provider-credentials`, batch, validate, reveal, metrics, balance, claim, captcha config; responses include `health` |
+| Provider credentials | `GET/POST /provider-instances/{id}/credentials`, `/provider-credentials`, batch, validate, reveal, metrics, balance, claim, captcha config; `/admin/provider-credentials/{id}` supports `PATCH` and `DELETE`; responses include `health`; SMS credential acquisition accepts an optional `password` when the provider declares it |
 | Upstream OAuth | `/provider-instances/{id}/oauth-providers`, `oauth/start`, `start-qr`, `start-sms`, `complete`; public callback at `/upstream-oauth/callback` and `/auth/callback` |
 | Announcements | `GET /announcements`, `POST /read-all`, `POST /{uid}/view`, `POST /{uid}/read` |
 | Rewards | `/rewards/tasks`, `/tasks/{id}/claim`, `/drops`, `/drops/{id}/claim`, `/cards`, `/cards/{id}`, `/binding-token/reveal`; task/drop rows include limits, gate descriptions, all rewards, `verification_required` and `failed_gates` on claim rejection |
@@ -106,7 +106,7 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Domain | Representative routes |
 |---|---|
 | Channels | `/channels`, batch, `{id}`, endpoints CRUD/batch, credentials CRUD/batch/reveal/balance, test, models, cascade, probe, account-window reset |
-| Upstream models | `/physical-models` CRUD/batch/cascade; `/instance-models/{id}/health/reset` clears model cooling/breaker |
+| Upstream models | `/physical-models` CRUD/batch/cascade; `/instance-models` CRUD/batch; `POST /provider-instances/{id}/catalog/cleanup` removes every local model absent upstream (referenced rows included; routes cascade, platform models remain) |
 | Platform models | `/virtual-models` CRUD/batch, `{id}/routes` CRUD/batch, route health reset, routing policy |
 | Routing | `/routing-policies` CRUD, `/channels/{id}/attempt-policy`, `/routing-decisions`, `{request_id}` |
 | Identification | `/client-whitelist`, `/model-vendor-rules`, `/email-domain-rules`, `/model-tags` |
@@ -127,6 +127,21 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Provider instances | `/provider-instances` and credential/OAuth administration |
 | Announcements | `/announcements` CRUD |
 | Marketing | `/admin/marketing/*` administration; tasks/drops carry `total_limit`, `per_user_limit`, `daily_limit`; gates carry a user-facing `description`; `invited` is a built-in gate kind |
+
+### Deletion and ownership semantics
+
+Provider instances, upstream models, route associations and credentials are
+deleted freely. There is no `last_routable_leg` conflict: disabling or deleting
+the final routable leg succeeds, and the platform model simply leaves
+`/v1/models` until a leg is active again. Deleting an upstream model removes its
+route associations and leaves the platform model intact; `call_logs` keeps the
+historical rows with null snapshots. `POST .../catalog/cleanup` deletes every
+local model that no longer exists upstream, referenced or not.
+
+Credentials belong to a provider instance. `provider_credentials.instance_id`
+must own the channel of `channel_credentials.channel_id`; the database trigger
+rejects mismatches. Deleting a user retires that user's private credentials and
+leaves public credentials in place with a null submitter.
 
 ## Public surface
 

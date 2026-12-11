@@ -36,7 +36,7 @@ use crate::config::Config;
 /// v16(WO-166 令③⑤):任务条件归门槛(`reward_task_gates`)+ flow 配对轨 token 列;
 /// 存量库须按对应发行说明一次性迁移后 `migrate` 封印,
 /// `migrate` 自动跑一次 rollup 重建回填 tokens(识别维需 Rust 归一)。
-pub const SCHEMA_GENERATION: i64 = 28;
+pub const SCHEMA_GENERATION: i64 = 29;
 
 /// <18 → 18:MAGPIE 批在未 bump 代次的情况下改了结构(模型标签表 / vendor_key /
 /// 价格源 check 收窄)。存量 v1.0.0 库 user_version=16 而结构与 17/18 基线不同,迁移前
@@ -52,6 +52,7 @@ const UPGRADE_24_TO_25_SQL: &str = include_str!("db/upgrade_24_to_25.sql");
 const UPGRADE_25_TO_26_SQL: &str = include_str!("db/upgrade_25_to_26.sql");
 const UPGRADE_26_TO_27_SQL: &str = include_str!("db/upgrade_26_to_27.sql");
 const UPGRADE_27_TO_28_SQL: &str = include_str!("db/upgrade_27_to_28.sql");
+const UPGRADE_28_TO_29_SQL: &str = include_str!("db/upgrade_28_to_29.sql");
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
@@ -455,6 +456,23 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
         info!(
             from = version,
             "adopted schema 28 (four-state health, route-scoped model health)"
+        );
+    }
+    // FREE_DELETE_V1: v29 removes RESTRICT deletion guards and enforces the
+    // provider-credential ownership invariant at the database boundary.
+    let has_ownership_trigger: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' \
+         AND name = 'trg_provider_credentials_ownership_insert'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if version < 29 && has_ownership_trigger == 0 {
+        sqlx::raw_sql(UPGRADE_28_TO_29_SQL)
+            .execute(&mut *conn)
+            .await?;
+        info!(
+            from = version,
+            "adopted schema 29 (free deletion, provider credential ownership)"
         );
     }
     Ok(())

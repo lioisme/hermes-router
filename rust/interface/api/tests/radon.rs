@@ -528,7 +528,7 @@ async fn credentials_n_isolation_reveal_idempotency_and_disable() {
 }
 
 #[tokio::test]
-async fn catalog_import_is_idempotent_and_routes_require_active_instance() {
+async fn catalog_import_is_idempotent_and_routes_ignore_instance_activation() {
     let (state, pool, _dir, mock, _admin_id, token) = setup().await;
     let (instance_id, instance_row_id, channel_id) =
         create_instance(&state, &token, &mock.base_url).await;
@@ -607,7 +607,7 @@ async fn catalog_import_is_idempotent_and_routes_require_active_instance() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
-    // 实例停用(执行腿保持活跃以单独命中实例守卫;153 起运行启停单源 channels)⇒ 新映射 409。
+    // 实例停用（执行腿保持活跃）后仍可建立关联；启停只在选路期生效。
     sqlx::query("UPDATE channels SET is_active = 0 WHERE id = ?")
         .bind(instance_row_id)
         .execute(&pool)
@@ -618,11 +618,10 @@ async fn catalog_import_is_idempotent_and_routes_require_active_instance() {
         "POST",
         &format!("/api/v1/admin/virtual-models/{vm_id}/routes"),
         &token,
-        Some(json!({"channel_id": channel_id, "vendor_model_id": "mock-b"})),
+        Some(json!({"channel_id": channel_id, "vendor_model_id": "mock-free"})),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["error"]["code"], "instance_model_scope_violation");
+    assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
 /// BERKELIUM_V1 D10(第九十四次业主令⑩):恢复「获取列表 → 勾选添加 →
@@ -698,6 +697,27 @@ async fn catalog_preview_bind_cleanup_flow() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
+    let legacy_uid = body["instance_model"]["id"].as_str().unwrap().to_string();
+    // 业主令 2026-12-11 第二批：被路由引用的 stale 行同样由 cleanup 删除。
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/virtual-models",
+        &token,
+        Some(json!({"name": "cleanup-vm", "input_price": 1.0})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let cleanup_vm = body["virtual_model"]["id"].as_i64().unwrap();
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        &format!("/api/v1/admin/virtual-models/{cleanup_vm}/routes"),
+        &token,
+        Some(json!({"physical_model_uid": legacy_uid})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
     let (status, body, _) = call(
         &state,
         "POST",
@@ -708,7 +728,6 @@ async fn catalog_preview_bind_cleanup_flow() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["stale"], json!(["legacy-gone"]), "{body}");
-    assert_eq!(body["deletable"], 1, "{body}");
     assert_eq!(body["deleted"], 0, "预检不得删除");
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM physical_models WHERE channel_id = ?")
         .bind(channel_id)
@@ -717,7 +736,7 @@ async fn catalog_preview_bind_cleanup_flow() {
         .unwrap();
     assert_eq!(rows, 3, "{body}");
 
-    // ⑤ apply=true → 删除;再预检为空。
+    // ⑤ apply=true → 删除（含被引用行）；路由腿级联删除，平台模型保留。
     let (status, body, _) = call(
         &state,
         "POST",
@@ -728,6 +747,17 @@ async fn catalog_preview_bind_cleanup_flow() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["deleted"], 1, "{body}");
+    let routes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM virtual_model_routes")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(routes, 0, "stale 模型的路由腿应级联删除: {body}");
+    let vm_rows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM virtual_models WHERE name = 'cleanup-vm'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(vm_rows, 1, "平台模型必须保留: {body}");
     let (status, body, _) = call(
         &state,
         "POST",
@@ -1098,10 +1128,11 @@ async fn californium_instance_model_metadata_batch_and_cleanup_single_tx() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let stale = body["stale"].as_array().unwrap();
     assert!(stale.contains(&json!("local-only-x")));
-    // 上游目录不含手工模型 ⇒ deletable 全删;被引用拒删面已由 catalog 流用例钉死
+    // 业主令 2026-12-11 第二批：stale 全删（含被路由引用者）。
     assert_eq!(
-        body["deletable"].as_i64().unwrap() - body["referenced"].as_array().unwrap().len() as i64,
-        body["deleted"]
+        body["deleted"].as_i64().unwrap(),
+        stale.len() as i64,
+        "{body}"
     );
     assert!(body["deleted"].as_i64().unwrap() >= 1);
 }
@@ -1109,7 +1140,7 @@ async fn californium_instance_model_metadata_batch_and_cleanup_single_tx() {
 // ── CALIFORNIUM_V1 D2(CF-06):admin 凭证面 —— 代提交 / 验证 / 轮换 / 指标 ──
 #[tokio::test]
 async fn californium_credential_admin_validate_rotate_and_platform_create() {
-    let (state, _pool, _dir, mock, _admin_id, token) = setup().await;
+    let (state, pool, _dir, mock, _admin_id, token) = setup().await;
     let (instance_id, _row_id, _channel_id) = create_instance(&state, &token, &mock.base_url).await;
 
     // 管理员代提交凭据(UNQUADUNIUM_V1 令⑭:归属 = 操作管理员,无平台所有权形态)
@@ -1197,6 +1228,25 @@ async fn californium_credential_admin_validate_rotate_and_platform_create() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // 业主令 2026-12-11 第二批：管理端单条凭证 DELETE。
+    let (status, body, _) = call(
+        &state,
+        "DELETE",
+        &format!("/api/v1/admin/provider-credentials/{cred_id}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["deleted"], true);
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM provider_credentials WHERE credential_uid = ?")
+            .bind(&cred_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(count, 0, "单条删除必须级联清归属行");
 }
 
 // ── CALIFORNIUM_V1 D3(令③ / CF-10):创建即种子化(内置清单 = 数据,非获取路径)──
@@ -1308,9 +1358,9 @@ async fn californium_base_url_column_retired_and_derived_read() {
     );
 }
 
-// ── NOBELIUM_V1 D3(AC-17):实例面停用最后可服务腿 = 409(与 admin 面等值)──
+// ── 业主令 2026-12-11 第二批：实例面停用最后可服务腿自由 ──
 #[tokio::test]
-async fn nobelium_instance_model_last_leg_guard_matches_admin() {
+async fn instance_model_last_leg_disable_is_free() {
     let (state, _pool, _dir, mock, _admin_id, token) = setup().await;
     let (instance_id, _row_id, _channel_id) = create_instance(&state, &token, &mock.base_url).await;
     let (status, body, _) = call(
@@ -1344,7 +1394,7 @@ async fn nobelium_instance_model_last_leg_guard_matches_admin() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
-    // 单实体 PATCH:唯一腿 ⇒ 409 last_routable_leg
+    // 单实体 PATCH：唯一腿停用直接 200
     let (status, body, _) = call(
         &state,
         "PATCH",
@@ -1353,10 +1403,19 @@ async fn nobelium_instance_model_last_leg_guard_matches_admin() {
         Some(json!({ "is_active": false })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["error"]["code"], "last_routable_leg");
+    assert_eq!(status, StatusCode::OK, "{body}");
 
-    // 批量 set_active 同守卫(等值;部分命中不静默放行)
+    // 批量先启用再停用：均如实生效，无 skipped_last_leg
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/instance-models/batch",
+        &token,
+        Some(json!({ "action": "set_active", "ids": [pm_id], "is_active": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["updated"], 1, "{body}");
     let (status, body, _) = call(
         &state,
         "POST",
@@ -1365,19 +1424,11 @@ async fn nobelium_instance_model_last_leg_guard_matches_admin() {
         Some(json!({ "action": "set_active", "ids": [pm_id], "is_active": false })),
     )
     .await;
-    // MOSCOVIUM_V1 D8 改判(WO-114 令⑧):批量 set_active 停用守卫 = 逐项诚实跳过
-    // (200 + updated=0/requested=1 + skipped_last_leg 数值 id 集,不再整批 409;
-    // 「部分命中不静默放行」语义不变)
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["updated"], 0, "{body}");
-    assert_eq!(body["requested"], 1, "{body}");
-    assert_eq!(
-        body["skipped_last_leg"].as_array().map(|a| a.len()),
-        Some(1),
-        "{body}"
-    );
+    assert_eq!(body["updated"], 1, "{body}");
+    assert!(body.get("skipped_last_leg").is_none(), "{body}");
 
-    // 守卫零副作用:行仍启用
+    // 行已停用
     let (status, body, _) = call(
         &state,
         "GET",
@@ -1394,7 +1445,7 @@ async fn nobelium_instance_model_last_leg_guard_matches_admin() {
         .find(|m| m["id"] == pm_id)
         .cloned()
         .unwrap();
-    assert_eq!(row["is_active"], true, "守卫后不得有半态: {body}");
+    assert_eq!(row["is_active"], false, "{body}");
 }
 
 // ── WO-111 G9-T2(令㉑) · WO-123 令④改判:用户实例目录可见性 ──

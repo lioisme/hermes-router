@@ -142,8 +142,8 @@ export const providerInstancesApi = {
     const { data } = await http.patch<ProviderInstanceEnvelope>(`/api/v1/admin/provider-instances/${id}`, body)
     return instanceBody(data.provider_instance)
   },
-  async remove(id: string, force = false): Promise<{ deleted: boolean; routes_removed: number }> {
-    const { data } = await http.delete(`/api/v1/admin/provider-instances/${id}${force ? '?force=true' : ''}`)
+  async remove(id: string): Promise<{ deleted: boolean; routes_removed: number }> {
+    const { data } = await http.delete(`/api/v1/admin/provider-instances/${id}`)
     return data
   },
   /** ACTINIUM_V1 D4:接入点池读面(单源 `channel_endpoints`,顺序 = 优先级序)。 */

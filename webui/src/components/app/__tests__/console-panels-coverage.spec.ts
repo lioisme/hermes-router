@@ -85,13 +85,13 @@ beforeEach(() => {
     page: 1,
     page_size: 20,
   })
-  apiMock.providerInstancesApi.batchInstanceModels.mockResolvedValue({ deleted: 1, requested: 1, skipped_referenced: [] })
+  apiMock.providerInstancesApi.batchInstanceModels.mockResolvedValue({ deleted: 1, requested: 1 })
   apiMock.providerInstancesApi.instanceModelReferences.mockResolvedValue({ references: [] })
   apiMock.providerInstancesApi.previewCatalog.mockResolvedValue({ models: [{ name: 'mock-a' }, { name: 'mock-b' }], existing: ['mock-a'] })
   apiMock.providerInstancesApi.bindCatalogModels.mockResolvedValue({ created: 1, skipped_existing: 1, skipped_unknown: 0 })
   apiMock.providerInstancesApi.cleanupCatalogModels
-    .mockResolvedValueOnce({ stale: ['legacy-gone'], deletable: 1, referenced: [], deleted: 0, applied: false })
-    .mockResolvedValue({ stale: [], deletable: 0, referenced: [], deleted: 1, applied: true })
+    .mockResolvedValueOnce({ stale: ['legacy-gone'], deleted: 0, applied: false })
+    .mockResolvedValue({ stale: [], deleted: 1, applied: true })
   apiMock.providerInstancesApi.createInstanceModel.mockResolvedValue({ ...model, id: 'mdl_b' })
   apiMock.providerInstancesApi.updateInstanceModel.mockResolvedValue({ ...model, is_active: false })
   apiMock.providerInstancesApi.removeInstanceModel.mockResolvedValue(undefined)

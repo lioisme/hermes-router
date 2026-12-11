@@ -143,11 +143,6 @@ async function runBatch(op: BatchOp) {
     }
     else {
       notifySuccess('provider.batchToggleDone', { updated: r.updated ?? 0 })
-      // MOSCOVIUM_V1 D8(令⑧/B4):最后可路由腿守卫 = 逐项跳过(部分成功同尺)
-      const guarded = r.skipped_last_leg?.length ?? 0
-      if (guarded > 0) {
-        notifyWarn('provider.batchToggleSkipped', { n: guarded })
-      }
     }
     batch.clear()
     await modelsHandle.run()
@@ -255,7 +250,7 @@ async function bindSelected(): Promise<void> {
   }
 }
 
-/** 清理不存在:两段式 —— 差集预检清单确认后 apply(被映射引用者拒删并回报)。 */
+/** 清理不存在:两段式 —— 差集预检清单确认后 apply（stale 全删，含被映射引用者）。 */
 async function cleanupStale(): Promise<void> {
   if (effectiveInstance.value == null || cleanupBusy.value) return
   cleanupBusy.value = true
@@ -268,12 +263,9 @@ async function cleanupStale(): Promise<void> {
     // COPERNICIUM_V1 S03(G10-T2):清单预览分隔符用语言中性逗号(原硬编码顿号
     // 「、」是 zh 专用标点;非 · 融合标记,V29 合规;slug 清单非自然语句,零翻译需求)。
     const preview = pre.stale.slice(0, 8).join(', ') + (pre.stale.length > 8 ? '…' : '')
-    const extra = pre.referenced.length > 0
-      ? ` ${t('provider.catalogCleanupReferenced', { n: pre.referenced.length })}`
-      : ''
     const ok = await useConfirm().ask({
       title: t('provider.catalogCleanupTitle'),
-      body: t('provider.catalogCleanupBody', { n: pre.stale.length, models: preview }) + extra,
+      body: t('provider.catalogCleanupBody', { n: pre.stale.length, models: preview }),
       confirmText: t('provider.catalogCleanup'),
       destructive: true,
     })

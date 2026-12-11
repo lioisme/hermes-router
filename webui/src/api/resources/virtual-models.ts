@@ -118,14 +118,14 @@ export const virtualModelsApi = {
     const { data } = await http.post<RouteEnvelope>(endpoints.adminVirtualModelRoutes(vmId), body)
     return boolRow(data.route)
   },
-  /** `force` = CADMIUM R9 知情放行位(RESIDUAL D3):仅确认框同意后才带,基线请求字节不变 */
-  async deleteRoute(vmId: number, routeId: number, force = false): Promise<void> {
-    await http.delete(endpoints.adminVirtualModelRoute(vmId, routeId) + (force ? '?force=true' : ''))
+  /** 业主令 2026-12-11 第二批：删除自由，force 位退役。 */
+  async deleteRoute(vmId: number, routeId: number): Promise<void> {
+    await http.delete(endpoints.adminVirtualModelRoute(vmId, routeId))
   },
-  /** 原生批量启停/删除;force 是「知情放行最后可服务腿」的显式位。 */
-  async batchRoutes(vmId: number, ids: number[], op: BatchOp, force = false): Promise<BatchResult> {
+  /** 原生批量启停/删除；末腿守卫退役，无 force 位。 */
+  async batchRoutes(vmId: number, ids: number[], op: BatchOp): Promise<BatchResult> {
     const { data } = await http.post<BatchResult>(
-      endpoints.adminVirtualModelRoutesBatch(vmId) + qs({ force: force || undefined }),
+      endpoints.adminVirtualModelRoutesBatch(vmId),
       { ids, op },
     )
     return data
@@ -133,9 +133,9 @@ export const virtualModelsApi = {
   /** 路由编辑(PORTAL_V2 D10):PATCH 语义复用 PUT。
    *  TY-03:响应 = `{ route: 富化快照 }`(APEX D11「写响应 ⊇ 列表行形」在信封**内层**成立),
    *  键由 `RouteEnvelope` 钉死 —— 后端漏包即类型错,而非 toBool(undefined)→false 污染受控 Switch。 */
-  async updateRoute(vmId: number, routeId: number, body: RouteUpdate, force = false): Promise<RouteDto> {
+  async updateRoute(vmId: number, routeId: number, body: RouteUpdate): Promise<RouteDto> {
     const { data } = await http.patch<RouteEnvelope>(
-      endpoints.adminVirtualModelRoute(vmId, routeId), force ? { ...body, force: true } : body,
+      endpoints.adminVirtualModelRoute(vmId, routeId), body,
     )
     return boolRow(data.route)
   },

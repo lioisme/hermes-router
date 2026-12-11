@@ -1091,27 +1091,18 @@ async fn list_instance_endpoints(
     })))
 }
 
-#[derive(Debug, Deserialize)]
-struct DeleteInstanceQuery {
-    #[serde(default)]
-    force: bool,
-}
-
 async fn delete_instance(
     State(app): State<BusinessState>,
     _admin: AdminContext,
     Path(uid): Path<String>,
-    Query(q): Query<DeleteInstanceQuery>,
 ) -> Result<Json<Value>, GatewayError> {
     let row = provider_instances::find_by_uid(&app.pool, &uid)
         .await?
         .ok_or_else(instance_not_found)?;
     let id = row.id;
-    // 第一百一十九次业主令⑩:**归属数据随实例一并删除**,不再要求人工解绑
+    // 业主令（2026-12-11 第二批）：**归属数据随实例一并删除**，不再要求人工解绑
     // (上游模型 → 路由腿 → 凭据 → 接入点 → 执行腿,单事务;`call_logs` 行与资金
-    // 档案零丢失 —— FK SET NULL + 钱包域独立)。FRANCIUM D8 的 409 守卫退役。
-    // `force` 保留为兼容入参(现值恒等价:删除即级联)。
-    let _ = q.force;
+    // 档案零丢失 —— FK SET NULL + 钱包域独立)。
     let (models, credentials) = provider_instances::count_dependents(&app.pool, id).await?;
     let routes = provider_instances::count_routes(&app.pool, id).await?;
     let deleted = provider_instances::delete(&app.pool, id).await?;
@@ -1529,8 +1520,8 @@ struct CleanupCatalogRequest {
 
 /// `POST /admin/provider-instances/{id}/catalog/cleanup`(BERKELIUM D10 / 令⑩):
 /// **清理不存在** —— 差集 = 本地有、上游无;`apply=false` 只回预检清单,
-/// `apply=true` 删除且**被映射引用的行拒删**(`referenced_by > 0` 计入 referenced,
-/// 由调用方先解绑;删除走既有级联单源 `delete_cascade_pool`)。
+/// `apply=true` 删除全部 stale 行（业主令 2026-12-11 第二批：被路由引用的 stale
+/// 行同样删除，级联删路由腿，平台模型保留）。
 /// FERMIUM_V1 D2(令②):清理**只吃实时**(`list_channel_models` 直调)——
 /// 快照不是上游存在的证据,拿快照算差集 = 误删;实时失败即失败(fail-closed),
 /// 前端在快照源/降级态隐藏本动作。
@@ -1549,33 +1540,21 @@ async fn cleanup_catalog(
     let upstream_ids: std::collections::HashSet<&str> =
         upstream.iter().map(|m| m.name.as_str()).collect();
     let local = provider_instances::list_models(&app.pool, id).await?;
-    let refs = provider_instances::model_ref_counts(&app.pool, id).await?;
     let stale: Vec<_> = local
         .iter()
         .filter(|m| !upstream_ids.contains(m.vendor_model_id.as_str()))
         .collect();
-    let mut deletable = Vec::new();
-    let mut referenced = Vec::new();
-    for m in &stale {
-        if refs.get(&m.id).copied().unwrap_or(0) > 0 {
-            referenced.push(m.vendor_model_id.clone());
-        } else {
-            deletable.push(m);
-        }
-    }
     let mut deleted = 0i64;
     if body.apply {
         // CALIFORNIUM_V1 D2(CF-05):删除收单事务(逐条 pool 版 = N 次独立写锁窗;
         // many 版单事务内走同一级联单源,中途失败整体回滚零半态)。
-        let ids: Vec<i64> = deletable.iter().map(|m| m.id).collect();
+        let ids: Vec<i64> = stale.iter().map(|m| m.id).collect();
         let (n, _routes) =
             crate::db::physical_models::delete_cascade_many_pool(&app.pool, &ids).await?;
         deleted = n as i64;
     }
     Ok(Json(json!({
         "stale": stale.iter().map(|m| m.vendor_model_id.clone()).collect::<Vec<_>>(),
-        "deletable": deletable.len(),
-        "referenced": referenced,
         "deleted": deleted,
         "applied": body.apply,
     })))
@@ -1780,8 +1759,7 @@ struct UpdateInstanceModelRequest {
 }
 
 /// `PATCH /admin/instance-models/{id}`(RADON D5 启停;NOBELIUM D3 起上游零参数,
-/// 展示名/上下文输入面随迁移 131 退役)。停用最后一条可服务腿 = 409
-/// `last_routable_leg`(与 admin 单实体/批量的守卫等值)。
+/// 展示名/上下文输入面随迁移 131 退役)。停用自由，末腿守卫退役。
 async fn update_instance_model(
     State(app): State<BusinessState>,
     _admin: AdminContext,
@@ -1792,14 +1770,6 @@ async fn update_instance_model(
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
     let id = current.id;
-    if body.is_active == Some(false) && current.is_active != 0 {
-        crate::api::admin::ensure_leg_survives(
-            &app.pool,
-            db::route_targets::LegChange::PhysicalModel(id),
-            false,
-        )
-        .await?;
-    }
     let updated = db::physical_models::update(
         &app.pool,
         id,
@@ -1864,43 +1834,11 @@ async fn batch_instance_models(
                 return Err(GatewayError::bad_request("set_active requires is_active")
                     .with_code("invalid_instance_model_batch"));
             };
-            // NOBELIUM_V1 D3:停用守卫与单实体等值(仅对当前启用行查;
-            // 批量 ≤500,读面单发取启用子集)。
-            // MOSCOVIUM_V1 D8(令⑧/B4 根修):守卫命中 = **逐项跳过**
-            // (`skipped_last_leg`),不再整批 409 中止 —— 与 delete 臂的
-            // `skipped_referenced` 部分成功语义同尺;前端提示实际生效数。
-            let mut skipped_last_leg: Vec<i64> = Vec::new();
-            let mut applicable = ids.clone();
-            if !is_active {
-                for id in db::physical_models::active_ids(&app.pool, &ids).await? {
-                    match crate::api::admin::ensure_leg_survives(
-                        &app.pool,
-                        db::route_targets::LegChange::PhysicalModel(id),
-                        false,
-                    )
-                    .await
-                    {
-                        Ok(()) => {}
-                        Err(_) => {
-                            skipped_last_leg.push(id);
-                        }
-                    }
-                }
-                if !skipped_last_leg.is_empty() {
-                    let guard: std::collections::HashSet<i64> =
-                        skipped_last_leg.iter().copied().collect();
-                    applicable.retain(|id| !guard.contains(id));
-                }
-            }
-            let updated = if applicable.is_empty() {
-                0
-            } else {
-                db::physical_models::batch_set_active(&app.pool, &applicable, is_active).await?
-            };
+            // 业主令（2026-12-11 第二批）：批量停用自由，末腿守卫退役。
+            let updated = db::physical_models::batch_set_active(&app.pool, &ids, is_active).await?;
             Ok(Json(json!({
                 "updated": updated,
                 "requested": ids.len(),
-                "skipped_last_leg": skipped_last_leg,
             })))
         }
         "delete" => {

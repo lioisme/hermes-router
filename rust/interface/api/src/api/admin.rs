@@ -25,8 +25,7 @@ use serde_json::{json, Value};
 use crate::api::protocols as protocol_guard;
 use crate::auth::AdminContext;
 use crate::db::{
-    self, channel_endpoints, channels, physical_models, provider_instances, route_targets,
-    virtual_models,
+    self, channel_endpoints, channels, physical_models, route_targets, virtual_models,
 };
 use crate::BusinessState;
 use hermes_router_platform::crypto;
@@ -476,15 +475,12 @@ async fn get_channel(
     Ok(Json(json!({ "channel": v })))
 }
 
-/// FERRUM_V1 D3：单条写面只留**审裁**（启停 + 知情放行）。供给语义写面
+/// FERRUM_V1 D3：单条写面只留**审裁**（启停）。供给语义写面
 /// （厂商/slug/owner/base_url）物理退役 —— 用户即唯一供给侧（ADR-FR-03/11）。
-/// 批量面（部分成功契约）无法逐项表达「知情」⇒ 本端点 + `force` 是
-/// `last_routable_leg` 的唯一逃生口（CADMIUM R9；RS-D3 判据钉死）。
+/// 业主令（2026-12-11 第二批）：启停自由，末腿守卫退役。
 #[derive(Debug, Deserialize)]
 struct ChannelModerationRequest {
     is_active: bool,
-    #[serde(default)]
-    force: bool,
 }
 
 async fn update_channel_moderation(
@@ -496,15 +492,7 @@ async fn update_channel_moderation(
     channels::find_by_id(&app.pool, id)
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
-    // CADMIUM_V1 R9:停渠道 = 停它承载的全部腿,同一守卫(整渠道下线前必须知情)
-    if !body.is_active {
-        ensure_leg_survives(
-            &app.pool,
-            db::route_targets::LegChange::Channel(id),
-            body.force,
-        )
-        .await?;
-    }
+    // 业主令（2026-12-11 第二批）：启停自由，末腿守卫退役。
     channels::set_active(&app.pool, id, body.is_active).await?;
     let c = channels::find_by_id(&app.pool, id)
         .await?
@@ -971,7 +959,7 @@ async fn ensure_paste_credential_allowed(
 
 async fn create_channel_credential(
     State(app): State<BusinessState>,
-    _admin: AdminContext,
+    admin: AdminContext,
     Path(id): Path<i64>,
     Json(body): Json<CredentialRequest>,
 ) -> Result<Response, GatewayError> {
@@ -979,6 +967,14 @@ async fn create_channel_credential(
     let channel = channels::find_by_id(&app.pool, id)
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
+    // 业主令（2026-12-11 第二批）：凭证仅对提供商实例负责；渠道旁路也必须
+    // 落在实例归属上，禁止产生 ownerless 凭证。
+    let instance = db::provider_instances::find_by_channel(&app.pool, id)
+        .await?
+        .ok_or_else(|| {
+            GatewayError::bad_request("channel credentials must belong to a provider instance")
+                .with_code("channel_credential_requires_instance")
+        })?;
     ensure_paste_credential_allowed(&app, &channel).await?;
     let key = body.api_key.as_deref().map(str::trim).unwrap_or("");
     if key.is_empty() {
@@ -999,6 +995,15 @@ async fn create_channel_credential(
     let mut row = db::channel_credentials::create(&mut *tx, id, label, b"", "••••").await?;
     let (cipher, hint) = seal_credential_key(&app.master_secret, row.id, key)?;
     db::channel_credentials::reseal(&mut *tx, id, row.id, &cipher, &hint).await?;
+    db::provider_credentials::attach_ownership_tx(
+        &mut tx,
+        instance.id,
+        row.id,
+        &admin.0.user_id,
+        "api_key",
+        "public",
+    )
+    .await?;
     row.key_cipher = cipher;
     row.key_hint = hint;
     tx.commit().await?;
@@ -1095,13 +1100,20 @@ struct CredentialBatchRequest {
 
 async fn batch_create_channel_credentials(
     State(app): State<BusinessState>,
-    _admin: AdminContext,
+    admin: AdminContext,
     Path(id): Path<i64>,
     Json(body): Json<CredentialBatchRequest>,
 ) -> Result<Response, GatewayError> {
     channels::find_by_id(&app.pool, id)
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
+    // 业主令（2026-12-11 第二批）：渠道旁路凭证同样必须归属实例。
+    let instance = db::provider_instances::find_by_channel(&app.pool, id)
+        .await?
+        .ok_or_else(|| {
+            GatewayError::bad_request("channel credentials must belong to a provider instance")
+                .with_code("channel_credential_requires_instance")
+        })?;
     let limit = db::settings::batch_limit(&app.pool).await? as usize;
     if body.credentials.is_empty() || body.credentials.len() > limit {
         return Err(GatewayError::bad_request(&format!(
@@ -1161,6 +1173,15 @@ async fn batch_create_channel_credentials(
         let mut row = db::channel_credentials::create(&mut *tx, id, label, b"", "••••").await?;
         let (cipher, hint) = seal_credential_key(&app.master_secret, row.id, key)?;
         db::channel_credentials::reseal(&mut *tx, id, row.id, &cipher, &hint).await?;
+        db::provider_credentials::attach_ownership_tx(
+            &mut tx,
+            instance.id,
+            row.id,
+            &admin.0.user_id,
+            "api_key",
+            "public",
+        )
+        .await?;
         row.key_cipher = cipher;
         row.key_hint = hint;
         out.push(public_credential(&row));
@@ -1485,10 +1506,6 @@ struct PhysicalModelRequest {
     supports_image: Option<bool>,
     #[serde(default)]
     reasoning: Option<bool>,
-    /// CADMIUM_V1 R9:停用导致某些平台模型失去全部可服务腿时的知情放行
-    /// (409 `last_routable_leg`)
-    #[serde(default)]
-    force: bool,
 }
 
 async fn list_physical_models(
@@ -1706,7 +1723,7 @@ async fn create_physical_model(
             GatewayError::bad_request("channel_id is required").with_code("channel_id_required")
         );
     };
-    let channel = validate_physical(&app, channel_id, body.is_active, body.config.as_ref()).await?;
+    let channel = validate_physical(&app, channel_id).await?;
     // NOVA_V1 D4:出口协议字段退役 —— 携带即 400;模型协议集 = 供应商有效集
     // (运行时派生,出参 `protocols`),不再逐模型选择。
     reject_physical_protocol(&body.protocol)?;
@@ -1784,22 +1801,8 @@ async fn update_physical_model(
     // AURUM_V1 D11:update 缺省 = 保留原挂靠渠道(行内启停补丁体可达);
     // 显式传入且不同 = 换挂。
     let target_channel_id = body.channel_id.unwrap_or(existing.channel_id);
-    // CADMIUM_V1 R9:停上游模型 = 停它承载的全部路由腿,同一守卫
-    if body.is_active == Some(false) {
-        ensure_leg_survives(
-            &app.pool,
-            db::route_targets::LegChange::PhysicalModel(existing.id),
-            body.force,
-        )
-        .await?;
-    }
-    validate_physical(
-        &app,
-        target_channel_id,
-        body.is_active,
-        body.config.as_ref(),
-    )
-    .await?;
+    // 业主令（2026-12-11 第二批）：停上游模型自由，末腿守卫退役。
+    validate_physical(&app, target_channel_id).await?;
     // 换挂渠道 = 换供应商:目标渠道须存在(VENDOR_V1 D6:目录校验退役,不再 400/503)
     if target_channel_id != existing.channel_id {
         channels::find_by_id(&app.pool, target_channel_id)
@@ -1905,18 +1908,12 @@ fn referring_resources_conflict(message: &str, code: &'static str) -> GatewayErr
 async fn validate_physical(
     app: &BusinessState,
     channel_id: i64,
-    is_active_override: Option<bool>,
-    config: Option<&Value>,
 ) -> Result<channels::ChannelRow, GatewayError> {
-    let channel = channels::find_by_id(&app.pool, channel_id)
+    // 业主令（2026-12-11 第二批）：实例启停不拦截上游模型创建/换挂/路由关联；
+    // 启停只在选路期生效。
+    channels::find_by_id(&app.pool, channel_id)
         .await?
-        .filter(|c| c.is_active() || is_active_override == Some(false))
-        .ok_or_else(|| GatewayError::bad_request("channel_id not found"))?;
-    // PROTACTINIUM_V1 D2(令②):模型级 config.base_url 覆盖不再分「内置/自建」
-    // (原 MERIDIAN_V1 D5 的内置门禁 = 接入点锁定后门的护栏,随锁定一并退役;
-    // D1:scheme/私网校验同退役先例)。
-    let _ = config;
-    Ok(channel)
+        .ok_or_else(|| GatewayError::bad_request("channel_id not found"))
 }
 
 async fn public_physical(
@@ -3554,15 +3551,11 @@ async fn create_route(
         body.vendor_model_id.as_deref().map(str::trim),
     ) {
         (Some(pm_id), None, None) => {
+            // 业主令（2026-12-11 第二批）：关联建立不受上游模型/实例启停态拦截；
+            // 启停只在选路期生效。
             let pm = physical_models::find_by_id(&app.pool, pm_id)
                 .await?
                 .ok_or_else(|| GatewayError::bad_request("physical_model_id not found"))?;
-            if pm.is_active == 0 {
-                return Err(GatewayError::bad_request(
-                    "disabled physical model cannot be routed",
-                ));
-            }
-            ensure_active_instance_scope(&app.pool, pm.channel_id).await?;
             Prepared::Existing { pm }
         }
         (None, Some(channel_id), Some(vendor_model_id)) => {
@@ -3661,89 +3654,27 @@ async fn validate_custom_route_input(
             "vendor_model_id is required (<=256 chars, no whitespace)",
         ));
     }
-    // 渠道存在(缺失 400;停用交实例守卫精确归因 409 —— WO-121 153 起
-    // 实例启停单源 channels,实例守卫已覆盖停用态)
+    // 渠道存在（缺失 400）；启停态不拦截关联建立。
     // NOVA_V1 D4:协议不再逐模型指定(模型协议集 = 供应商有效集,无需 manifest)
     channels::find_by_id(&app.pool, channel_id)
         .await?
         .ok_or_else(|| GatewayError::bad_request("channel_id not found"))?;
-    ensure_active_instance_scope(&app.pool, channel_id).await?;
-    let channel = validate_physical(app, channel_id, Some(true), None).await?;
+    let channel = validate_physical(app, channel_id).await?;
     Ok(channel)
-}
-
-/// RADON_V1 D6(AC-13/AC-16):映射目标必须属于**活跃平台实例**。
-///
-/// 旧用户连接(迁移 113 后无实例行)不得再被新映射引用;跨实例换绑同样被拒。
-async fn ensure_active_instance_scope(
-    pool: &sqlx::SqlitePool,
-    channel_id: i64,
-) -> Result<(), GatewayError> {
-    let instance = provider_instances::find_by_channel(pool, channel_id).await?;
-    if instance.is_some_and(|row| row.is_active()) {
-        return Ok(());
-    }
-    Err(GatewayError::new(
-        StatusCode::CONFLICT,
-        hermes_router_platform::error::ApiError::new(
-            "route target does not belong to an active provider instance",
-            hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
-        )
-        .with_code("instance_model_scope_violation"),
-    ))
-}
-
-/// CADMIUM_V1 R9(AC-15 / V-009):可服务性写侧守卫 —— 单点。
-///
-/// 停用/删除一条腿后,若某些平台模型因此**失去全部可服务腿**,这些 Offer 会即刻
-/// 从 `/v1/models` 消失(V140 已保证目录不说谎)—— 一次误操作就能让在售价目变死广告。
-/// 故此处拦一道 409,并把受影响的 Offer 名列出来;`force=true` = 管理员显式知情。
-///
-///   判据与目录侧同源 = `route_targets::ROUTABLE_WHERE`,禁在写侧再手写一份启停条件。
-pub(crate) async fn ensure_leg_survives(
-    pool: &sqlx::SqlitePool,
-    change: db::route_targets::LegChange,
-    force: bool,
-) -> Result<(), GatewayError> {
-    let doomed = db::route_targets::offers_losing_last_leg(pool, change)
-        .await
-        .map_err(GatewayError::from)?;
-    if doomed.is_empty() || force {
-        return Ok(());
-    }
-    Err(GatewayError::conflict(&format!(
-        "disabling this leg leaves {} platform model(s) with no routable leg: {}; they would disappear from /v1/models immediately. Retry with force=true to accept.",
-        doomed.len(),
-        doomed.join(", ")
-    ))
-    .with_code("last_routable_leg"))
 }
 
 async fn delete_route(
     State(app): State<BusinessState>,
     _admin: AdminContext,
     Path((vm_id, route_id)): Path<(i64, i64)>,
-    Query(q): Query<ForceQuery>,
 ) -> Result<Json<Value>, GatewayError> {
     let route = virtual_models::find_route(&app.pool, route_id)
         .await?
         .filter(|r| r.virtual_model_id == vm_id)
         .ok_or_else(GatewayError::admin_not_found)?;
-    ensure_leg_survives(
-        &app.pool,
-        db::route_targets::LegChange::Route(route.id),
-        q.force,
-    )
-    .await?;
+    // 业主令（2026-12-11 第二批）：路由删除自由，末腿守卫退役。
     virtual_models::delete_route(&app.pool, route.id).await?;
     Ok(Json(json!({ "ok": true })))
-}
-
-/// CADMIUM_V1 R9:DELETE 类写点的知情放行位(`?force=true`)。
-#[derive(Debug, Deserialize)]
-struct ForceQuery {
-    #[serde(default)]
-    force: bool,
 }
 
 /// POST /admin/virtual-models/{id}/routes/batch:原生批量启停/删除。
@@ -3752,24 +3683,12 @@ async fn batch_routes(
     State(app): State<BusinessState>,
     _admin: AdminContext,
     Path(vm_id): Path<i64>,
-    Query(q): Query<ForceQuery>,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
     let (ids, op) = validate_batch(&body, db::settings::batch_limit(&app.pool).await?)?;
     let numeric = parse_numeric_ids(ids)?;
     let found = db::virtual_models::existing_route_ids(&app.pool, vm_id, &numeric).await?;
-    if matches!(op, BatchOp::Disable | BatchOp::Delete) && !q.force {
-        let doomed = db::route_targets::offers_losing_last_leg_routes(&app.pool, &numeric).await?;
-        if !doomed.is_empty() {
-            return Err(GatewayError::conflict(&format!(
-                "disabling {} leg(s) leaves {} platform model(s) with no routable leg: {}; they would disappear from /v1/models immediately. Retry with force=true to accept.",
-                numeric.len(),
-                doomed.len(),
-                doomed.join(", ")
-            ))
-            .with_code("last_routable_leg"));
-        }
-    }
+    // 业主令（2026-12-11 第二批）：批量删/停自由，末腿守卫退役。
     let op_str = match op {
         BatchOp::Delete => "delete",
         BatchOp::Enable => "enable",
@@ -3801,9 +3720,6 @@ struct UpdateRouteRequest {
     priority: Option<i64>,
     #[serde(default)]
     is_active: Option<bool>,
-    /// CADMIUM_V1 R9:停用最后一条可服务腿时的知情放行(409 `last_routable_leg`)
-    #[serde(default)]
-    force: bool,
 }
 
 /// PUT /admin/virtual-models/{id}/routes/{route_id}:路由编辑(PORTAL_V2 D10)。
@@ -3847,26 +3763,12 @@ async fn update_route(
         None => None,
     };
     if let Some(pm_id) = physical_model_id {
-        // 与 create_route 同语义:目标存在且未停用
-        let pm = physical_models::find_by_id(&app.pool, pm_id)
+        // 与 create_route 同语义：目标只需存在，启停态不拦截关联。
+        physical_models::find_by_id(&app.pool, pm_id)
             .await?
             .ok_or_else(|| GatewayError::bad_request("physical_model_id not found"))?;
-        if pm.is_active == 0 {
-            return Err(GatewayError::bad_request(
-                "disabled physical model cannot be routed",
-            ));
-        }
-        ensure_active_instance_scope(&app.pool, pm.channel_id).await?;
     }
-    // CADMIUM_V1 R9:行内停用 = 与删除同判据(仅当这次真的把活跃腿转非活跃才问)
-    if body.is_active == Some(false) {
-        ensure_leg_survives(
-            &app.pool,
-            db::route_targets::LegChange::Route(route_id),
-            body.force,
-        )
-        .await?;
-    }
+    // 业主令（2026-12-11 第二批）：行内停用自由，末腿守卫退役。
     let row = virtual_models::update_route(
         &app.pool,
         route_id,
@@ -3905,17 +3807,7 @@ async fn batch_one_channel(pool: &sqlx::SqlitePool, id: i64, op: BatchOp) -> Res
                 .map_err(|e| e.to_string())?;
         }
         BatchOp::Disable => {
-            // CADMIUM_V1 R9:批量面不带 force(部分成功契约里「知情」无法逐项表达)
-            // ⇒ 受影响即逐项报错,管理员改走单条 + force。
-            let doomed = db::route_targets::offers_losing_last_leg(
-                pool,
-                db::route_targets::LegChange::Channel(id),
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-            if !doomed.is_empty() {
-                return Err(format!("last_routable_leg: {}", doomed.join(", ")));
-            }
+            // 业主令（2026-12-11 第二批）：批量停用自由，末腿守卫退役。
             channels::set_active(pool, id, false)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -3951,15 +3843,7 @@ async fn batch_one_physical_model(
                 .map_err(|e| e.to_string())?;
         }
         BatchOp::Disable => {
-            let doomed = db::route_targets::offers_losing_last_leg(
-                pool,
-                db::route_targets::LegChange::PhysicalModel(id),
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-            if !doomed.is_empty() {
-                return Err(format!("last_routable_leg: {}", doomed.join(", ")));
-            }
+            // 业主令（2026-12-11 第二批）：批量停用自由，末腿守卫退役。
             physical_models::set_active(pool, id, false)
                 .await
                 .map_err(|e| e.to_string())?;

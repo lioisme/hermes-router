@@ -2808,11 +2808,9 @@ export interface CatalogBindResultDto {
   degraded?: boolean
 }
 
-/** BERKELIUM_V1 D10(令⑩):清理差集结果(预检清单 + apply 计数 + 被引用拒删)。 */
+/** 业主令 2026-12-11 第二批：清理差集结果（stale 全删，含被映射引用者）。 */
 export interface CatalogCleanupResultDto {
   stale: string[]
-  deletable: number
-  referenced: string[]
   deleted: number
   applied: boolean
 }
@@ -2950,22 +2948,14 @@ export interface ProviderInstanceModelsEnvelope {
   page_size: number
 }
 
-/** CALIFORNIUM_V1 D2(CF-05):批量启停/改价结果(TY-02:SDK 调用点禁内联形状)。
- *  FERMIUM_V1 D5(令⑥):`delete` 动作 = deleted/routes_removed/skipped_referenced
- *  (被映射引用的行拒删并逐项回报 id)。 */
-/** CALIFORNIUM_V1 D2(CF-05):批量启停/改价结果(TY-02:SDK 调用点禁内联形状)。
- *  FERMIUM_V1 D5(令⑥):`delete` 动作 = deleted/routes_removed/skipped_referenced
- *  (被映射引用的行拒删并逐项回报 id)。
- *  MOSCOVIUM_V1 D8(令⑧/B4):`set_active` 停用守卫命中 = 逐项跳过
- *  (`skipped_last_leg`),不再整批 409 中止 —— 部分成功同尺。 */
+/** CALIFORNIUM_V1 D2(CF-05):批量启停/删除结果(TY-02:SDK 调用点禁内联形状)。
+ *  业主令 2026-12-11 第二批：末腿守卫与引用跳过均退役，set_active 全量生效，
+ *  delete 级联删路由腿。 */
 export interface InstanceModelBatchResult {
   updated?: number
   requested: number
   deleted?: number
   routes_removed?: number
-  /** 令⑩ 起恒缺省(删除 = 级联,不再按引用跳过);字段保留兼容旧服务端。 */
-  skipped_referenced?: number[]
-  skipped_last_leg?: number[]
 }
 
 /** FERMIUM_V1 D5(令⑥ / Q-7 A):上游模型被引用清单(行菜单「查看引用」)。 */

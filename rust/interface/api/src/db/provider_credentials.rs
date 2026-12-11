@@ -128,6 +128,40 @@ pub struct ProviderCredentialInsert<'a> {
     pub master_secret: &'a str,
 }
 
+/// 管理端“渠道凭证”旁路的归属补齐：凭证仅对提供商实例负责。
+/// 调用方必须先确认该渠道有实例；DB 触发器校验渠道一致性。
+pub async fn attach_ownership_tx(
+    conn: &mut sqlx::SqliteConnection,
+    instance_id: i64,
+    channel_credential_id: i64,
+    submitter_user_id: &str,
+    auth_method: &str,
+    visibility: &str,
+) -> Result<i64, sqlx::Error> {
+    let now = crate::db::now_epoch();
+    sqlx::query_scalar(
+        "INSERT INTO provider_credentials \
+         (credential_uid, instance_id, channel_credential_id, submitter_user_id, auth_method, \
+          visibility, validated_at, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(new_credential_uid())
+    .bind(instance_id)
+    .bind(channel_credential_id)
+    .bind(submitter_user_id)
+    .bind(auth_method)
+    .bind(if visibility.is_empty() {
+        "public"
+    } else {
+        visibility
+    })
+    .bind(Some(now))
+    .bind(now)
+    .bind(now)
+    .fetch_one(&mut *conn)
+    .await
+}
+
 /// 提交凭据:单事务 = 密文行 + 零密文侧表。AAD 新域绑定 credential id
 /// (INV-RD-08;旧 `hermes-router:channel:{id}` 只读过渡)。
 pub async fn create(
@@ -145,6 +179,18 @@ pub async fn create_tx(
     conn: &mut sqlx::SqliteConnection,
     spec: &ProviderCredentialInsert<'_>,
 ) -> Result<ProviderCredentialRow, sqlx::Error> {
+    // 业主令（2026-12-11 第二批）：凭证仅对提供商实例负责。归属实例的渠道
+    // 必须与密文行所属渠道一致；DB 触发器是兜底，这里给出可归因的业务错误。
+    let owner_channel: Option<i64> =
+        sqlx::query_scalar("SELECT channel_id FROM provider_instances WHERE id = ?")
+            .bind(spec.instance_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    if owner_channel != Some(spec.channel_id) {
+        return Err(sqlx::Error::Protocol(
+            "provider_credential_instance_channel_mismatch".into(),
+        ));
+    }
     // 先落占位密文行拿到 id,再以 id 为 AAD 密封(单事务内两步,失败整体回滚)。
     let row =
         crate::db::channel_credentials::create(&mut *conn, spec.channel_id, spec.label, &[], "")

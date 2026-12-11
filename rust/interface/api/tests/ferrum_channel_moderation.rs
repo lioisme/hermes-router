@@ -50,7 +50,7 @@ async fn call(
 }
 
 #[tokio::test]
-async fn channel_disable_guards_last_routable_leg_with_force() {
+async fn channel_disable_is_free_without_last_leg_guard() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
@@ -64,7 +64,7 @@ async fn channel_disable_guards_last_routable_leg_with_force() {
         .find(|c| c.slug == "custom-test")
         .unwrap();
 
-    // 停用 = 撤最后一条可服务腿（"my-gpt" 会立刻从 /v1/models 消失）⇒ 409
+    // 业主令 2026-12-11 第二批：停用最后一条可服务腿不再 409。
     let (status, body) = call(
         &state,
         "PATCH",
@@ -73,28 +73,12 @@ async fn channel_disable_guards_last_routable_leg_with_force() {
         Some(json!({ "is_active": false })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["error"]["code"], "last_routable_leg");
-
-    // 未放行 ⇒ 渠道原状（零副作用）
-    let still = channels::find_by_id(&pool, ch.id).await.unwrap().unwrap();
-    assert_eq!(still.is_active, 1, "409 后渠道必须原状");
-
-    // force=true = 显式知情放行
-    let (status, body) = call(
-        &state,
-        "PATCH",
-        &format!("/api/v1/admin/channels/{}", ch.id),
-        &token,
-        Some(json!({ "is_active": false, "force": true })),
-    )
-    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["channel"]["is_active"], false);
     let off = channels::find_by_id(&pool, ch.id).await.unwrap().unwrap();
     assert_eq!(off.is_active, 0);
 
-    // 恢复启用 = 放行（启用方向无守卫）
+    // 恢复启用 = 放行
     let (status, body) = call(
         &state,
         "PATCH",

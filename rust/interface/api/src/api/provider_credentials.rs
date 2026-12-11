@@ -85,7 +85,7 @@ pub fn admin_routes() -> Router<BusinessState> {
         )
         .route(
             "/admin/provider-credentials/{id}",
-            patch(admin_update_credential),
+            patch(admin_update_credential).delete(admin_delete_credential),
         )
         .route(
             "/admin/provider-credentials/{id}/reveal",
@@ -924,6 +924,23 @@ async fn delete_my_credential(
     let id = row.id;
     let deleted = provider_credentials::delete_mine(&app.pool, id, &auth.user_id).await?;
     if !deleted {
+        return Err(credential_not_found());
+    }
+    Ok(Json(json!({ "deleted": true })))
+}
+
+/// 业主令（2026-12-11 第二批）：管理端单条凭证删除（与批量删除同一级联单源）。
+async fn admin_delete_credential(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+    Path(uid): Path<String>,
+) -> Result<Json<Value>, GatewayError> {
+    let ids = provider_credentials::ids_for_uids(&app.pool, &[uid]).await?;
+    let Some(id) = ids.first().copied() else {
+        return Err(credential_not_found());
+    };
+    let deleted = provider_credentials::batch_delete_admin(&app.pool, &[id]).await?;
+    if deleted == 0 {
         return Err(credential_not_found());
     }
     Ok(Json(json!({ "deleted": true })))

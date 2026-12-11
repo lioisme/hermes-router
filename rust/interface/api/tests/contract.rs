@@ -675,6 +675,17 @@ async fn channel_credentials_write_only_and_fail_closed() {
     )
     .await;
     assert_eq!(status, 201);
+    // 业主令 2026-12-11 第二批：渠道旁路凭证同样必须落实例归属行。
+    let owned: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM provider_credentials pc \
+         JOIN channel_credentials cc ON cc.id = pc.channel_credential_id \
+         WHERE cc.channel_id = ?",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(owned, 2, "每条渠道凭证恰有一条归属行");
     // 回看:第一把 Key 明文(AAD 绑定渠道 id)
     let (_, reveal) = req(
         &state,
@@ -1304,7 +1315,8 @@ async fn routes_crud_conflicts_and_scope_guard() {
         Some(json!({"physical_model_uid":pm_uid(&pool, off_id).await})),
     )
     .await;
-    assert_eq!(status, 400);
+    // 业主令 2026-12-11 第二批：停用的上游模型仍可建立关联（启停只在选路期生效）。
+    assert_eq!(status, 201);
 
     // 跨虚拟模型删除(route 不属于路径 vm) → 404
     let vm2 = virtual_models::create(&pool, "vm-r2", "", 1_000_000, 0, 0, "normal", true)
@@ -4801,7 +4813,7 @@ async fn route_put_rebind_conflict_and_guards() {
         let r = unw(&r, "route");
         route_ids.push(r["id"].as_i64().unwrap());
     }
-    let (route1, _route2) = (route_ids[0], route_ids[1]);
+    let (route1, route2) = (route_ids[0], route_ids[1]);
     let (status, body) = req(
         &state,
         "PATCH",
@@ -4810,7 +4822,7 @@ async fn route_put_rebind_conflict_and_guards() {
         Some(json!({"physical_model_uid":pm_b.clone()})),
     )
     .await;
-    assert_eq!(status, 409, "{body}");
+    assert_eq!(status, 409, "同一平台模型重复绑定同一上游模型: {body}");
     let (status, _) = req(
         &state,
         "PATCH",
@@ -4829,15 +4841,38 @@ async fn route_put_rebind_conflict_and_guards() {
     )
     .await;
     assert_eq!(status, 200);
+    // 业主令 2026-12-11 第二批：换绑到已停用上游模型自由（启停只在选路期生效）。
+    let (status, pm_c) = req(
+        &state,
+        "POST",
+        "/api/v1/admin/physical-models",
+        &token,
+        Some(json!({"channel_id":ch_id,"vendor_model_id":"mock-d"})),
+    )
+    .await;
+    assert_eq!(status, 201, "{pm_c}");
+    let pm_c = unw(&pm_c, "physical_model")["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let (status, _) = req(
         &state,
         "PATCH",
-        &format!("/api/v1/admin/virtual-models/{vm_id}/routes/{route1}"),
+        &format!("/api/v1/admin/physical-models/{pm_c}"),
         &token,
-        Some(json!({"physical_model_uid":pm_b.clone()})),
+        Some(json!({"channel_id": ch_id, "is_active": false, "force": true})),
     )
     .await;
-    assert_eq!(status, 400);
+    assert_eq!(status, 200);
+    let (status, body) = req(
+        &state,
+        "PATCH",
+        &format!("/api/v1/admin/virtual-models/{vm_id}/routes/{route2}"),
+        &token,
+        Some(json!({"physical_model_uid":pm_c.clone()})),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
     let (status, body) = req(
         &state,
         "PATCH",

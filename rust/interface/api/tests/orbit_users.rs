@@ -752,3 +752,89 @@ async fn users_list_sorts_by_username_and_balance() {
         assert_eq!(body["error"]["code"], json!("invalid_request"), "{body}");
     }
 }
+
+/// 业主令 2026-12-11 第二批：凭证仅对提供商实例负责 —— 用户删除不再被
+/// submitter FK 阻塞；其 private 凭证退役，public 凭证保留（submitter 置空）。
+#[tokio::test]
+async fn delete_user_retires_private_credentials_without_fk_block() {
+    let (state, pool, _dir) = app().await;
+    let (initial_token, _admin2, user_id) = seed(&state, &pool).await;
+    let now = hermes_router_gateway::db::now_epoch();
+
+    let ch: i64 = sqlx::query_scalar(
+        "INSERT INTO channels (slug, user_agent, is_active) VALUES ('del-ch', '', 1) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let inst: i64 = sqlx::query_scalar(
+        "INSERT INTO provider_instances \
+         (slug, display_name, driver_name, channel_id, config, is_public, created_at, updated_at, instance_uid, tls_verify) \
+         VALUES ('del-inst', 'Del', 'custom', ?, '{}', 1, ?, ?, 'pi_del', 1) RETURNING id",
+    )
+    .bind(ch)
+    .bind(now)
+    .bind(now)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let cc: i64 = sqlx::query_scalar(
+        "INSERT INTO channel_credentials (channel_id, label, key_cipher, key_hint) \
+         VALUES (?, 'private', X'00', '••••') RETURNING id",
+    )
+    .bind(ch)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO provider_credentials \
+         (instance_id, channel_credential_id, submitter_user_id, auth_method, visibility, \
+          created_at, updated_at, credential_uid) \
+         VALUES (?, ?, ?, 'api_key', 'private', ?, ?, 'crd_del')",
+    )
+    .bind(inst)
+    .bind(cc)
+    .bind(&user_id)
+    .bind(now)
+    .bind(now)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO provider_credential_health (credential_id, state, reason, updated_at) \
+         VALUES (?, 'active', '', ?)",
+    )
+    .bind(cc)
+    .bind(now)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (st, body) = req(
+        &state,
+        "DELETE",
+        &format!("/api/v1/admin/users/{user_id}"),
+        Some(&initial_token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+
+    let (submitter, active): (Option<String>, i64) = sqlx::query_as(
+        "SELECT pc.submitter_user_id, cc.is_active FROM provider_credentials pc \
+         JOIN channel_credentials cc ON cc.id = pc.channel_credential_id \
+         WHERE pc.credential_uid = 'crd_del'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(submitter.is_none(), "submitter 必须 SET NULL");
+    assert_eq!(active, 0, "private 凭证必须退役");
+    let health: String =
+        sqlx::query_scalar("SELECT state FROM provider_credential_health WHERE credential_id = ?")
+            .bind(cc)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(health, "retired");
+}

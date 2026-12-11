@@ -77,10 +77,10 @@ beforeEach(() => {
     if (/\/admin\/provider-instances$/.test(url)) return ok({ provider_instance: { id: 'pi_new' } })
     if (/\/provider-instances\/pi_i\/models$/.test(url)) return ok({ instance_model: { id: 'mdl_m', is_active: true } })
     if (url.includes('/catalog/bind')) return ok({ created: 2, skipped_existing: 1, skipped_unknown: 0 })
-    if (url.includes('/catalog/cleanup')) return ok({ stale: ['gone'], deletable: 1, referenced: [], deleted: 1, applied: true })
+    if (url.includes('/catalog/cleanup')) return ok({ stale: ['gone'], deleted: 1, applied: true })
     if (/\/catalog$/.test(url)) return ok({ fetched: 3, created: 3, updated: 0 })
     // CALIFORNIUM_V1 D2(CF-05/06):批量 + 平台凭据创建
-    if (/\/admin\/instance-models\/batch$/.test(url)) return ok({ updated: 2, requested: 2, deleted: 1, routes_removed: 0, skipped_referenced: [] })
+    if (/\/admin\/instance-models\/batch$/.test(url)) return ok({ updated: 2, requested: 2, deleted: 1, routes_removed: 0 })
     if (/\/admin\/provider-instances\/pi_i\/credentials$/.test(url)) {
       return ok({ provider_credential: { id: 'crd_c' } })
     }
@@ -113,13 +113,13 @@ describe('providerInstancesApi(实例/模型/凭证/上游 OAuth)', () => {
     expect(endpoints[0]!.built_in).toBe(true)
   })
 
-  it('实例写面:创建/更新/删除(force 查询位)', async () => {
+  it('实例写面:创建/更新/删除', async () => {
     await providerInstancesApi.create({ display_name: 'X', driver_name: 'custom' })
     expect(httpMock.post).toHaveBeenCalledWith('/api/v1/admin/provider-instances', { display_name: 'X', driver_name: 'custom' })
     await providerInstancesApi.update('pi_i', { display_name: 'Y' })
     expect(httpMock.patch).toHaveBeenCalledWith('/api/v1/admin/provider-instances/pi_i', { display_name: 'Y' })
-    const gone = await providerInstancesApi.remove('pi_i', true)
-    expect(httpMock.delete).toHaveBeenCalledWith('/api/v1/admin/provider-instances/pi_i?force=true')
+    const gone = await providerInstancesApi.remove('pi_i')
+    expect(httpMock.delete).toHaveBeenCalledWith('/api/v1/admin/provider-instances/pi_i')
     expect(gone.deleted).toBe(true)
   })
 
