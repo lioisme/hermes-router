@@ -209,13 +209,13 @@ rows + `PagerBar`; it takes `bare` when the page already renders its own card.
 ## Responsive behavior
 
 Layouts are designed mobile-first but reviewed at desktop widths. Mobile is
-summary-first: identity, status, amount and the primary action stay on the
-first screen; time, channel, protocol, counters and notes carry
-`data-col-priority="secondary"` and sit behind the `More` expander. A column
-is never merely hidden: every secondary column remains reachable in the row,
-and anything that cannot fit must have a drill-in destination. A table with
-six or more columns must declare a secondary tier or register an exemption
-with a reason.
+summary-first: identity, status, amount and the primary action lead the card;
+time, channel, protocol, counters and notes below them. All columns stay
+visible in the card layout (no expander, no hidden column); `data-col-priority="secondary"`
+remains a declaration hint only. A table with six or more columns must declare
+a secondary tier or register an exemption with a reason, and genuinely
+redundant columns use `data-col-mobile="hidden"` explicitly rather than being
+folded away silently.
 
 The sidebar becomes a sheet below the desktop breakpoint. Dense request ledgers are the only
 registered wide-scroll exception (see `SCROLL_TABLES`); identification and other

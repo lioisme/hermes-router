@@ -31,7 +31,7 @@ import { DIALOG_WIDTH } from '@/lib/dialog'
 import { PAGE_SIZE_DEFAULT, SEARCH_DEBOUNCE_MS } from '@/lib/list'
 import { copyText } from '@/lib/copy'
 import { groupCatalogModels, type CatalogGroup } from '@/lib/domain/catalog'
-import { BatchToolbar, DriverIcon, FilterBar, KvRow, LoadingOverlay, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable } from '@/lib/components'
+import { BatchToolbar, DriverIcon, FilterBar, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable } from '@/lib/components'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { notifyError, notifySuccess, notifyWarn } from '@/lib/notify'
 import { useUiStore } from '@/stores/ui'
@@ -489,6 +489,57 @@ function instanceLabel(id: string): string {
         <Skeleton v-for="i in 5" :key="`inst-${i}`" class="h-9 w-full" />
       </div>
       <StackTable v-else :caption="t('provider.modelsTitle')">
+        <template #mobile>
+          <MobileCardList :rows="models">
+            <MobileCard
+              v-for="row in models"
+              :key="row.id"
+              :title="upstreamModelTitle(row)"
+              :testid="`upstream-model-mobile-${row.id}`"
+              :selected="batch.selected.value.has(row.id)"
+            >
+              <template #leading>
+                <Checkbox
+                  :model-value="batch.selected.value.has(row.id)"
+                  :aria-label="t('batch.selected', { n: row.id })"
+                  class="mt-0.5"
+                  @update:model-value="() => batch.toggle(row.id)"
+                />
+                <ModelIcon class="mt-0.5 shrink-0" :name="row.vendor_model_id" :model-vendor-key="row.model_vendor" size="size-4" />
+              </template>
+              <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                <MobileCardField v-if="instanceId == null" :label="t('provider.providerFilter')" span="full">
+                  <span class="flex items-center gap-1.5">
+                    <DriverIcon :icon-key="row.instance_icon_key ?? null" :label="row.instance_display_name ?? ''" size="size-4" />
+                    <span class="text-sm">{{ row.instance_display_name ?? instanceLabel(row.instance_id) }}</span>
+                    <span class="font-mono text-xs text-muted-foreground">{{ row.instance_slug }}</span>
+                  </span>
+                </MobileCardField>
+                <MobileCardField :label="t('provider.referencedBy')">
+                  <span class="tabular-nums">{{ row.referenced_by }}</span>
+                </MobileCardField>
+                <MobileCardField :label="t('provider.vendorModelId')" span="full" mono>
+                  {{ row.vendor_model_id }}
+                </MobileCardField>
+              </div>
+              <template #actions>
+                <Switch
+                  :model-value="row.is_active"
+                  :disabled="statusBusy === row.id"
+                  :aria-label="t('provider.status')"
+                  :data-testid="`upstream-model-active-${row.id}`"
+                  @update:model-value="(v: boolean) => toggleRow(row, v)"
+                />
+                <RowActions :items="[
+                  { key: 'edit', label: t('common.edit'), icon: SquarePen, onSelect: () => openEdit(row) },
+                  { key: 'copy', label: t('common.copy'), icon: Copy, onSelect: () => copyModelName(row) },
+                  { key: 'references', label: t('provider.viewReferences'), icon: Network, onSelect: () => openReferences(row) },
+                  { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => remove(row) },
+                ]" />
+              </template>
+            </MobileCard>
+          </MobileCardList>
+        </template>
         <TableHeader>
           <TableRow>
             <TableHead :class="COL.check.cls">

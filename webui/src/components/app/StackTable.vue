@@ -49,12 +49,11 @@
  * + e2e `j19`（五语墨宽 + 模型↔推理强度 / Token↔费用 墨距探针）+ `m01`（逐表墨距区间）。
  */
 import type { HTMLAttributes } from 'vue'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useSlots } from 'vue'
 import { Table, TableCaption } from '@/components/ui/table'
 // URANIUM_V1 D10(令⑪):统一空态/骨架槽的官方默认载体
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Button } from '@/components/ui/button'
 import {
   COL_WIDTH_EPSILON_PX,
   declaredWidthPx,
@@ -67,8 +66,15 @@ import { REQUEST_LEDGER_MIN_PX } from '@/lib/columns'
 import { cn } from '@/lib/utils'
 import { t } from '@/locales'
 
-const showSecondary = ref(false)
-const hasSecondary = ref(false)
+const slots = useSlots()
+const hasMobileSlot = computed(() => !!slots.mobile)
+const propContainerNarrow = ref<boolean | null>(null)
+/** 首帧窄档预判：视口 <46rem 即卡片档（容器查询随后纠正；手机端不闪表格）。 */
+function initialNarrow(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(max-width: 45.99rem)').matches
+}
+const isNarrow = computed(() => propContainerNarrow.value ?? initialNarrow())
 
 const props = defineProps<{
   /** 作用在 `<table>` 上的类(官方 Table 的 `class` 入参,禁再自加 prop) */
@@ -465,7 +471,6 @@ function syncColumns(remeasure = true): void {
     head.dataset.colKind = kinds[i]
     head.dataset.colDisplay = displays[i]
   })
-  hasSecondary.value = heads.some(head => head.dataset.colPriority === 'secondary')
   // 列宽派生（与标签/对齐同源同趟）。输入 = 本表真实列头文本 + 实测内边距/字体 +
   // 实测值墨宽 + 声明（截断上界）+ 列角色 ⇒ 组件不关心那一列是什么指标（令①）。
   const inputs: ColumnMeasureInput[] = heads.map((head, i) => {
@@ -713,6 +718,7 @@ function onHostResize(entries: ResizeObserverEntry[]): void {
   const narrow = w < 46 * rootFont
   if (narrow !== narrowSide) {
     narrowSide = narrow
+    propContainerNarrow.value = narrow
     lastContainerPx = w
     scheduleSettle()
     return
@@ -735,11 +741,6 @@ function scheduleSettle(): void {
   }, 60)
 }
 
-watch(showSecondary, () => {
-  lastSig = ''
-  scheduleSync()
-})
-
 onMounted(() => {
   lastMetaSig = ''
   syncColumns()
@@ -752,6 +753,7 @@ onMounted(() => {
     scheduleSync()
   })
   narrowSide = containerNarrow()
+  propContainerNarrow.value = narrowSide
   if (!host.value) return
   outer = new MutationObserver(() => {
     scopeObserves()
@@ -783,24 +785,16 @@ onBeforeUnmount(() => {
     data-stack-table
     data-hscroll
     :data-wide-scroll="props.wideScroll ? '' : undefined"
-    :data-show-secondary="showSecondary ? '' : undefined"
     :style="props.wideScroll ? { '--stack-table-min-px': `${minPx}px` } : undefined"
     class="min-w-0"
   >
-    <!-- ASTATINE_V1 D7（AC-37）：卡片档只收 secondary，主屏恒留金额/状态/操作。 -->
-    <Button
-      v-if="hasSecondary"
-      variant="ghost"
-      size="sm"
-      class="stack-more"
-      data-testid="stack-more"
-      :aria-expanded="showSecondary"
-      @click="showSecondary = !showSecondary"
-    >
-      {{ showSecondary ? t('common.hide') : t('common.more') }}
-    </Button>
+    <!-- 业主令 2026-12-11 第二批：窄容器优先页面自备移动卡片（#mobile），
+         不提供时回落本件卡片档（全列可见，secondary 仅声明位）。 -->
+    <template v-if="hasMobileSlot && isNarrow">
+      <slot name="mobile" />
+    </template>
     <!-- 固定布局由官方 `class` 入参声明(旧 `fixed` prop 已随基元回归删除) -->
-    <Table :class="cn('table-fixed', props.class)">
+    <Table v-else :class="cn('table-fixed', props.class)">
       <TableCaption
         v-if="props.caption"
         class="sr-only"
@@ -811,7 +805,7 @@ onBeforeUnmount(() => {
     </Table>
     <!-- URANIUM_V1 D10(令⑪):统一空态/骨架槽(宿主声明式;默认渲染官方习语——
          旧形态空态/骨架全靠调用方自觉 = 漂移根因) -->
-    <template v-if="props.loading">
+    <template v-if="props.loading && !(hasMobileSlot && isNarrow)">
       <slot name="loading">
         <div
           class="flex flex-col gap-2 py-4"
@@ -825,7 +819,7 @@ onBeforeUnmount(() => {
         </div>
       </slot>
     </template>
-    <template v-else-if="props.empty">
+    <template v-else-if="props.empty && !(hasMobileSlot && isNarrow)">
       <slot name="empty">
         <Empty
           class="py-10"
@@ -1146,19 +1140,4 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 仅卡片档：secondary 默认折叠；主屏列（金额/状态/操作）不标 secondary。 */
-.stack-more {
-  display: none;
-  margin-block-end: 0.5rem;
-}
-
-@container (width < 46rem) {
-  .stack-more {
-    display: inline-flex;
-  }
-
-  [data-stack-table]:not([data-show-secondary]) [data-col-priority='secondary'] {
-    display: none;
-  }
-}
 </style>

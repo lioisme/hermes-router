@@ -23,7 +23,7 @@ import { providerName } from '@/lib/domain/driverLabels'
 import { COL } from '@/lib/columns'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { newIdempotencyKey } from '@/lib/idempotency'
-import { BatchToolbar, DriverConfigForm, FilterBar, SearchInput, DriverIcon, DriverWebsiteLink, HealthBadge, PageHeader, PagerBar, PasswordInput, RowActions, StackTable, StatusSwitchCell, TablePanelSkeleton, TruncatedText, UpstreamOAuthFlowPanel, VisibilityCell } from '@/lib/components'
+import { BatchToolbar, DriverConfigForm, FilterBar, MobileCard, MobileCardField, MobileCardList, SearchInput, DriverIcon, DriverWebsiteLink, HealthBadge, PageHeader, PagerBar, PasswordInput, RowActions, StackTable, StatusSwitchCell, TablePanelSkeleton, TruncatedText, UpstreamOAuthFlowPanel, VisibilityCell } from '@/lib/components'
 import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
 import { credentialAcquisitionLabel, credentialAcquisitionVisual } from '@/lib/domain/credentialAcquisition'
 import { notifyError, notifySuccess } from '@/lib/notify'
@@ -386,6 +386,77 @@ async function submitRename() {
           </EmptyContent>
         </Empty>
         <StackTable v-else :caption="t('provider.myCredentials')">
+          <template #mobile>
+            <MobileCardList :rows="credentials" :empty-title="t('provider.myCredentialsEmpty')">
+              <MobileCard
+                v-for="row in credentials"
+                :key="row.id"
+                :testid="`credential-mobile-${row.id}`"
+                :selected="batch.selected.value.has(row.id)"
+              >
+                <template #leading>
+                  <Checkbox
+                    :model-value="batch.selected.value.has(row.id)"
+                    :aria-label="row.label"
+                    class="mt-0.5"
+                    @update:model-value="() => batch.toggle(row.id)"
+                  />
+                </template>
+                <template #title>
+                  <RouterLink :to="`/credentials/${row.id}`" class="flex min-w-0 items-center gap-2 hover:underline">
+                    <DriverIcon :icon-key="instanceOf(row.instance_id)?.icon_key ?? null" :label="row.instance_display_name" size="size-4" />
+                    <span class="min-w-0 font-medium break-words">{{ row.instance_display_name }}</span>
+                  </RouterLink>
+                </template>
+                <template #badge>
+                  <HealthBadge
+                    :state="row.health?.state ?? 'active'"
+                    :label="healthLabel(row.health)"
+                    :detail="healthDetail(row.health)"
+                  />
+                </template>
+                <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                  <MobileCardField :label="t('provider.value')" span="full" mono>
+                    {{ row.key_hint || EMPTY_VALUE }}
+                    <Badge
+                      v-if="row.auth_method === 'account_password'"
+                      variant="outline"
+                      class="ml-1 text-xs"
+                      :data-testid="`credential-rebuild-${row.id}`"
+                    >{{ t('provider.credentialRebuildLabel') }}</Badge>
+                  </MobileCardField>
+                  <MobileCardField :label="t('provider.credentialType')">
+                    {{ credentialAcquisitionLabel(row.auth_method) }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('provider.label')">
+                    {{ row.label || EMPTY_VALUE }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('provider.validatedAt')">
+                    {{ row.validated_at ? formatEpochSeconds(row.validated_at) : t('provider.notValidated') }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('provider.visibility')">
+                    <VisibilityCell
+                      :public="(row.visibility ?? 'public') === 'public'"
+                      :label="row.label"
+                      @update:public="(v: boolean) => changeVisibility(row, v ? 'public' : 'private')"
+                    />
+                  </MobileCardField>
+                </div>
+                <template #actions>
+                  <StatusSwitchCell
+                    :active="row.is_active"
+                    :label="row.label"
+                    @update:active="(v: boolean) => toggle(row, v)"
+                  />
+                  <RowActions :items="[
+                    { key: 'detail', label: t('provider.detail'), icon: Eye, onSelect: () => router.push(`/credentials/${row.id}`) },
+                    { key: 'rename', label: t('common.rename'), icon: SquarePen, onSelect: () => openRename(row) },
+                    { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => remove(row) },
+                  ]" />
+                </template>
+              </MobileCard>
+            </MobileCardList>
+          </template>
           <TableHeader>
             <TableRow>
               <TableHead :class="COL.check.cls">

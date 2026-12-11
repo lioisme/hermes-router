@@ -135,9 +135,10 @@ npm run build
   toolbar, table header, page-size rows and pager. `TablePanelSkeleton` takes
   `bare` for pages that already render their own card shell.
 - Dense tables declare `data-col-priority="secondary"` for time, channel,
-  protocol, counters and notes; below the stack breakpoint those columns sit
-  behind the row's `More` expander. Identity, status, amount and the primary
-  action are never folded.
+  protocol, counters and notes. Below the stack breakpoint every column stays
+  visible in the card (no `More` expander); identity, status, amount and the
+  primary action lead the card. Genuinely redundant columns use
+  `data-col-mobile="hidden"` explicitly instead.
 - `PieChart` owns a fixed chart area (`h-64`) and keeps its legend in normal
   flow. Do not wrap it in another fixed-height container or the legend will be
   clipped by `Card`'s `overflow-hidden`.

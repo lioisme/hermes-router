@@ -20,7 +20,7 @@ import { t } from '@/locales'
 import { providerName } from '@/lib/domain/driverLabels'
 import { COL } from '@/lib/columns'
 import { DIALOG_WIDTH } from '@/lib/dialog'
-import { BatchToolbar, CapacityStatus, DriverIcon, DriverWebsiteLink, FilterBar, HealthBadge, KeyPlaintextDialog, KvRow, LoadingOverlay, PagerBar, RowActions, SearchInput, StackTable, TruncatedText, UpstreamOAuthFlowPanel } from '@/lib/components'
+import { BatchToolbar, CapacityStatus, DriverIcon, DriverWebsiteLink, FilterBar, HealthBadge, KeyPlaintextDialog, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, PagerBar, RowActions, SearchInput, StackTable, TruncatedText, UpstreamOAuthFlowPanel } from '@/lib/components'
 import PasswordInput from '@/components/app/PasswordInput.vue'
 import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
 import { PAGE_SIZE_DEFAULT } from '@/lib/list'
@@ -559,6 +559,78 @@ async function runBatch(op: BatchOp) {
         </EmptyHeader>
       </Empty>
       <StackTable v-else :caption="t('provider.credentialsTitle')">
+        <template #mobile>
+          <MobileCardList :rows="credentials">
+            <MobileCard
+              v-for="row in credentials"
+              :key="row.id"
+              :title="instanceId == null ? (row.instance_display_name || row.label || EMPTY_VALUE) : (row.label || EMPTY_VALUE)"
+              :testid="`credential-mobile-${row.id}`"
+              :selected="batch.selected.value.has(row.id)"
+            >
+              <template #leading>
+                <Checkbox
+                  :model-value="batch.isSelected(row.id)"
+                  :aria-label="row.label || row.id"
+                  class="mt-0.5"
+                  @update:model-value="() => batch.toggle(row.id)"
+                />
+                <DriverIcon v-if="instanceId == null" class="mt-0.5 shrink-0" :icon-key="driverIconKey(row)" :label="row.instance_display_name" size="size-4" />
+              </template>
+              <template #badge>
+                <HealthBadge
+                  :state="row.health?.state ?? 'active'"
+                  :label="healthLabel(row.health)"
+                  :detail="healthDetail(row.health)"
+                />
+              </template>
+              <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                <MobileCardField v-if="instanceId == null" :label="t('provider.providerFilter')">
+                  {{ row.instance_display_name }}
+                </MobileCardField>
+                <MobileCardField :label="t('provider.label')">
+                  {{ row.label || EMPTY_VALUE }}
+                </MobileCardField>
+                <MobileCardField :label="t('provider.value')" span="full" mono>
+                  {{ row.key_hint || EMPTY_VALUE }}
+                </MobileCardField>
+                <MobileCardField :label="t('provider.credentialType')">
+                  {{ credentialAcquisitionLabel(row.auth_method) }}
+                </MobileCardField>
+                <MobileCardField :label="t('provider.submitter')">
+                  {{ row.submitter_username || EMPTY_VALUE }}
+                </MobileCardField>
+                <MobileCardField :label="t('provider.validatedAt')">
+                  {{ row.validated_at ? formatEpochSeconds(row.validated_at) : t('provider.notValidated') }}
+                </MobileCardField>
+                <MobileCardField :label="t('provider.visibility')">
+                  <Badge :variant="(row.visibility ?? 'public') === 'private' ? 'secondary' : 'outline'" class="text-xs">
+                    {{ (row.visibility ?? 'public') === 'private' ? t('provider.visibilityPrivate') : t('provider.visibilityPublic') }}
+                  </Badge>
+                </MobileCardField>
+              </div>
+              <template #actions>
+                <Switch
+                  :model-value="row.is_active"
+                  :disabled="busyId === row.id"
+                  :aria-label="row.label"
+                  @update:model-value="(v: boolean) => toggle(row, v)"
+                />
+                <RowActions :items="[
+                  { key: 'validate', label: t('provider.validateCredential'), icon: CircleCheck, disabled: busyId === row.id, onSelect: () => validateRow(row) },
+                  ...(row.health && row.health.state !== 'active'
+                    ? [{ key: 'reset-health', label: t('health.reset'), icon: RotateCcw, disabled: healthBusy === row.id, onSelect: () => resetHealth(row) }]
+                    : []),
+                  ...(rowClaimable(row) ? [{ key: 'claim', label: t('provider.claimQuota'), icon: Gift, disabled: busyId === row.id, onSelect: () => claimRow(row) }] : []),
+                  { key: 'detail', label: t('provider.credentialDetail'), icon: Info, onSelect: () => { detailRow = row } },
+                  { key: 'reveal', label: t('provider.reveal'), icon: Eye, disabled: busyId === row.id, onSelect: () => reveal(row) },
+                  { key: 'edit', label: t('provider.editCredentialTitle'), icon: SquarePen, onSelect: () => openEdit(row) },
+                  { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, disabled: busyId === row.id, onSelect: () => removeRow(row) },
+                ]" />
+              </template>
+            </MobileCard>
+          </MobileCardList>
+        </template>
         <TableHeader>
           <TableRow>
             <TableHead :class="COL.check.cls" data-col-display="control">

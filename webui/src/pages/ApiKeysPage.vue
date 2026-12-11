@@ -61,7 +61,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { BatchToolbar, PagerBar, RowActions, StackTable } from '@/lib/components'
+import { BatchToolbar, MobileCard, MobileCardField, MobileCardList, PagerBar, RowActions, StackTable } from '@/lib/components'
 import { Switch } from '@/components/ui/switch'
 import { formatDateTime , EMPTY_VALUE} from '@/lib/format'
 import { CopyableValue } from '@/lib/components'
@@ -446,6 +446,50 @@ async function submitRename(): Promise<void> {
         <StackTable
           v-else
         >
+          <template #mobile>
+            <MobileCardList :rows="keys" :empty-title="t('keys.empty')">
+              <MobileCard
+                v-for="k in keys"
+                :key="k.id"
+                :title="k.name"
+                :testid="`key-mobile-${k.id}`"
+                :selected="batch.isSelected(k.id)"
+              >
+                <template #leading>
+                  <Checkbox
+                    :model-value="batch.isSelected(k.id)"
+                    :aria-label="k.name"
+                    class="mt-0.5"
+                    @update:model-value="() => batch.toggle(k.id)"
+                  />
+                </template>
+                <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                  <MobileCardField :label="t('keys.columnKey')" span="full" mono>
+                    {{ k.key_masked }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('keys.columnCreated')">
+                    {{ formatDateTime(k.created_at) }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('keys.columnLastUsed')">
+                    {{ k.last_used_at ? formatDateTime(k.last_used_at) : t('keys.neverUsed') }}
+                  </MobileCardField>
+                </div>
+                <template #actions>
+                  <Switch
+                    :model-value="k.is_active"
+                    :disabled="statusBusy === k.id"
+                    :aria-label="k.name"
+                    @update:model-value="(v: boolean) => setKeyStatus(k, v)"
+                  />
+                  <RowActions :items="[
+                    { key: 'view', label: t('keys.view'), icon: Eye, testId: 'keys-row-view', onSelect: () => { void openRowKey(k) } },
+                    { key: 'rename', label: t('common.rename'), icon: Pencil, onSelect: () => openRename(k) },
+                    { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, disabled: deleting, onSelect: () => { void deleteKey(k) } },
+                  ]" />
+                </template>
+              </MobileCard>
+            </MobileCardList>
+          </template>
           <TableHeader>
             <TableRow>
               <!-- WO-120 令④:可管理表格 = 多选 -->

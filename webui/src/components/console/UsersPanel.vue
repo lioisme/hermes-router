@@ -24,7 +24,7 @@ import { newIdempotencyKey } from '@/lib/idempotency'
 import { roleBadge } from '@/lib/status'
 import { userProfilePath } from '@/lib/userNav'
 import { useSessionStore } from '@/stores/session'
-import { LoadingOverlay } from '@/lib/components'
+import { LoadingOverlay, MobileCard, MobileCardField, MobileCardList } from '@/lib/components'
 import { KvRow } from '@/lib/components'
 import { EmailVerificationBadge } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
@@ -741,6 +741,71 @@ function roleOf(row: AdminUserRow) {
                窄容器(<46rem)由 `StackTable` 统一转「标签 + 值」卡片档,9 列全可达;
                宽档仍走 `fixed` 真表,列宽照档位、重叠由 `TableCell` 基线截断根除。 -->
           <StackTable :caption="t('nav.adminUsersList')">
+            <template #mobile>
+              <MobileCardList :rows="rows">
+                <MobileCard
+                  v-for="row in rows"
+                  :key="row.user.id"
+                  :title="row.user.username"
+                  :testid="`user-mobile-${row.user.id}`"
+                  :selected="batch.selected.value.has(row.user.id)"
+                  @click="goProfile(row, $event)"
+                >
+                  <template #leading>
+                    <span @click.stop>
+                      <BatchRowCheckbox
+                        :ids="batch.selected.value"
+                        :id="row.user.id"
+                        :label="row.user.username"
+                        :disabled="isLocked(row)"
+                        @toggle="batch.toggle(row.user.id)"
+                      />
+                    </span>
+                  </template>
+                  <template #badge>
+                    <div class="flex flex-wrap justify-end gap-1">
+                      <Badge :variant="roleOf(row).variant" :class="roleOf(row).class">{{ roleOf(row).label }}</Badge>
+                      <Badge v-if="row.user.is_initial_admin" variant="outline" class="min-w-0 gap-1">
+                        <MorphIcon :icon="ShieldCheck" reducedMotion="user" class="size-3 shrink-0" />
+                        <span class="min-w-0 break-words">{{ t('users.initialAdmin') }}</span>
+                      </Badge>
+                      <EmailVerificationBadge v-if="row.user.email" :email="row.user.email" :verified="row.user.email_verified" />
+                    </div>
+                  </template>
+                  <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                    <MobileCardField v-if="row.user.email" :label="t('users.columnEmail')" span="full">
+                      {{ row.user.email }}
+                    </MobileCardField>
+                    <MobileCardField :label="t('wallet.balance')">
+                      <span class="font-mono tabular-nums">{{ formatUsd(row.wallet?.balance ?? 0) }}</span>
+                    </MobileCardField>
+                    <MobileCardField :label="`v${'token'}`">
+                      <span class="text-muted-foreground">v{{ row.token_version }}</span>
+                    </MobileCardField>
+                    <MobileCardField :label="t('users.columnLastLogin')">
+                      <span v-if="row.user.last_login_at">{{ formatDateTime(row.user.last_login_at) }}</span>
+                      <span v-else>{{ EMPTY_VALUE }}</span>
+                    </MobileCardField>
+                  </div>
+                  <template #actions>
+                    <span @click.stop class="flex flex-wrap items-center gap-1.5">
+                      <Switch
+                        :model-value="row.user.is_active"
+                        :disabled="isLocked(row) || statusBusy === row.user.id"
+                        :aria-label="row.user.username"
+                        @update:model-value="(v: boolean) => setUserStatus(row, v)"
+                      />
+                      <Button variant="outline" size="sm" @click.stop="router.push(userProfilePath(row.user))">{{ t('users.viewProfileAction') }}</Button>
+                      <Button variant="outline" size="sm" @click.stop="router.push(`/console/usage/user/${row.user.id}`)">{{ t('users.viewUsageAction') }}</Button>
+                      <Button variant="outline" size="sm" @click.stop="openWallet(row)">{{ t('aurum.wallet.action') }}</Button>
+                      <Button variant="outline" size="sm" @click.stop="openProfile(row)">{{ t('users.profileAction') }}</Button>
+                      <Button variant="outline" size="sm" @click.stop="openResetPassword(row)">{{ t('users.resetPasswordAction') }}</Button>
+                      <Button v-if="!isLocked(row)" variant="destructive" size="sm" :disabled="deleteBusy === row.user.id" @click.stop="deleteUser(row)">{{ t('users.deleteAction') }}</Button>
+                    </span>
+                  </template>
+                </MobileCard>
+              </MobileCardList>
+            </template>
             <TableHeader>
               <TableRow>
                 <TableHead :class="COL.check.cls" data-col-display="control">

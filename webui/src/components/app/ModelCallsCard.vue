@@ -42,6 +42,9 @@ import {
   AppTooltip,
   LatencyCell,
   LoadingOverlay,
+  MobileCard,
+  MobileCardField,
+  MobileCardList,
   ModelIcon,
   TokenUsageCell,
   TruncatedText,
@@ -156,6 +159,65 @@ const rows = computed(() => props.logs.map(log => ({ key: `l:${log.id}`, log }))
       <StackTable
         wide-scroll
       >
+      <template #mobile>
+        <MobileCardList :rows="rows" :loading="props.loading && !props.loadedOnce" :empty-title="t(props.emptyKey)">
+          <MobileCard
+            v-for="row in rows"
+            :key="row.key"
+            :title="row.log.virtual_model_name ?? EMPTY_VALUE"
+            :testid="`model-call-mobile-${row.log.id}`"
+            @click="emit('row-click', row.log)"
+          >
+            <template #leading>
+              <ModelIcon class="mt-0.5 shrink-0" :name="row.log.virtual_model_name" :model-vendor-key="row.log.model_vendor" :label="row.log.virtual_model_name ?? undefined" size="size-4" />
+            </template>
+            <template #badge>
+              <div class="flex flex-col items-end gap-1">
+                <Badge
+                  :variant="row.log.phase ? 'secondary' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).variant"
+                  :class="row.log.phase ? '' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).class"
+                  class="tabular-nums"
+                  data-testid="call-status-badge"
+                >
+                  <span v-if="row.log.phase" class="flex items-center gap-1.5"><span class="inline-block" :class="inflightDotClass(publicPhase(row.log.phase))" aria-hidden="true" />{{ inflightStateLabel(row.log.phase) }}</span><span v-else>{{ httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).label }}</span>
+                </Badge>
+                <Badge variant="outline" class="text-2xs">{{ t(directionKeyOf(row.log)) }}</Badge>
+              </div>
+            </template>
+            <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+              <MobileCardField :label="t('metrics.cost')">
+                <span v-if="row.log.phase">{{ EMPTY_VALUE }}</span>
+                <AmountPair v-else :mode="amountModeOf(row.log)" :primary="row.log.list" :secondary="row.log.record_type === 'production' ? (row.log.received ?? null) : (row.log.paid ?? null)" />
+              </MobileCardField>
+              <MobileCardField :label="t('metrics.tokens')">
+                <span v-if="row.log.phase">{{ EMPTY_VALUE }}</span>
+                <TokenUsageCell v-else :total="row.log.total_tokens" :prompt="row.log.prompt_tokens" :completion="row.log.completion_tokens" :cached="row.log.cached_tokens" />
+              </MobileCardField>
+              <MobileCardField :label="t('metrics.latency')">
+                <LatencyCell :latency="row.log.latency_ms" :ttft="row.log.ttft_ms" :duration="row.log.duration_ms" />
+              </MobileCardField>
+              <MobileCardField :label="t('metrics.time')">
+                {{ formatDateTime(row.log.started_at ?? row.log.created_at) }}
+              </MobileCardField>
+              <MobileCardField :label="t('adminUsage.columnUser')">
+                <UserKeyCell :username="row.log.username ?? null" :key-name="row.log.api_key_name" />
+              </MobileCardField>
+              <MobileCardField :label="t('metrics.billingMode')">
+                {{ billingModeLabel(row.log.billing_mode) }}
+              </MobileCardField>
+              <MobileCardField :label="t('metrics.endpoint')" span="full" mono>
+                {{ row.log.request_path || EMPTY_VALUE }} → {{ row.log.upstream_endpoint || EMPTY_VALUE }}
+              </MobileCardField>
+              <MobileCardField :label="t('metrics.clientIp')" mono>
+                {{ row.log.client_ip || EMPTY_VALUE }}
+              </MobileCardField>
+              <MobileCardField :label="t('metrics.reasoningEffort')">
+                {{ row.log.reasoning_effort ?? EMPTY_VALUE }}
+              </MobileCardField>
+            </div>
+          </MobileCard>
+        </MobileCardList>
+      </template>
       <TableHeader>
         <TableRow>
           <!-- DUBNIUM_V1 D6(令⑥):列序 = 模型 / 用户(或Key) / 计价模式 / Token /

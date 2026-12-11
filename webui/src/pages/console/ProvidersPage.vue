@@ -26,7 +26,7 @@ import { driverName } from '@/lib/domain/driverLabels'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { t } from '@/locales'
 import { protocolLabel } from '@/lib/domain/protocolLabels'
-import { LoadingOverlay, PageHeader, PagerBar, RowActions, BatchToolbar, FilterBar, TablePanelSkeleton } from '@/lib/components'
+import { LoadingOverlay, MobileCard, MobileCardField, MobileCardList, PageHeader, PagerBar, RowActions, BatchToolbar, FilterBar, TablePanelSkeleton } from '@/lib/components'
 import { DriverIcon } from '@/lib/components'
 import { StatusSwitchCell, VisibilityCell } from '@/lib/components'
 import { COL } from '@/lib/columns'
@@ -320,6 +320,62 @@ function actionsOf(row: ProviderInstance) {
         <div class="relative">
           <!-- DUBNIUM_V1 D5(令⑤):表格列表(全站唯一表格宿主);窄容器键值卡自动降级。 -->
           <StackTable :caption="t('provider.title')">
+            <template #mobile>
+              <MobileCardList :rows="rows">
+                <MobileCard
+                  v-for="row in rows"
+                  :key="row.id"
+                  :title="row.display_name"
+                  :testid="`provider-mobile-${row.id}`"
+                  :selected="batch.isSelected(row.id)"
+                  :class="row.id === createdId ? 'ring-2 ring-primary' : ''"
+                >
+                  <template #leading>
+                    <Checkbox
+                      :model-value="batch.isSelected(row.id)"
+                      :aria-label="row.display_name"
+                      class="mt-0.5"
+                      @update:model-value="() => batch.toggle(row.id)"
+                    />
+                    <DriverIcon :icon-key="driverOf(row.driver_name)?.icon_key ?? null" :label="row.display_name" size="size-4" class="mt-0.5 shrink-0" />
+                  </template>
+                  <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                    <MobileCardField :label="t('provider.driver')">
+                      {{ driverName(driverOf(row.driver_name)) || row.driver_name }}
+                    </MobileCardField>
+                    <MobileCardField :label="t('provider.protocols')" span="full">
+                      <span class="flex min-w-0 flex-wrap gap-1">
+                        <Badge v-for="pr in row.protocols" :key="pr" variant="outline" class="text-2xs">{{ protocolLabel(pr) }}</Badge>
+                      </span>
+                    </MobileCardField>
+                    <MobileCardField :label="t('provider.columnModels')">
+                      <span class="tabular-nums">{{ row.model_count ?? 0 }}</span>
+                    </MobileCardField>
+                    <MobileCardField :label="t('provider.columnCredentials')">
+                      <span class="tabular-nums">{{ row.credential_count ?? 0 }}</span>
+                    </MobileCardField>
+                    <MobileCardField :label="t('provider.visibility')">
+                      <VisibilityCell
+                        :public="row.is_public ?? true"
+                        :disabled="visibilityBusy === row.id"
+                        :label="row.display_name"
+                        @update:public="(v: boolean) => toggleVisibility(row, v)"
+                      />
+                    </MobileCardField>
+                  </div>
+                  <template #actions>
+                    <StatusSwitchCell
+                      :active="row.is_active"
+                      :disabled="activeBusy === row.id"
+                      :label="row.display_name"
+                      :testid="`provider-active-${row.id}`"
+                      @update:active="(v: boolean) => toggleActive(row, v)"
+                    />
+                    <RowActions :items="actionsOf(row)" :test-id="`provider-more-${row.id}`" />
+                  </template>
+                </MobileCard>
+              </MobileCardList>
+            </template>
             <TableHeader>
               <TableRow>
                 <TableHead :class="COL.check.cls" data-col-display="control">

@@ -57,12 +57,11 @@ describe('ASTATINE_V1 D7 卡片档八型呈现契约', () => {
     expect(offenders).toEqual([])
   })
 
-  it('secondary 折叠可展开，主屏金额/状态/操作不标 secondary', () => {
+  it('视图级“更多”折叠已退役：无 stack-more，secondary 仅保留为声明位', () => {
     const code = readFileSync(resolve(process.cwd(), 'src/components/app/StackTable.vue'), 'utf8')
-    expect(code, '折叠开关').toContain('data-testid="stack-more"')
-    expect(code, '展开态属性').toContain('data-show-secondary')
-    expect(code, 'secondary 隐藏规则').toContain("[data-col-priority='secondary']")
-    expect(code, 'priority 写到单元格').toContain('cell.dataset.colPriority')
+    expect(code, '折叠开关已删').not.toContain('stack-more')
+    expect(code, '展开态已删').not.toContain('data-show-secondary')
+    expect(code, 'priority 仍写到单元格（声明位）').toContain('cell.dataset.colPriority')
     // THORIUM D7:台账表体上收 ModelCallsCard ⇒ secondary 样本锚随载体搬家
     const usage = readFileSync(resolve(process.cwd(), 'src/components/app/ModelCallsCard.vue'), 'utf8')
     expect(usage, '台账含 secondary 样本').toContain('data-col-priority="secondary"')
@@ -79,7 +78,7 @@ describe('ASTATINE_V1 D7 卡片档八型呈现契约', () => {
     expect(code, 'mono 猜类退役').not.toContain(':has(.font-mono)')
   })
 
-  it('全站 ≥6 列表：必须有 secondary 折叠（或显式豁免），主操作/金额不得折叠', () => {
+  it('全站 ≥6 列表：secondary 仅声明位（全列可见），主操作/金额不标 secondary', () => {
     const sources = import.meta.glob<string>('../../**/*.vue', {
       eager: true,
       query: '?raw',
@@ -112,10 +111,10 @@ describe('ASTATINE_V1 D7 卡片档八型呈现契约', () => {
     }
     expect(longTables, 'StackTable ≥6 列采集下限（0 = 扫描面空转）').toBeGreaterThanOrEqual(15)
     expect(withSecondary, '已声明 secondary 的长表数下限').toBeGreaterThanOrEqual(15)
-    expect(failures, `≥6 列表缺 secondary 折叠:\n${failures.join('\n')}`).toEqual([])
+    expect(failures, `≥6 列表缺 secondary 声明:\n${failures.join('\n')}`).toEqual([])
   })
 
-  it('secondary 不得落在金额/状态/操作列（摘要优先的硬边界）', () => {
+  it('secondary 不得落在金额/状态/操作列（摘要优先的声明位边界）', () => {
     const sources = import.meta.glob<string>('../../**/*.vue', {
       eager: true,
       query: '?raw',

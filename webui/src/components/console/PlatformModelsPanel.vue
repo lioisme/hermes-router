@@ -52,7 +52,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { StackTable } from '@/lib/components'
+import { MobileCard, MobileCardField, MobileCardList, StackTable } from '@/lib/components'
 import { notifyBatchResult, notifyError, notifyErrorText, notifySuccess } from '@/lib/notify'
 import { useUiStore } from '@/stores/ui'
 
@@ -337,6 +337,80 @@ function openTags(): void {
         <StackTable
           v-if="listHandle.phase.value === 'ready'"
         >
+          <template #mobile>
+            <MobileCardList :rows="models">
+              <MobileCard
+                v-for="m in models"
+                :key="m.id"
+                :title="m.name"
+                :testid="`platform-model-mobile-${m.id}`"
+                :selected="batch.selected.value.has(m.id)"
+                @click="router.push(`/console/models/platform/${m.id}`)"
+              >
+                <template #leading>
+                  <span @click.stop>
+                    <Checkbox
+                      :model-value="batch.selected.value.has(m.id)"
+                      :aria-label="m.name"
+                      class="mt-0.5"
+                      @update:model-value="() => batch.toggle(m.id)"
+                    />
+                  </span>
+                  <ModelIcon class="mt-0.5 shrink-0" :name="m.name" :model-vendor-key="m.vendor_key" :label="m.name" size="size-4" />
+                </template>
+                <template #badge>
+                  <Badge v-if="failoverInactive(m)" variant="outline" class="text-muted-foreground">{{ t('virtualModels.failoverInactive') }}</Badge>
+                </template>
+                <div v-if="m.description" class="mb-2 text-xs text-muted-foreground">{{ m.description }}</div>
+                <div v-if="m.tags?.length" class="mb-2 flex flex-wrap gap-1">
+                  <Badge v-for="tag in m.tags.slice(0, 6)" :key="tag" variant="secondary" class="px-1.5 py-0 text-xs">{{ tag }}</Badge>
+                  <span v-if="m.tags.length > 6" class="text-xs text-muted-foreground">+{{ m.tags.length - 6 }}</span>
+                </div>
+                <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                  <MobileCardField :label="t('models.columnPrice')">
+                    <PriceCell
+                      :input="m.sale_input_price ?? m.input_price"
+                      :output="m.sale_output_price ?? m.output_price"
+                      :cache="m.sale_cache_price ?? m.cache_price"
+                      :cache-write="m.sale_cache_write_price ?? m.cache_write_price"
+                      :base-input="m.input_price"
+                      :base-output="m.output_price"
+                      :base-cache="m.cache_price"
+                      :base-cache-write="m.cache_write_price"
+                      :base-per-request="m.price_per_request"
+                      :mode="m.pricing_mode"
+                      :per-request="m.sale_price_per_request ?? m.price_per_request"
+                    />
+                  </MobileCardField>
+                  <MobileCardField :label="t('models.columnAvailability')">
+                    <span class="tabular-nums">{{ m.routable_legs ?? 0 }}/{{ m.registered_legs ?? 0 }}</span>
+                  </MobileCardField>
+                  <MobileCardField :label="t('virtualModels.columnStrategy')">
+                    {{ strategyLabel(m.routing_policy_kind ?? 'priority_weight') }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('metrics.billingMode')">
+                    <PricingModeBadge :mode="m.pricing_mode" />
+                  </MobileCardField>
+                  <MobileCardField :label="t('virtualModels.columnTier')">
+                    <Badge :variant="m.model_tier === 'normal' ? 'outline' : 'secondary'" class="tabular-nums">{{ modelTierLabel(m.model_tier) }}</Badge>
+                  </MobileCardField>
+                </div>
+                <template #actions>
+                  <span @click.stop>
+                    <Switch
+                      :model-value="m.is_active"
+                      :disabled="statusBusy === m.id"
+                      :aria-label="m.name"
+                      @update:model-value="(v: boolean) => setStatus(m, v)"
+                    />
+                  </span>
+                  <Button variant="outline" size="sm" data-testid="platform-models-copy-name" @click.stop="copyName(m)">{{ t('models.copyName') }}</Button>
+                  <Button variant="outline" size="sm" @click.stop="router.push(`/console/models/platform/${m.id}/edit`)">{{ t('common.edit') }}</Button>
+                  <Button variant="destructive" size="sm" @click.stop="remove(m)">{{ t('common.delete') }}</Button>
+                </template>
+              </MobileCard>
+            </MobileCardList>
+          </template>
           <TableHeader>
             <TableRow>
               <TableHead :class="COL.check.cls">

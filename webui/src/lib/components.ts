@@ -68,6 +68,9 @@ export { default as MarketingConditionSummary } from '@/components/app/Marketing
 export { default as RewardGatesDialog } from '@/components/app/RewardGatesDialog.vue'
 export { default as LoadingOverlay } from '@/components/app/LoadingOverlay.vue'
 export { default as MetricTwoLine } from '@/components/app/MetricTwoLine.vue'
+export { default as MobileCard } from '@/components/app/MobileCard.vue'
+export { default as MobileCardField } from '@/components/app/MobileCardField.vue'
+export { default as MobileCardList } from '@/components/app/MobileCardList.vue'
 export { default as ModelCallsCard } from '@/components/app/ModelCallsCard.vue'
 export { default as ModelIcon } from '@/components/app/ModelIcon.vue'
 export { default as MultiSelectCombobox } from '@/components/app/MultiSelectCombobox.vue'
@@ -203,6 +206,9 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   LegalSettingsCard: 'components/console/LegalSettingsCard.vue',
   LoadingOverlay: 'components/app/LoadingOverlay.vue',
   MetricTwoLine: 'components/app/MetricTwoLine.vue',
+  MobileCard: 'components/app/MobileCard.vue',
+  MobileCardField: 'components/app/MobileCardField.vue',
+  MobileCardList: 'components/app/MobileCardList.vue',
   MarketingConditionEditor: 'components/app/MarketingConditionEditor.vue',
   MarketingConditionSummary: 'components/app/MarketingConditionSummary.vue',
   RewardGatesDialog: 'components/app/RewardGatesDialog.vue',

@@ -12,7 +12,7 @@ import { CopyButton, LoadingOverlay } from '@/lib/components'
 import { FilterBar, PageHeader, SearchInput } from '@/lib/components'
 import { PricingModeBadge } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
-import { ModelIcon, PagerBar } from '@/lib/components'
+import { MobileCard, MobileCardField, MobileCardList, ModelIcon, PagerBar } from '@/lib/components'
 import { COL, MODEL_STICKY_CLS as LIB_MODEL_STICKY_CLS } from '@/lib/columns'
 import { UptimeBars } from '@/lib/components'
 import { Button } from '@/components/ui/button'
@@ -383,6 +383,58 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
              (REQUEST_LEDGER_MIN_PX,对标调用记录 11 列)套在本页 = 间距被拉大、
              桌面必横滚。去后列宽 = 档位基宽按内容水线收缩,指标排布紧凑。 -->
         <StackTable>
+          <template #mobile>
+            <MobileCardList :rows="paged">
+              <MobileCard
+                v-for="m in paged"
+                :key="m.id"
+                :title="m.name"
+                data-testid="models-mobile-row"
+              >
+                <template #leading>
+                  <ModelIcon class="mt-0.5 shrink-0" :name="m.name" :label="m.name" size="size-4" />
+                </template>
+                <template #badge>
+                  <PricingModeBadge :mode="m.pricing_mode" />
+                </template>
+                <div v-if="m.tags?.length" class="mb-2 flex flex-wrap gap-1">
+                  <Badge v-for="tag in m.tags.slice(0, 6)" :key="tag" variant="secondary" class="px-1.5 py-0 text-xs">{{ tag }}</Badge>
+                  <span v-if="m.tags.length > 6" class="text-xs text-muted-foreground">+{{ m.tags.length - 6 }}</span>
+                </div>
+                <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                  <MobileCardField :label="t('models.columnStatus')" span="full">
+                    <UptimeBars
+                      :buckets="m.uptime?.buckets ?? []"
+                      :summary="m.uptime?.summary ?? null"
+                      :window-text="uptimeWindowText(m.uptime)"
+                      :slots="24"
+                      :window-start="m.uptime?.window_start ?? null"
+                      :window-end="m.uptime?.window_end ?? null"
+                      size="sm"
+                    />
+                  </MobileCardField>
+                  <MobileCardField :label="t('virtualModels.columnInputPrice')" mono>
+                    {{ formatUsd(m.pricing_mode === 'per_request' ? (m.price_per_request ?? 0) : m.input_price) }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('virtualModels.columnOutputPrice')" mono>
+                    {{ m.pricing_mode === 'per_request' ? EMPTY_VALUE : formatUsd(m.output_price) }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('virtualModels.columnCachePrice')" mono>
+                    {{ m.pricing_mode === 'per_request' ? EMPTY_VALUE : formatUsd(m.cache_price) }}
+                  </MobileCardField>
+                  <MobileCardField :label="t('models.columnLatency')">
+                    <span class="tabular-nums">{{ formatLatency(m.latency_ms) }}</span>
+                  </MobileCardField>
+                  <MobileCardField :label="t('models.columnThroughput')">
+                    <span class="tabular-nums">{{ formatThroughputTps(m.throughput_tps) }}</span>
+                  </MobileCardField>
+                </div>
+                <template #actions>
+                  <CopyButton :text="m.name" size="icon-sm" label-key="models.copyName" :test-id="`model-copy-${m.id}`" />
+                </template>
+              </MobileCard>
+            </MobileCardList>
+          </template>
           <TableHeader>
             <TableRow>
               <!-- HOLMIUM_V1 D6(令⑥):名称/价格表头排序整链退役 —— 表头回归纯标签,
