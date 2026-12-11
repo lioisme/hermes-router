@@ -24,15 +24,21 @@ withDefaults(defineProps<{
   loading?: boolean
   /** 数据未到时也要保持真实卡数;缺省 = items.length 或 5。 */
   skeletonCount?: number
+  /** 宽屏列数;缺省 5。6 卡场景用 3 避免 5+1 落单。 */
+  columns?: 3 | 5
 }>(), {
   loading: false,
   skeletonCount: undefined,
+  columns: 5,
 })
 </script>
 
 <template>
   <!-- RECTIFY_V2 D8:最高断点 5 列;UI_V4 D4:移动端两列起步(≥375px 不再一行一个) -->
-  <div class="grid grid-cols-2 gap-4 *:data-[slot=card]:shadow-xs @xl/main:grid-cols-2 @5xl/main:grid-cols-5">
+  <div
+    class="grid grid-cols-2 gap-4 *:data-[slot=card]:shadow-xs @xl/main:grid-cols-2"
+    :class="columns === 3 ? '@5xl/main:grid-cols-3' : '@5xl/main:grid-cols-5'"
+  >
     <template v-if="loading">
       <Card
         v-for="i in (skeletonCount ?? (items.length || 5))"

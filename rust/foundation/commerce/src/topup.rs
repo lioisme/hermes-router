@@ -900,26 +900,6 @@ pub async fn settle_in_tx(
             .await
             .map_err(|e| SettleError::Db(sqlx::Error::Protocol(e.to_string())))?;
     }
-    // UNTRITRIUM_V1 D1(第一百三十一次业主令①):充值 = **平台账户出账给用户**
-    // (业主明令:充值不是凭空铸币,由平台账户支付)。钱包入账额(= 充值额 −
-    // 应收冲抵)与平台账户等额反向**同事务配对**;用户已付真金白银 ⇒ 刚性负债
-    // 走无条件镜像(平台头寸不得拒付)。应收冲抵部分(cleared)是对账面清账,
-    // 非钱包流动,不进对公净头寸。
-    if wallet_credit > 0 {
-        crate::platform_wallet::mirror_unconditional_tx(
-            conn,
-            crate::platform_wallet::PlatformEntryKind::Transfer,
-            -wallet_credit,
-            "user",
-            Some(&row.user_id),
-            "topup",
-            Some(&row.topup_no),
-            "在线充值出账",
-            now,
-        )
-        .await
-        .map_err(SettleError::Db)?;
-    }
     // ③ 单落 settled(钱到这里已安全;此后只做权益半区)
     let topup_id = row.id;
     sqlx::query(

@@ -255,7 +255,7 @@ pub async fn set_active(pool: &SqlitePool, id: &str, is_active: bool) -> Result<
 /// `unbind_rollup_user_tx`(CU-12 崩溃窗纪律:提交后另起事务/不解绑两形态
 /// 都留漂移窗 = rollup 行残留旧 user_id,桶键错位,3600s 巡检才显形)。
 pub async fn delete_user(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let deleted = delete_user_tx(&mut tx, id).await?;
     tx.commit().await?;
     // CURIUM D6(CU-14):鉴权纪元推高(删户后缓存行即时失效)

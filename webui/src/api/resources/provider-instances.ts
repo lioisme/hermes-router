@@ -215,11 +215,6 @@ export const providerInstancesApi = {
     const { data } = await http.patch<ProviderInstanceModelEnvelope>(`/api/v1/admin/instance-models/${id}`, body)
     return modelBody(data.instance_model)
   },
-  /** TELLURIUM_V1:人工解除上游模型冷却/熔断。 */
-  async resetInstanceModelHealth(id: string): Promise<{ reset: boolean }> {
-    const { data } = await http.post(`/api/v1/admin/instance-models/${id}/health/reset`)
-    return data
-  },
   /** CALIFORNIUM_V1 D2(CF-05)/NOBELIUM_V1 D3:批量启停/删除(单事务;E340) */
   async batchInstanceModels(body: {
     action: 'set_active' | 'delete'

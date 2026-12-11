@@ -921,12 +921,6 @@ pub fn build_app(state: AppState) -> Router {
         // PORTAL_V3 D8 + PLATINUM_V1 D7:用户侧经济端点(钱包/兑换/计划/订阅/
         // 额度进度)呈现归集 platform/economy
         .route("/usage/logs", get(api::gateway::usage_logs))
-        // MOSCOVIUM_V1 D4(令②):进行时快照 + 撮合轨迹(记录外实时域呈现面;
-        // 用户面允许清单零内部 ID,越权 404)
-        .route(
-            "/usage/logs/{request_id}/matches",
-            get(api::gateway::usage_matches),
-        )
         .route("/usage/summary", get(api::gateway::usage_summary))
         .route("/usage/timeseries", get(api::gateway::usage_timeseries))
         .route("/usage/daily", get(api::gateway::usage_daily))

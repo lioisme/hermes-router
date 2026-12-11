@@ -1007,7 +1007,7 @@ pub async fn unlink_identity(
     user_id: &str,
     provider: &str,
 ) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let res = sqlx::query("DELETE FROM user_oauth_identities WHERE user_id = ? AND provider = ?")
         .bind(user_id)
         .bind(provider)

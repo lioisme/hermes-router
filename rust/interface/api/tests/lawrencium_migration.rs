@@ -66,7 +66,9 @@ async fn price_book_columns_present_and_purchase_prices_retired() {
     // COLD_ARCHIVE_V1:冷归档清单/水位表 ⇒ 23→24。
     // TELLURIUM_V1:凭证/上游模型生命周期 + 营销限额/门槛说明 ⇒ 24→25。
     // RETIRE_RECONCILIATION_V1:删除全站守恒基线表 ⇒ 25→26。
-    assert_eq!(db_init::SCHEMA_GENERATION, 26);
+    // PLATFORM_ACCOUNT_RETIRE_V1:删除平台钱包/平台账户 ⇒ 26→27。
+    // HEALTH_STATES_V2:四态健康 + 平台模型关联路由健康 ⇒ 27→28。
+    assert_eq!(db_init::SCHEMA_GENERATION, 28);
 }
 
 #[tokio::test]

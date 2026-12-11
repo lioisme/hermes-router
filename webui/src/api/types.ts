@@ -825,6 +825,8 @@ export interface RouteDtoRaw {
   /** CAESIUM_V1 D9:路由行身份与可用性**自带**(V52:行数据自证,禁经截断候选页反查) */
   physical_model_is_active?: boolean
   channel_is_active?: boolean
+  /** 关联模型的服役状态(active/cooling/open/retired)。 */
+  health?: EntityHealthDto
 }
 /**
  * CAESIUM_V1 D9:归属三列在类型上**必到**(`list_routes_with_target` 与
@@ -2921,11 +2923,13 @@ export interface ProviderInstanceModel {
 
 /** 凭证/上游模型三态健康(TELLURIUM_V1;只读派生)。 */
 export interface EntityHealthDto {
-  state: 'active' | 'cooling' | 'disabled'
+  state: 'active' | 'cooling' | 'open' | 'retired'
   reason: string
   cooldown_until: number | null
   failure_streak: number
   cooldown_count: number
+  /** 连续熔断次数(达到策略上限即退役)。 */
+  open_count?: number
   last_success_at: number | null
 }
 

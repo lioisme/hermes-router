@@ -105,8 +105,8 @@ describe('RewardDropCard 多奖励 / 门槛 / 序列号 (v25)', () => {
     const text = w.text()
     expect(text).toContain(t('rewards.gateUnmet'))
     expect(text).not.toContain(t('rewards.claimable'))
-    expect(text).toContain(t('rewards.unmetGatesCount', { n: 1 }))
-    expect(text).toContain('Spend 1000 tokens')
+    // 门槛条目不再内联，改为对话框入口。
+    expect(text).toContain(t('rewards.viewGates', { n: '1' }))
     w.unmount()
   })
 })

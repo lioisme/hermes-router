@@ -19,24 +19,10 @@ async fn seed(pool: &SqlitePool, name: &str) -> String {
         .id
 }
 
-/// 夹具注资:钱包与复式账本同生命周期(见 wallet_integrity::fund 同款口径)。
-/// UNTRITRIUM_V1 D1:平台先收注资再出账给用户,夹具不破坏全站守恒。
+/// 夹具注资:用户钱包 + 账本 USER_WALLET 腿(平台无独立钱包)。
 async fn fund(pool: &SqlitePool, user_id: &str, micros: i64) {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    hermes_router_gateway::db::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_gateway::db::platform_wallet::PlatformEntryKind::Inject,
-        micros,
-        "external",
-        None,
-        "inject",
-        None,
-        "fixture capital",
-        TimeStamp::now(),
-    )
-    .await
-    .unwrap();
-    let row = wallet::adjust_with_ledger_tx(
+    wallet::adjust_with_ledger_tx(
         &mut tx,
         user_id,
         micros,
@@ -50,19 +36,6 @@ async fn fund(pool: &SqlitePool, user_id: &str, micros: i64) {
     )
     .await
     .unwrap()
-    .unwrap();
-    hermes_router_gateway::db::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_gateway::db::platform_wallet::PlatformEntryKind::Transfer,
-        -micros,
-        "user",
-        Some(user_id),
-        "wallet_adjust",
-        Some(&row.id.to_string()),
-        "fixture pairing",
-        TimeStamp::now(),
-    )
-    .await
     .unwrap();
     tx.commit().await.unwrap();
 }

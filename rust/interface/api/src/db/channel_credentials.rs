@@ -348,7 +348,7 @@ pub async fn preserve_deleted_identity_tx(
 
 pub async fn delete(pool: &sqlx::SqlitePool, channel_id: i64, id: i64) -> Result<u64, sqlx::Error> {
     // CURIUM D5(CU-12):删除与归因同步并入同一事务(提交后另起事务留崩溃窗)。
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let found: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM channel_credentials WHERE channel_id = ? AND id = ?)",
     )

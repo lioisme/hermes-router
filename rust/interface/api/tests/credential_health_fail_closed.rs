@@ -83,7 +83,7 @@ async fn all_disabled_credentials_fail_closed_without_upstream_hit() {
     sqlx::query(
         "INSERT INTO provider_credential_health \
          (credential_id, state, reason, cooldown_until, failure_streak, updated_at) \
-         VALUES (?, 'disabled', 'manual', NULL, 0, 1)",
+         VALUES (?, 'retired', 'manual', NULL, 0, 1)",
     )
     .bind(credential_id)
     .execute(&pool)
@@ -130,7 +130,7 @@ async fn billing_failure_disables_credential_and_blocks_retry() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(state_str, "disabled");
+    assert_eq!(state_str, "open", "余额不足 = 熔断(TTL)，不是立即退役");
     assert_eq!(reason, "billing_exhausted");
 
     let hits = mock.hits.load(Ordering::SeqCst);
@@ -165,13 +165,16 @@ async fn model_not_found_cools_only_that_upstream_model() {
     let hits_after_first = mock.hits.load(Ordering::SeqCst);
     assert!(hits_after_first >= 2, "首请求应尝试两条腿");
 
-    let state_str: String =
-        sqlx::query_scalar("SELECT state FROM physical_model_health WHERE physical_model_id = ?")
-            .bind(seed.physical_model_ids[0])
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(state_str, "cooling", "只冷却缺模型的 physical model");
+    let state_str: String = sqlx::query_scalar(
+        "SELECT rh.state FROM virtual_model_route_health rh \
+         JOIN virtual_model_routes r ON r.id = rh.route_id \
+         WHERE r.physical_model_id = ?",
+    )
+    .bind(seed.physical_model_ids[0])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(state_str, "cooling", "只冷却缺模型的那条关联路由");
 
     let (status2, body2) = chat(&state, &user).await;
     assert_eq!(status2, StatusCode::OK, "{body2}");

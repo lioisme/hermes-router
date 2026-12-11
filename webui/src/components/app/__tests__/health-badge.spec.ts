@@ -3,11 +3,12 @@ import { mountInHost } from '@/tests/host'
 import HealthBadge from '@/components/app/HealthBadge.vue'
 
 describe('HealthBadge', () => {
-  it('renders the three effective states with the caller-provided label', () => {
+  it('renders the four effective states with the caller-provided label', () => {
     for (const [state, label] of [
       ['active', 'Active'],
       ['cooling', 'Cooling'],
-      ['disabled', 'Disabled'],
+      ['open', 'Open'],
+      ['retired', 'Retired'],
     ] as const) {
       const wrapper = mountInHost(HealthBadge, {
         props: { state, label, detail: '' },

@@ -37,9 +37,8 @@ async fn fund(pool: &SqlitePool, user_id: &str, micros: i64) {
     // PLUTONIUM_V1 压力冒烟整改:钱包与复式账本同生命周期 ⇒ 夹具注资必须同口径。
     // 旧 `wallet::adjust` 只动旧钱包,`charge_usage` 的账本腿会以「账本余额 0」
     // 拒绝一笔完全合法的扣款(negative balance policy),即夹具自造的口径破口。
-    // UNTRITRIUM_V1 D1:夹具同样不得破坏全站守恒 —— 平台账户等额反向配对。
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    let row = wallet::adjust_with_ledger_tx(
+    wallet::adjust_with_ledger_tx(
         &mut tx,
         user_id,
         micros,
@@ -53,19 +52,6 @@ async fn fund(pool: &SqlitePool, user_id: &str, micros: i64) {
     )
     .await
     .unwrap()
-    .unwrap();
-    hermes_router_gateway::db::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_gateway::db::platform_wallet::PlatformEntryKind::Transfer,
-        -micros,
-        "user",
-        Some(user_id),
-        "wallet_adjust",
-        Some(&row.id.to_string()),
-        "fixture pairing",
-        TimeStamp::now(),
-    )
-    .await
     .unwrap();
     tx.commit().await.unwrap();
 }

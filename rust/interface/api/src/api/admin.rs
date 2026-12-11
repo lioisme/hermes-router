@@ -44,8 +44,6 @@ use hermes_router_platform::batch_results;
 /// （`legacy_vendor_drivers_enabled`，102 迁移删除）一并退役。
 pub fn routes() -> Router<BusinessState> {
     Router::new()
-        // AURUM_V2 D3：平台账户财务面（账本只读 + 结算命令）
-        .merge(crate::api::platform_account::routes())
         // FERRUM_V1 D3（ADR-FR-03/11）：`/admin/vendors` 与厂商驱动面整链退役；
         // `POST /admin/channels`（平台创商）与 `PUT /admin/channels/{id}/owner`
         // 物理拆除 —— 用户即唯一供给侧（INV-FR-03），管理端对连接只读+审裁。
@@ -147,6 +145,10 @@ pub fn routes() -> Router<BusinessState> {
         .route(
             "/admin/virtual-models/{id}/routes/{route_id}",
             patch(update_route).delete(delete_route),
+        )
+        .route(
+            "/admin/virtual-models/{id}/routes/{route_id}/health/reset",
+            post(reset_route_health),
         )
         // 公共模型标签库(平台模型多选引用;候选集唯一来源)
         .route(
@@ -793,7 +795,7 @@ async fn batch_create_channel_endpoints(
         ));
     }
     // 原子整批:任一行 UNIQUE 冲突 → 整体回滚
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut out = Vec::with_capacity(rows.len());
     for (i, (url, priority, is_active, protocols)) in rows.iter().enumerate() {
         match db::channel_endpoints::create_with_protocols(
@@ -867,7 +869,7 @@ async fn batch_op_channel_endpoints(
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
     // 原子:逐行执行 → 渠道级停用保底
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut out = Vec::with_capacity(body.ids.len());
     for endpoint_id in &body.ids {
         match body.op.as_str() {
@@ -993,7 +995,7 @@ async fn create_channel_credential(
     // DUBNIUM D8 域单源:先落行占位,再以返回行 id 为 AAD 同事务重封
     // (一写锁窗口;seal 失败即回滚零半开,主密钥缺失 fail-closed 400 语义不变;
     // 写回经 db 仓储 reseal,handler 零内联 SQL = C15)
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut row = db::channel_credentials::create(&mut *tx, id, label, b"", "••••").await?;
     let (cipher, hint) = seal_credential_key(&app.master_secret, row.id, key)?;
     db::channel_credentials::reseal(&mut *tx, id, row.id, &cipher, &hint).await?;
@@ -1153,7 +1155,7 @@ async fn batch_create_channel_credentials(
     }
     // 原子整批落库(DUBNIUM D8 域单源:占位落行 → 以返回行 id 为 AAD 同事务重封;
     // 密文/提示单源 seal_credential_key;写回经 db 仓储 reseal,handler 零内联 SQL)
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut out = Vec::with_capacity(validated.len());
     for (_i, label, key) in &validated {
         let mut row = db::channel_credentials::create(&mut *tx, id, label, b"", "••••").await?;
@@ -1198,7 +1200,7 @@ async fn batch_op_channel_credentials(
                 .await?;
         }
     }
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut out = Vec::with_capacity(body.ids.len());
     for credential_id in &body.ids {
         match body.op.as_str() {
@@ -3429,6 +3431,10 @@ async fn route_snapshot(
 /// 「单实体写响应 ⊇ 列表行形」契约自此达成,行级快照不再洗掉增量列。
 /// PINNACLE_V1 D4:桥接 `physical_model_name` 随显示名列退役(前端零消费实证)。
 async fn public_route_target(pool: &sqlx::SqlitePool, r: &route_targets::RouteTargetRow) -> Value {
+    let health = crate::db::virtual_model_route_health::snapshots(pool, &[r.id])
+        .await
+        .ok()
+        .and_then(|m| m.get(&r.id).cloned());
     json!({
         "id": r.id,
         "virtual_model_id": r.virtual_model_id,
@@ -3447,7 +3453,44 @@ async fn public_route_target(pool: &sqlx::SqlitePool, r: &route_targets::RouteTa
         // 随行自带 ⇒ 管理台可呈现「开着却不会被调用」,不再靠猜(不变量 V52)。
         "physical_model_is_active": r.pm_is_active != 0,
         "channel_is_active": r.channel_is_active != 0,
+        "health": {
+            "state": health.as_ref().map(|h| h.state.as_str()).unwrap_or("active"),
+            "reason": health.as_ref().map(|h| h.reason.as_str()).unwrap_or(""),
+            "cooldown_until": health.as_ref().and_then(|h| h.cooldown_until),
+            "failure_streak": health.as_ref().map(|h| h.failure_streak).unwrap_or(0),
+            "cooldown_count": health.as_ref().map(|h| h.cooldown_count).unwrap_or(0),
+            "open_count": health.as_ref().map(|h| h.open_count).unwrap_or(0),
+            "last_success_at": health.as_ref().and_then(|h| h.last_success_at),
+        },
     })
+}
+
+async fn reset_route_health(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+    Path((vm_id, route_id)): Path<(i64, i64)>,
+) -> Result<Json<Value>, GatewayError> {
+    let owned: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM virtual_model_routes WHERE id = ? AND virtual_model_id = ?)",
+    )
+    .bind(route_id)
+    .bind(vm_id)
+    .fetch_one(&app.pool)
+    .await?;
+    if owned == 0 {
+        return Err(GatewayError::admin_not_found());
+    }
+    crate::db::virtual_model_route_health::reset(
+        &app.pool,
+        route_id,
+        hermes_core_primitives::time::now_epoch(),
+    )
+    .await?;
+    Ok(Json(json!({
+        "reset": true,
+        "route_id": route_id,
+        "health": { "state": "active" },
+    })))
 }
 
 async fn list_routes(
@@ -3537,7 +3580,7 @@ async fn create_route(
         }
     };
     // 事务阶段:自动建模型(可选)+ 建路由,失败整体回滚零残留
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let (physical_model_id, created_pm) = match prepared {
         Prepared::Existing { pm } => (pm.id, None),
         Prepared::Custom {
@@ -4151,7 +4194,7 @@ async fn batch_create_physical_models(
         return Ok(Vec::new());
     }
     // 单事务原子落库:撞 UNIQUE → 整批回滚 409
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut created: Vec<Value> = Vec::with_capacity(prepared.len());
     for p in &prepared {
         // APEX_V1 D9:source 列退役 —— 导入项与单实体创建同权,无「机器/手动」标签
@@ -4399,7 +4442,9 @@ async fn admin_usage_logs(
     .with_error_source(error_source)
     .with_direction(direction)
     .with_after_id(q.after_id)
-    .with_tier(q.model_tier.clone());
+    .with_tier(q.model_tier.clone())
+    // 明细列表默认包含失败调用;汇总/成功率仍走 Effective 口径。
+    .with_outcome_scope(usage_spec::OutcomeScope::All);
     let mut snapshot = app.pool.begin().await?;
     let (mut rows, total) = spec
         .logs_tx(

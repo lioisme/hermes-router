@@ -202,9 +202,10 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
       :title="t('nav.models')"
     />
 
-    <!-- UNPENTENNIUM D3(令③):页级筛选 = PageHeader 下 FilterBar 行(作用域
-         跟随档;旧形态 = 3 Select+搜索塞 PageHeader #actions,页头被拉长)。 -->
-    <FilterBar>
+    <Card>
+      <CardContent class="relative flex flex-col gap-4">
+        <!-- 板块内工具栏:筛选只服务本模型目录表,不放到页面级。 -->
+        <FilterBar>
       <!-- WO-141 令⑪:时间窗筛选器与厂商/类型同排;说明行只留窗口词文本。 -->
       <Select
         :model-value="String(effectiveWindow)"
@@ -324,10 +325,7 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         testid="models-search"
         width="w-full sm:w-56"
       />
-    </FilterBar>
-
-    <Card>
-      <CardContent class="relative">
+        </FilterBar>
         <!-- V175(SELENIUM_V1 R5):取数窗口/口径说明是表级事实,唯一落点 =
              表级说明行;表头一律单行(曾挂列级副题,同表两种表头高度)。
              说明行自带 v-if,置于四相位链之外(不参与互斥)。 -->

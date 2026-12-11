@@ -1,16 +1,15 @@
 <script setup lang="ts">
 /**
- * 交易流水面板（UNTRINILIUM_V1 D3 建；UNTRITRIUM 批2 Q2 改判命名）：
- * 平台账户「资金总览 + 交易流水」两 Tab 的第二 Tab —— 全部用户钱包交易
- * （`GET /admin/wallet/transactions`），类型等值 + 用户名模糊筛选 + 分页。
+ * 钱包流水面板：全部用户钱包交易（`GET /admin/wallet/transactions`），
+ * 类型等值 + 用户名模糊筛选 + 分页。平台侧没有独立钱包；本面板是用户资金
+ * 流水的唯一管理面。
  *
  * 独立业务件 = 组件工厂契约（页面经 `@/lib/components` 消费）；表体上收
- * `WalletTransactionsTable` 统一件（UNTRITRIUM 批2 B2：两板块同表同款，
- * kind 词条/着色单源随件）；本件只承载筛选 + 分页 + 空态。
+ * `WalletTransactionsTable` 统一件；本件只承载筛选 + 分页 + 空态。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
-import { platformAccountApi } from '@/api'
+import { paymentAdminApi } from '@/api'
 import type { AdminWalletTransaction } from '@/api'
 import { SEARCH_DEBOUNCE_MS } from '@/lib/list'
 import { notifyError } from '@/lib/notify'
@@ -41,7 +40,7 @@ async function load() {
     loading.value = true
     error.value = false
     try {
-    const res = await platformAccountApi.allTransactions({
+    const res = await paymentAdminApi.allWalletTransactions({
       page: page.value,
       pageSize: pageSize.value,
       kind: kind.value || undefined,

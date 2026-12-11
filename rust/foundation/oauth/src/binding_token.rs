@@ -106,6 +106,28 @@ pub async fn load(
     }
 }
 
+/// 绑定令牌的可用性判定：只有「有行且可解密」才算可用。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindingTokenState {
+    Missing,
+    Unreadable,
+    Valid,
+}
+
+pub async fn status(
+    pool: &SqlitePool,
+    user_id: &str,
+    provider: &str,
+    secret: &str,
+) -> Result<BindingTokenState, sqlx::Error> {
+    match load(pool, user_id, provider, secret).await {
+        Ok(None) => Ok(BindingTokenState::Missing),
+        Ok(Some(_)) => Ok(BindingTokenState::Valid),
+        Err(BindingTokenError::Crypto(_)) => Ok(BindingTokenState::Unreadable),
+        Err(BindingTokenError::Sql(e)) => Err(e),
+    }
+}
+
 /// 是否存在绑定令牌(不解密;列表页判定「能否在领取时校验」用)。
 pub async fn exists(pool: &SqlitePool, user_id: &str, provider: &str) -> Result<bool, sqlx::Error> {
     let n: i64 = sqlx::query_scalar(

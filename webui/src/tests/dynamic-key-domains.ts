@@ -14,14 +14,7 @@ import zhDict from '../locales/zh'
  * 由「逐值必命中键」臂当场红;新增拼键域而未登记,由扫描器臂红。
  */
 export const DYNAMIC_KEY_DOMAINS: Array<[prefix: string, values: readonly string[]]> = [
-  // RUTHERFORDIUM D4(RT-C10):平台账户流水 kind 闭集(真值源 = commerce
-  // platform_wallet::PlatformEntryKind;迁移 2081 CHECK 同集)
-  // UNTRIHEXIUM_V1 令⑩:platformAccount.walletKind 域退役(平台钱包卡「最近流水」
-  // 块整删 = 唯一拼键位消失,五语词条同批删除;用户钱包 kind 词典住 WalletTransactionsTable)
-  // UNTRIHEXIUM_V1 令⑩(2026-11-19):账本流水类型闭集(真值源 = ledger
-  // types.rs::TxnType;迁移 4000 CHECK 同集)+ 科目类型五值闭集(4000 CHECK)
-  ['platformAccount.platformTxnKind', ['topup', 'withdraw', 'usage_charge', 'producer_income', 'refund', 'adjustment']],
-  ['platformAccount.accountType', ['asset', 'liability', 'equity', 'revenue', 'expense']],
+  // 平台账户域已退役；用户钱包 kind 词典住 WalletTransactionsTable。
   // 令②(第一百一十九次):公告三维闭集(真值源 = api/announcements.rs 常量表
   // CATEGORIES/LEVELS/PRESENTATIONS/AUDIENCES + 状态三态迁移 149 CHECK)
   ['announcement.status', ['draft', 'published', 'withdrawn']],

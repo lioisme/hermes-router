@@ -19,7 +19,7 @@ import { COL } from '@/lib/columns'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { Activity, Ban, Banknote, CreditCard, EllipsisVertical, Eye, FileText, Pencil, RefreshCw, Trash2, TriangleAlert, X } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
-import { AppTooltip, FilterBar, LoadingButton, LoadingOverlay, PageHeader, PasswordInput, SecretTextarea, TablePanelSkeleton } from '@/lib/components'
+import { AppTooltip, FilterBar, LoadingButton, LoadingOverlay, PageHeader, PasswordInput, SecretTextarea, TablePanelSkeleton, WalletLedgerPanel } from '@/lib/components'
 import { PagerBar } from '@/lib/components'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -58,7 +58,7 @@ const { ask } = useConfirm()
 
 // WO-153 令③/④:支付参数(收款开关/额度/折算率)自「商贸」页迁入本页 ——
 // 收款治理 = 一个域,一个宿主;兑换码是另一个域(独立一级条目)。
-const TABS = ['providers', 'orders', 'withdrawals', 'attempts', 'settings'] as const
+const TABS = ['providers', 'orders', 'withdrawals', 'attempts', 'wallet', 'settings'] as const
 // SAMARIUM_V1 D8(业主要求⑥):kind 清单 = **服务端注册表下发**
 // (`GET /admin/payment-drivers`;新建通道下拉吃这里,前端零第二份协议名单);
 // KIND_SPEC 是各驱动的**凭据位声明表**(呈现装配,非 kind 闭集)。
@@ -456,6 +456,9 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
         </TabsTrigger>
       </TabsList>
     </Tabs>
+
+    <!-- 钱包流水:全站用户资金流水的唯一管理面(平台账户退役)。 -->
+    <WalletLedgerPanel v-if="tab === 'wallet'" />
 
     <!-- 收款参数(WO-153:自商贸页迁入;开关/订单 TTL/额度界/折算率) -->
     <PaymentSettingsCard

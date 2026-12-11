@@ -31,8 +31,7 @@ not leak into user-facing text in a different form.
 | `payment_provider` | Payment provider | A configured PSP |
 | `wallet_redeem_code` | Redeem code | A code that grants credit; single-use by default, `max_uses` configurable |
 | `withdrawal_order` | Withdrawal | A user request to withdraw funds |
-| `platform_wallet` | Platform account | The operator's own account |
-| `platform_receivable` | Receivable | An amount owed to the platform |
+| `platform_receivable` | Receivable | An amount owed by a user to the platform |
 | `ledger_transaction` | Ledger entry | A double-entry money movement |
 | `quota_card` | Quota card | A non-cash allowance consumed by usage |
 
@@ -61,7 +60,8 @@ not leak into user-facing text in a different form.
 | `admin_event` | Admin event | An audited admin mutation |
 | `oauth_provider` | OAuth provider | An identity provider configuration |
 | `upstream_oauth_flow` | Upstream OAuth | An in-flight authorization flow for an upstream credential |
-| `credential_health` | Credential health | `active`, `cooling` or `disabled`; legacy `retired` rows fold into `disabled` on migration |
+| `credential_health` | Credential health | `active`, `cooling` (TTL), `open` (TTL) or `retired` |
+| `virtual_model_route_health` | Route health | Same four states for a platform-model association |
 | `account_block` | Account block | A disable window for an upstream account |
 
 ## Routing and usage
@@ -95,6 +95,8 @@ present them as features:
 
 - Subscription, plan, plan multiplier, renewal, product, order (as a sales
   object).
+- Platform wallet, platform account: only user wallets carry spendable
+  balances; platform-side ledger accounts are internal accounting categories.
 - Quota window, model-level concurrency limit, per-minute rate limit settings.
 - Routing group, user group multiplier.
 - “Channel” as a user-facing label; the user-facing term is **Provider**.

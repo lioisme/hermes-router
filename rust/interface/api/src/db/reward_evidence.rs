@@ -206,35 +206,64 @@ impl FactSource for RewardFactSource<'_> {
                     return Ok(FactValue::Unknown);
                 }
                 let repo = arg_str(args, "repo")?;
-                let token = hermes_router_oauth::binding_token::load(
+                let token = match hermes_router_oauth::binding_token::load(
                     self.pool,
                     self.user_id,
                     crate::repo_stats::BINDING_PROVIDER,
                     self.master_secret,
                 )
                 .await
-                .map_err(|e| {
-                    tracing::error!(error = %e, user_id = self.user_id, "binding token load failed");
-                    DriverError::new(
-                        "oauth_binding_token_unreadable",
-                        503,
-                        "binding token cannot be decrypted with the current master key",
-                    )
-                })?
-                .ok_or_else(|| {
-                    DriverError::new(
-                        "oauth_binding_token_missing",
-                        409,
-                        "GitHub binding token missing; sign in with GitHub again to enable star checks",
-                    )
-                })?;
+                {
+                    Ok(Some(token)) => token,
+                    Ok(None) => {
+                        return Err(DriverError::new(
+                            "oauth_binding_reauth_required",
+                            409,
+                            "GitHub binding token missing; sign in with GitHub again to enable star checks",
+                        ));
+                    }
+                    Err(hermes_router_oauth::binding_token::BindingTokenError::Crypto(e)) => {
+                        // 旧密钥/旧格式密文不可解：视为绑定失效，删除坏行并引导重新登录。
+                        tracing::warn!(
+                            error = %e,
+                            user_id = self.user_id,
+                            "binding token unreadable; clearing it and requiring GitHub re-auth"
+                        );
+                        let _ = hermes_router_oauth::binding_token::delete(
+                            self.pool,
+                            self.user_id,
+                            crate::repo_stats::BINDING_PROVIDER,
+                        )
+                        .await;
+                        return Err(DriverError::new(
+                            "oauth_binding_reauth_required",
+                            409,
+                            "GitHub authorization is stale; sign in with GitHub again",
+                        ));
+                    }
+                    Err(e) => {
+                        return Err(DriverError::new(
+                            "oauth_binding_reauth_required",
+                            503,
+                            format!("binding token unavailable: {e}"),
+                        ));
+                    }
+                };
                 match crate::repo_stats::binding_account_starred(self.http, &token, repo).await {
                     Ok(v) => Ok(FactValue::Flag(v)),
-                    Err(crate::repo_stats::StarCheckError::InvalidToken) => Err(DriverError::new(
-                        "oauth_binding_token_invalid",
-                        409,
-                        "GitHub binding token is invalid or rate limited; sign in with GitHub again",
-                    )),
+                    Err(crate::repo_stats::StarCheckError::InvalidToken) => {
+                        let _ = hermes_router_oauth::binding_token::delete(
+                            self.pool,
+                            self.user_id,
+                            crate::repo_stats::BINDING_PROVIDER,
+                        )
+                        .await;
+                        Err(DriverError::new(
+                            "oauth_binding_reauth_required",
+                            409,
+                            "GitHub authorization is invalid or expired; sign in with GitHub again",
+                        ))
+                    }
                     Err(crate::repo_stats::StarCheckError::Unavailable) => Err(DriverError::new(
                         "reward_star_check_failed",
                         502,

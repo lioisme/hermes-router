@@ -15,12 +15,12 @@
  */
 import type { AcceptableValue } from '@/components/ui/select'
 import { useTimeoutFn } from '@vueuse/core'
-import { Copy, Download, Eraser, Network, Plus, RotateCcw, SquarePen, Trash2 } from 'lucide'
+import { Copy, Download, Eraser, Network, Plus, SquarePen, Trash2 } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import AppTooltip from '@/components/app/AppTooltip.vue'
 import { computed, ref, watch } from 'vue'
 import { providerInstancesApi } from '@/api'
-import type { EntityHealthDto, ProviderDriver, ProviderInstance, ProviderInstanceModel, UpstreamCatalogModel } from '@/api'
+import type { ProviderDriver, ProviderInstance, ProviderInstanceModel, UpstreamCatalogModel } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useConfirm } from '@/composables/useConfirm'
@@ -31,10 +31,9 @@ import { DIALOG_WIDTH } from '@/lib/dialog'
 import { PAGE_SIZE_DEFAULT, SEARCH_DEBOUNCE_MS } from '@/lib/list'
 import { copyText } from '@/lib/copy'
 import { groupCatalogModels, type CatalogGroup } from '@/lib/domain/catalog'
-import { BatchToolbar, DriverIcon, FilterBar, HealthBadge, KvRow, LoadingOverlay, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable } from '@/lib/components'
+import { BatchToolbar, DriverIcon, FilterBar, KvRow, LoadingOverlay, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable } from '@/lib/components'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { notifyError, notifySuccess, notifyWarn } from '@/lib/notify'
-import { formatEpochSeconds } from '@/lib/format'
 import { useUiStore } from '@/stores/ui'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -164,50 +163,6 @@ async function runBatch(op: BatchOp) {
 
 /** 行内启停 busy(RECTIFY_V1 D6 单行位) */
 const statusBusy = ref<string | null>(null)
-const healthBusy = ref<string | null>(null)
-
-function healthLabel(h?: EntityHealthDto): string {
-  switch (h?.state) {
-    case 'cooling':
-      return t('health.cooling')
-    case 'disabled':
-      return t('health.disabled')
-    default:
-      return t('health.active')
-  }
-}
-
-function healthDetail(h?: EntityHealthDto): string {
-  if (!h) return ''
-  const reason = h.reason ? ` · ${h.reason}` : ''
-  if (h.state === 'cooling') {
-    const until = h.cooldown_until ? formatEpochSeconds(h.cooldown_until) : ''
-    return `${t('health.until', { time: until })}${reason}`
-  }
-  if (h.state === 'disabled') return `${t('health.disabled')}${reason}`
-  return ''
-}
-
-async function resetHealth(row: ProviderInstanceModel) {
-  const ok = await useConfirm().ask({
-    title: t('health.reset'),
-    body: row.vendor_model_id,
-    confirmText: t('health.reset'),
-  })
-  if (!ok) return
-  healthBusy.value = row.id
-  try {
-    await providerInstancesApi.resetInstanceModelHealth(row.id)
-    notifySuccess('health.resetDone')
-    await modelsHandle.run()
-  }
-  catch (e) {
-    notifyError(e)
-  }
-  finally {
-    healthBusy.value = null
-  }
-}
 
 async function toggleRow(row: ProviderInstanceModel, next: boolean) {
   statusBusy.value = row.id
@@ -555,7 +510,6 @@ function instanceLabel(id: string): string {
             <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('provider.vendorModelId') }}</TableHead>
             <TableHead v-if="instanceId == null" :class="COL.text.cls" data-col-display="multi">{{ t('provider.providerFilter') }}</TableHead>
             <TableHead :class="COL.num.cls" data-col-display="metric" data-col-priority="secondary">{{ t('provider.referencedBy') }}</TableHead>
-            <TableHead :class="COL.badge.cls" data-col-display="metric">{{ t('health.title') }}</TableHead>
             <TableHead :class="COL.badge.cls" data-col-display="control" data-col-kind="state">{{ t('provider.status') }}</TableHead>
             <TableHead :class="COL.action.cls" />
           </TableRow>
@@ -600,13 +554,6 @@ function instanceLabel(id: string): string {
             </TableCell>
             <TableCell :class="COL.num.cls">{{ row.referenced_by }}</TableCell>
             <TableCell :class="COL.badge.cls">
-              <HealthBadge
-                :state="row.health?.state ?? 'active'"
-                :label="healthLabel(row.health)"
-                :detail="healthDetail(row.health)"
-              />
-            </TableCell>
-            <TableCell :class="COL.badge.cls">
               <!-- FERMIUM_V1 D5(令⑥):行内启停(平台模型同款;busy 单行位) -->
               <Switch
                 :model-value="row.is_active"
@@ -621,9 +568,6 @@ function instanceLabel(id: string): string {
                 { key: 'edit', label: t('common.edit'), icon: SquarePen, onSelect: () => openEdit(row) },
                 { key: 'copy', label: t('common.copy'), icon: Copy, onSelect: () => copyModelName(row) },
                 { key: 'references', label: t('provider.viewReferences'), icon: Network, onSelect: () => openReferences(row) },
-                ...(row.health && row.health.state !== 'active'
-                  ? [{ key: 'reset-health', label: t('health.reset'), icon: RotateCcw, onSelect: () => resetHealth(row) }]
-                  : []),
                 { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => remove(row) },
               ]"
 />

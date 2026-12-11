@@ -65,6 +65,7 @@ export { default as LegalSettingsCard } from '@/components/console/LegalSettings
 // WO-165 令②⑥⑪:营销条件编辑器/事实行(manifest 驱动,零 kind 分支)
 export { default as MarketingConditionEditor } from '@/components/app/MarketingConditionEditor.vue'
 export { default as MarketingConditionSummary } from '@/components/app/MarketingConditionSummary.vue'
+export { default as RewardGatesDialog } from '@/components/app/RewardGatesDialog.vue'
 export { default as LoadingOverlay } from '@/components/app/LoadingOverlay.vue'
 export { default as MetricTwoLine } from '@/components/app/MetricTwoLine.vue'
 export { default as ModelCallsCard } from '@/components/app/ModelCallsCard.vue'
@@ -140,7 +141,7 @@ export { default as PlatformModelsPanel } from '@/components/console/PlatformMod
 export { default as TagLibraryDialog } from '@/components/console/TagLibraryDialog.vue'
 // UNTRINILIUM_V1 D3(令⑤)建;UNTRITRIUM 批2 Q2 改名:平台账户「交易流水」Tab 面板(独立业务件;kind 呈现
 // 单源 walletKind 留在本件,平台账户页保持 ledger 域纯度 = money-delta 判据)
-export { default as PlatformWalletLedgerPanel } from '@/components/console/PlatformWalletLedgerPanel.vue'
+export { default as WalletLedgerPanel } from '@/components/console/WalletLedgerPanel.vue'
 export { default as ProfileEditHost } from '@/components/account/ProfileEditHost.vue'
 export { default as ProtocolsCard } from '@/components/console/ProtocolsCard.vue'
 export { default as RedeemCodesPanel } from '@/components/console/RedeemCodesPanel.vue'
@@ -204,6 +205,7 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   MetricTwoLine: 'components/app/MetricTwoLine.vue',
   MarketingConditionEditor: 'components/app/MarketingConditionEditor.vue',
   MarketingConditionSummary: 'components/app/MarketingConditionSummary.vue',
+  RewardGatesDialog: 'components/app/RewardGatesDialog.vue',
   ModelCallsCard: 'components/app/ModelCallsCard.vue',
   ModelIcon: 'components/app/ModelIcon.vue',
   MultiSelectCombobox: 'components/app/MultiSelectCombobox.vue',
@@ -264,7 +266,7 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   PaymentSettingsCard: 'components/console/PaymentSettingsCard.vue',
   PlatformModelsPanel: 'components/console/PlatformModelsPanel.vue',
   TagLibraryDialog: 'components/console/TagLibraryDialog.vue',
-  PlatformWalletLedgerPanel: 'components/console/PlatformWalletLedgerPanel.vue',
+  WalletLedgerPanel: 'components/console/WalletLedgerPanel.vue',
   ProfileEditHost: 'components/account/ProfileEditHost.vue',
   ProtocolsCard: 'components/console/ProtocolsCard.vue',
   RedeemCodesPanel: 'components/console/RedeemCodesPanel.vue',

@@ -35,8 +35,10 @@ pub struct InvocationTargets {
     /// 与「池非空但全部不可用」(必须 503),否则会退化成匿名出站。
     pub disabled_credentials: std::collections::HashSet<i64>,
     pub cooling_credentials: std::collections::HashSet<i64>,
-    /// 上游模型级熔断(cooling 未到期/disabled):路由候选直接跳过。
+    /// 关联路由健康(cooling/open 未到期、retired):对应上游模型候选直接跳过。
     pub blocked_models: std::collections::HashSet<i64>,
+    /// 本平台模型内 physical_model_id → virtual_model_routes.id(健康写点定位)。
+    pub route_ids: HashMap<i64, i64>,
     active_models: std::collections::HashSet<i64>,
 }
 
@@ -115,6 +117,7 @@ impl InvocationTargets {
 struct InvocationModelRow {
     #[sqlx(flatten)]
     model: PhysicalModelRow,
+    route_id: i64,
     route_is_active: i64,
 }
 
@@ -128,7 +131,7 @@ pub async fn invocation_targets(
 ) -> Result<InvocationTargets, sqlx::Error> {
     let models: Vec<InvocationModelRow> = sqlx::query_as(
         "SELECT pm.id, pm.model_uid, pm.channel_id, pm.vendor_model_id, pm.config, pm.is_active, \
-                r.is_active AS route_is_active \
+                r.id AS route_id, r.is_active AS route_is_active \
          FROM virtual_model_routes r JOIN physical_models pm ON pm.id = r.physical_model_id \
          WHERE r.virtual_model_id = ?",
     )
@@ -141,12 +144,19 @@ pub async fn invocation_targets(
         if row.route_is_active == 1 {
             targets.active_models.insert(row.model.id);
         }
+        targets.route_ids.insert(row.model.id, row.route_id);
         targets.models.insert(row.model.id, row.model);
     }
-    let model_ids: Vec<i64> = targets.models.keys().copied().collect();
+    let route_ids: Vec<i64> = targets.route_ids.values().copied().collect();
     let now = hermes_core_primitives::time::now_epoch();
-    targets.blocked_models =
-        super::physical_model_health::blocked_ids(pool, &model_ids, now).await?;
+    let blocked_routes =
+        super::virtual_model_route_health::blocked_ids(pool, &route_ids, now).await?;
+    targets.blocked_models = targets
+        .route_ids
+        .iter()
+        .filter(|(_, route_id)| blocked_routes.contains(route_id))
+        .map(|(model_id, _)| *model_id)
+        .collect();
     Ok(targets)
 }
 
@@ -433,16 +443,16 @@ const ROUTABLE_WHERE: &str = "FROM virtual_model_routes r \
      JOIN channels c ON c.id = pm.channel_id \
      JOIN provider_instances pi ON pi.channel_id = c.id \
      WHERE r.is_active = 1 AND pm.is_active = 1 AND c.is_active = 1 \
-       AND NOT EXISTS (SELECT 1 FROM physical_model_health mh \
-                       WHERE mh.physical_model_id = pm.id \
-                         AND (mh.state = 'disabled' \
-                              OR (mh.state = 'cooling' AND mh.cooldown_until > CAST(strftime('%s','now') AS INTEGER)))) \
+       AND NOT EXISTS (SELECT 1 FROM virtual_model_route_health rh \
+                       WHERE rh.route_id = r.id \
+                         AND (rh.state = 'retired' \
+                              OR (rh.state IN ('cooling','open') AND rh.cooldown_until > CAST(strftime('%s','now') AS INTEGER)))) \
        AND (NOT EXISTS (SELECT 1 FROM channel_credentials cc WHERE cc.channel_id = c.id) \
             OR EXISTS (SELECT 1 FROM channel_credentials cc \
                        LEFT JOIN provider_credential_health ch ON ch.credential_id = cc.id \
                        WHERE cc.channel_id = c.id AND cc.is_active = 1 \
                          AND (cc.expires_at IS NULL OR cc.expires_at > CAST(strftime('%s','now') AS INTEGER)) \
-                         AND (ch.state IS NULL OR ch.state != 'disabled')))";
+                         AND (ch.state IS NULL OR ch.state != 'retired')))";
 // C5 ghost-audit 收口注记(WO-111 G14,令㉒):`JOIN provider_instances` = 行存在性
 // 同尺(agnes 幽灵形态「渠道在而实例行缺」目录侧剔除);迁移 153 起实例启停态住
 // 渠道镜像(`c.is_active`),pi 行无启停位;调用侧同尺闸 = `db::provider_instances::

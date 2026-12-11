@@ -15,12 +15,10 @@ pub mod legal;
 pub mod params;
 pub mod platform;
 // RADON_V1 D3/D5/D7/D8：平台实例管理面 + 用户实例目录/凭证/指标
+pub mod protocols;
 pub mod provider_credentials;
 pub mod provider_instances;
-pub mod upstream_oauth;
-// AURUM_V2 D3：平台账户财务面（账本只读 + 结算命令）
-pub mod platform_account;
-pub mod protocols;
 pub mod reports;
+pub mod upstream_oauth;
 // WO-162(令①③):奖励中心(任务/领取/额度卡;经济代付走 commerce 折让维度)
 pub mod rewards;

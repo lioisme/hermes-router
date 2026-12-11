@@ -47,7 +47,7 @@ describe('金额呈现单源（令⑪ / T2）', () => {
   it(`采集 src 全业务 vue/ts，排除测试（${SOURCES.length} 文件）`, () => {
     expect(SOURCES.length).toBeGreaterThan(100)
     expect(SOURCES.some(({ file }) => file === '/src/api/types.ts')).toBe(true)
-    expect(SOURCES.some(({ file }) => file === '/src/pages/console/PlatformAccountPage.vue')).toBe(true)
+    expect(SOURCES.some(({ file }) => file === '/src/components/console/WalletLedgerPanel.vue')).toBe(true)
     expect(SOURCES.filter(({ file }) => /\/(?:__tests__|tests|node_modules)\/|\.(?:spec|test)\.ts$/.test(file))).toEqual([])
   })
 

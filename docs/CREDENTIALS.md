@@ -54,13 +54,15 @@ Provider and channel credentials have one persisted health state:
 
 | State | Meaning |
 |---|---|
-| `active` | Usable |
-| `cooling` | Temporarily skipped until `cooldown_until` (TTL); the next failure after expiry counts as the next consecutive cooling episode |
-| `disabled` | Permanently skipped until an operator explicitly resets and re-enables it |
+| `active` | Serving |
+| `cooling` | Temporarily skipped until `cooldown_until` (TTL); auto-recovers |
+| `open` | Circuit open (TTL), after repeated 429s or billing exhaustion; auto-recovers |
+| `retired` | Permanently skipped until an operator resets/re-validates it |
 
-`retired` is not a fourth state; legacy rows are folded into `disabled` at
-migration. `channel_credentials.is_active = 0` is a manual disable; the effective
-state is `disabled` even if the health row says `active`.
+The health row is the single effective state. Manual disable means `retired`;
+manual enable performs a real validation and resets the row to `active` on
+success. `channel_credentials.is_active` is kept as a compatibility mirror and
+must not create a fifth state.
 
 ### Failure matrix
 
@@ -69,9 +71,9 @@ HTTP status can produce different actions depending on the `FailureClass`.
 
 | Upstream signal | Class | Responsible entity | Action |
 |---|---|---|---|
-| 401 / 403 / `invalid_api_key` | Credential | Credential | `disabled` (`auth_rejected`) |
-| 402 / `insufficient_quota` / balance exhausted | Billing | Account or credential | Account block when `account_key` is set; otherwise credential `disabled` (`billing_exhausted`) |
-| 429 rate limit | Quota | Credential / account | `cooling`; `Retry-After` is honored; repeated cooling escalates to `disabled` |
+| 401 / 403 / `invalid_api_key` | Credential | Credential | `retired` (`auth_rejected`) |
+| 402 / `insufficient_quota` / balance exhausted | Billing | Account or credential | `open` (`billing_exhausted`); repeated opens retire |
+| 429 rate limit | Quota | Credential / account | `cooling`; `Retry-After` is honored; repeated cooling escalates to `open` |
 | 404 / 400 model missing or unsupported | ModelUnavailable | Upstream model | `physical_model_health` cooling; the credential and channel are untouched |
 | 408 / 504 / 524 / transport | Transport | Endpoint | Endpoint-level circuit (process-local) |
 | 500 / 502 / 503 / 529 / overloaded | UpstreamServerError / Capacity | Channel or endpoint | Channel/endpoint-level circuit; the credential is untouched |
@@ -87,17 +89,19 @@ call.
 ### Cooling and escalation
 
 - Cooling growth is linear by default: `N`, `2N`, `3N`, … until the configured
-  `resilience_max_cooldowns` (default 5) is reached. The fifth consecutive
-  cooling episode disables the entity.
+  `resilience_max_cooldowns` (default 5) is reached. The next episode becomes
+  `open` instead of another cooling.
+- Repeated `open` episodes retire the entity. A success or explicit reset
+  clears both counters.
 - `resilience_backoff_growth = exponential` keeps the legacy `N, 2N, 4N, …`
   behavior.
 - Duration = `max(cooldown_floor_secs, Retry-After) × count`, capped by
-  `resilience_backoff_cap_secs`.
-- Cooling expiry is evaluated on read; a maintenance sweep also normalizes
-  expired rows to `active` while preserving the consecutive counter. Only a
-  success or an explicit reset clears the counter.
-- `disabled` is never auto-recovered. An operator must validate and re-enable
-  the credential (or reset the model) explicitly.
+  `resilience_backoff_cap_secs`; `open` uses the same ladder at the
+  `max_cooldowns` step.
+- Cooling/open expiry is evaluated on read; a maintenance sweep also
+  normalizes expired rows to `active` while preserving the counters.
+- `retired` is never auto-recovered. An operator must validate and re-enable
+  the credential (or reset the route) explicitly.
 
 ### Validation on submit and enable
 

@@ -54,8 +54,8 @@ fails and no quota card covers it. See [ROUTING.md](ROUTING.md).
 
 | Model tier | Payer | Payee |
 |---|---|---|
-| `free` / `test` | Platform wallet | Producer, or platform if there is no producer |
-| Normal | User wallet | Producer if the credential belongs to another user; otherwise platform |
+| `free` / `test` | Platform subsidy (ledger expense category) | Producer wallet, or no payee if there is no producer |
+| Normal | User wallet | Producer wallet if the credential belongs to another user; otherwise platform |
 
 A producer is the user who submitted the upstream credential and does not own the
 calling instance. Producer earnings are credited to that user's wallet.
@@ -75,20 +75,24 @@ GET or JSON callback), EPay (MD5-key-append signature), WeChat Pay APIv3 and
 Alipay OpenAPI. Additional payment adapters follow the same provider-neutral
 interface.
 
-## Redeem codes, withdrawals and platform account
+## Redeem codes and withdrawals
 
 - `wallet_redeem_codes` and `wallet_redeem_code_claims` implement code issuance
   and claims. A code is single-use by default; `max_uses` can be configured from
   1 to 100000. Codes are stored encrypted at rest.
 - `withdrawal_orders` records user withdrawal requests; admins pay or reject
-  them. Withdrawals debit the wallet and the platform account symmetrically.
-- `platform_wallet` and `platform_wallet_transactions` are the platform's own
-  account. `platform_receivables` tracks amounts owed to the platform.
+  them. Withdrawals debit the user wallet and post the matching
+  `PLATFORM_WITHDRAW_PAYABLE` ledger leg.
+- `platform_receivables` tracks amounts owed by users to the platform. It is a
+  user-debt record, not a platform wallet.
+- There is no platform wallet or platform account. Only `wallets` carries a
+  spendable balance. Platform-side `ledger_*` accounts are internal accounting
+  categories (equity, revenue, cost, receivable, payable, escrow), not a
+  top-up/overdraft/balance-management feature.
 - There is no stored conservation baseline and no periodic reconciliation.
   Every wallet mutation writes the balance, the statement row and its
   double-entry legs inside one `BEGIN IMMEDIATE` transaction; redeem escrow is
-  frozen/released symmetrically with the platform wallet in the same
-  transaction.
+  frozen/released through `PLATFORM_REDEEM_ESCROW` in the same transaction.
 
 Platform minting is admin-only and audited. Requests at or above 1000 USD require
 a second approval; the daily cumulative limit is 10000 USD; insufficient reserves
@@ -124,5 +128,5 @@ live asynchronous settlement queue, not a retired shell.
 There are no subscription plans, plan multipliers, quota windows or model-level
 concurrency limits. `resolve_billing` only reads the standard price and the
 balance gate; a previous subscription engine has been removed. There is no
-stored economy-conservation baseline, no usage rollup rebuild endpoint and no
-wallet/ledger reconciliation endpoint.
+platform wallet or platform account, no stored economy-conservation baseline,
+no usage rollup rebuild endpoint and no wallet/ledger reconciliation endpoint.

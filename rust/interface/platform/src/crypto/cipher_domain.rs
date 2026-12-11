@@ -17,7 +17,7 @@ pub async fn backfill_redeem_code_ciphers(
     if rows.is_empty() {
         return Ok(0);
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     for (id, code) in &rows {
         let hash = crate::crypto::sha256_hex(code.as_bytes());
         let cipher = super::redeem_secret::encrypt(secret, &hash, code).map_err(|e| {

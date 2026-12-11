@@ -14,6 +14,7 @@ import {
   type RewardCardDetailDto,
   type RewardDropDto,
   type RewardFailedGateDto,
+  type RewardGateProgressDto,
   type RewardTaskDto,
 } from '@/api'
 import { t, type MessageKey } from '@/locales'
@@ -23,15 +24,14 @@ import { formatDateTime, EMPTY_VALUE } from '@/lib/format'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { rewardErrorDetail, rewardFailedGates } from '@/lib/domain/marketing'
 import { notifyFromApiError, notifySuccess } from '@/lib/notify'
-import { useConfirm } from '@/composables/useConfirm'
+import { oauthApi } from '@/oauth/api'
 import { useUiStore } from '@/stores/ui'
 import {
   CardSkeleton,
-  CodeText,
   KvRow,
   LoadingOverlay,
-  MarketingConditionSummary,
   RewardDropCard,
+  RewardGatesDialog,
   PageHeader,
   PagerBar,
   QuotaCardsTable,
@@ -66,7 +66,6 @@ import {
 } from '@/components/ui/table'
 import { COL } from '@/lib/columns'
 
-const { ask } = useConfirm()
 const ui = useUiStore()
 
 const tasksHandle = useAsyncData(signal => rewardsApi.tasks(signal))
@@ -113,9 +112,34 @@ watch(drops, (rows) => {
     if (d.claimable && !d.claimed && dropState[d.id] === 'revealed') dropState[d.id] = 'idle'
   }
 })
-const tokenDialog = ref(false)
-const tokenBusy = ref(false)
-const tokenValue = ref('')
+const reauthBusy = ref(false)
+
+/** 绑定令牌失效/不可解时：直接重新走 GitHub 登录，而不是展示令牌或报错。 */
+async function reauthGithub() {
+  if (reauthBusy.value) return
+  reauthBusy.value = true
+  try {
+    const res = await oauthApi.start('github')
+    if (res.authorize_url) window.location.href = res.authorize_url
+  }
+  catch (e) {
+    notifyFromApiError(e)
+  }
+  finally {
+    reauthBusy.value = false
+  }
+}
+
+/** 门槛详情对话框:任务/投放卡只留入口,条目不再铺在视图里。 */
+const gatesOpen = ref(false)
+const gatesTitle = ref('')
+const gatesConditions = ref<RewardGateProgressDto[]>([])
+
+function openGates(title: string, gates: RewardGateProgressDto[]) {
+  gatesTitle.value = title
+  gatesConditions.value = gates
+  gatesOpen.value = true
+}
 
 /** 领取失败的具体原因(422 `failed_gates` / 后端 message),不再只弹通用文案。 */
 const claimFailure = ref<{ message: string, gates: RewardFailedGateDto[] } | null>(null)
@@ -202,24 +226,6 @@ async function openCard(card: QuotaCardDto) {
   }
 }
 
-async function revealToken() {
-  const ok = await ask({
-    title: t('rewards.binding.title'),
-    body: t('rewards.binding.confirm'),
-    confirmText: t('rewards.binding.show'),
-  })
-  if (!ok) return
-  tokenBusy.value = true
-  try {
-    tokenValue.value = await rewardsApi.revealBindingToken()
-    tokenDialog.value = true
-  } catch (e) {
-    notifyFromApiError(e)
-  } finally {
-    tokenBusy.value = false
-  }
-}
-
 const usageRows = computed(() => detail.value?.usage ?? [])
 </script>
 
@@ -275,7 +281,6 @@ const usageRows = computed(() => detail.value?.usage ?? [])
                 </CardAction>
               </CardHeader>
               <CardContent class="flex flex-col gap-3">
-                <MarketingConditionSummary :conditions="task.gates" prefix="gate" />
                 <div class="flex flex-col gap-1">
                   <KvRow :label="t('rewards.progressLabel')">
                     <span class="tabular-nums">
@@ -303,6 +308,15 @@ const usageRows = computed(() => detail.value?.usage ?? [])
                   </template>
                 </div>
                 <div class="flex items-center justify-end gap-2">
+                  <Button
+                    v-if="task.gates.length"
+                    variant="ghost"
+                    size="sm"
+                    data-testid="reward-task-gates"
+                    @click="openGates(taskTitle(task), task.gates)"
+                  >
+                    {{ t('rewards.viewGates', { n: String(task.gates.length) }) }}
+                  </Button>
                   <span
                     v-if="task.verification_required && !task.claimed"
                     class="text-xs text-muted-foreground"
@@ -313,11 +327,11 @@ const usageRows = computed(() => detail.value?.usage ?? [])
                     v-if="needsBindingToken(task) && !task.claimed"
                     variant="ghost"
                     size="sm"
-                    :disabled="tokenBusy"
-                    @click="revealToken"
+                    :disabled="reauthBusy"
+                    @click="reauthGithub"
                   >
                     <MorphIcon :icon="KeyRound" reducedMotion="user" data-icon="inline-start" />
-                    {{ t('rewards.binding.show') }}
+                    {{ t('rewards.reauthGithub') }}
                   </Button>
                   <Button
                     :disabled="task.claimed || !task.claimable || claimBusy"
@@ -361,6 +375,7 @@ const usageRows = computed(() => detail.value?.usage ?? [])
             :awarded="dropAwarded[drop.id] ?? 0"
             :disabled="claimBusy"
             @claim="claimDrop(drop)"
+            @view-gates="openGates(drop.title || drop.code, drop.gates)"
           />
         </div>
         <LoadingOverlay :active="dropsHandle.loadedOnce.value && dropsHandle.loading.value" />
@@ -457,17 +472,11 @@ const usageRows = computed(() => detail.value?.usage ?? [])
       </DialogContent>
     </Dialog>
 
-    <Dialog v-model:open="tokenDialog">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{{ t('rewards.binding.title') }}</DialogTitle>
-        </DialogHeader>
-        <div class="flex flex-col gap-2">
-          <CodeText :value="tokenValue" />
-          <p class="text-xs text-muted-foreground">{{ t('rewards.binding.scope') }}</p>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <RewardGatesDialog
+      v-model:open="gatesOpen"
+      :title="gatesTitle"
+      :gates="gatesConditions"
+    />
 
     <Dialog
       :open="!!claimFailure"

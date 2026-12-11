@@ -144,7 +144,7 @@ pub(crate) async fn register(
     } else {
         false
     };
-    let mut tx = iam.pool.begin().await?;
+    let mut tx = iam.pool.begin_with("BEGIN IMMEDIATE").await?;
     let user = store::register(&mut *tx, &id, username, email.as_deref(), &pw_hash).await?;
     if let (Some(code), true) = (invite_wanted, invite_active) {
         let now = hermes_core_primitives::time::now_epoch();

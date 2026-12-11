@@ -17,8 +17,8 @@ pub mod channels;
 pub mod provider_credential_health;
 pub mod provider_credentials;
 pub mod provider_instances;
-// TELLURIUM_V1:上游模型级健康(与凭证/渠道解耦)
-pub mod physical_model_health;
+// 平台模型关联路由健康(上游模型对平台模型负责)
+pub mod virtual_model_route_health;
 // RADON_V1 D7:上游授权在途流(表 042/068 保留;引擎路由随实例模型恢复)
 pub mod ingress_lines; // CHROMA_V1 D4:对外线路实体化(逐线启停;旧 system_settings 单键退役)
 pub mod physical_models;
@@ -63,7 +63,7 @@ pub mod email_domain_rules;
 // 渐进收敛,拆独立 platform binary 时随呈现面一同迁出)。
 pub use hermes_router_account::senders as mail_senders; // ATLAS_V1 D9:领域实现迁至 account::senders(兼容别名,调用点渐进收敛)
 pub use hermes_router_account::templates as mail_templates; // ORBIT_V1 D1:邮件模板集领域实现归 account(同上范式)
-pub use hermes_router_commerce::{idempotency, platform_wallet, redeem_escrow, topup, wallet};
+pub use hermes_router_commerce::{idempotency, redeem_escrow, topup, wallet};
 pub mod users;
 
 // HYDRARGYUM_V1 D9(第七十次业主令①):升级运维探针 `count_users_without_subscription`

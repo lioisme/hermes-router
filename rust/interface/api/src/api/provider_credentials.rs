@@ -154,6 +154,7 @@ fn credential_view_payload(
                 "cooldown_until": h.and_then(|h| h.cooldown_until),
                 "failure_streak": h.map(|h| h.failure_streak).unwrap_or(0),
                 "cooldown_count": h.map(|h| h.cooldown_count).unwrap_or(0),
+                "open_count": h.map(|h| h.open_count).unwrap_or(0),
                 "last_success_at": h.and_then(|h| h.last_success_at),
             }),
         );
@@ -626,7 +627,7 @@ async fn submit_credential(
     .map_err(|code| GatewayError::bad_request("invalid Idempotency-Key").with_code(code))?;
     let master = app.master_secret.read().clone();
     let now = db::now_epoch();
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut idem_key = None;
     if let Some(key) = guard {
         match hermes_router_commerce::idempotency::begin(
@@ -781,6 +782,15 @@ async fn update_my_credential(
     )
     .await?
     .ok_or_else(credential_not_found)?;
+    if body.is_active == Some(false) {
+        crate::db::provider_credential_health::retire(
+            &app.pool,
+            row.channel_credential_id,
+            db::now_epoch().epoch(),
+            "manual",
+        )
+        .await?;
+    }
     Ok(Json(json!({
         "provider_credential": {
             "id": row.credential_uid,
@@ -1540,6 +1550,17 @@ async fn admin_update_credential(
                 db::now_epoch().epoch(),
             )
             .await?;
+        } else {
+            let (_, channel_credential_id, _) = provider_credentials::resolve_owner(&app.pool, id)
+                .await?
+                .ok_or_else(credential_not_found)?;
+            crate::db::provider_credential_health::retire(
+                &app.pool,
+                channel_credential_id,
+                db::now_epoch().epoch(),
+                "manual",
+            )
+            .await?;
         }
         row = Some(
             provider_credentials::set_active_admin(&app.pool, id, active)
@@ -1783,7 +1804,7 @@ async fn admin_create_platform_credential(
     // 外部 IO 在写事务之前完成(写事务内只做 DB 动作 —— database is locked 纪律)。
     validate_secret(&app, &instance, secret, &fields_json).await?;
     let master = app.master_secret.read().clone();
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let row = provider_credentials::create_tx(
         &mut tx,
         &provider_credentials::ProviderCredentialInsert {

@@ -29,7 +29,6 @@ import {
   CreditCard,
   Ticket,
   Cpu,
-  Landmark,
   Link2,
   Mail,
   MonitorSmartphone,
@@ -141,15 +140,7 @@ export const ADMIN_NAV: readonly AdminNavEntry[] = [
     group: 'general',
     sidebar: true,
   },
-  // AURUM_V2 D7（业主令②）：平台账户 = 财务对手方（账本科目 / 结算 / 对账）
-  {
-    id: 'platform-account',
-    path: 'console/platform-account',
-    labelKey: 'nav.platformAccount',
-    icon: Landmark,
-    group: 'general',
-    sidebar: true,
-  },
+  // 平台账户功能已退役：资金余额只属于用户钱包，财务记录住支付治理。
   // ── 通用管理(平台治理)──────────────────────────────────────────────────
 
   // NICKEL D1:三枚被降级为他页内链的功能**恢复一级入口**(业主令①点名)

@@ -96,25 +96,10 @@ async fn balance_micros(pool: &SqlitePool, user_id: &str) -> i64 {
     wallet::balance(pool, user_id).await.unwrap()
 }
 
-/// PLUTONIUM_V1 压力冒烟整改:订阅扣费与复式账本同事务 ⇒ 夹具注资必须
-/// 钱包 + 账本同口径(旧 `wallet::adjust` 只动旧钱包,扣费的账本腿会失败)。
-/// UNTRITRIUM_V1 D1:夹具不破坏守恒 —— 平台先收注资,再出账给用户。
+/// 夹具注资:用户钱包 + 账本 USER_WALLET 腿(平台无独立钱包)。
 async fn fund_ledger(pool: &SqlitePool, user_id: &str, micros: i64) {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    hermes_router_gateway::db::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_gateway::db::platform_wallet::PlatformEntryKind::Inject,
-        micros,
-        "external",
-        None,
-        "inject",
-        None,
-        "fixture capital",
-        TimeStamp::now(),
-    )
-    .await
-    .unwrap();
-    let row = wallet::adjust_with_ledger_tx(
+    wallet::adjust_with_ledger_tx(
         &mut tx,
         user_id,
         micros,
@@ -128,19 +113,6 @@ async fn fund_ledger(pool: &SqlitePool, user_id: &str, micros: i64) {
     )
     .await
     .unwrap()
-    .unwrap();
-    hermes_router_gateway::db::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_gateway::db::platform_wallet::PlatformEntryKind::Transfer,
-        -micros,
-        "user",
-        Some(user_id),
-        "wallet_adjust",
-        Some(&row.id.to_string()),
-        "fixture pairing",
-        TimeStamp::now(),
-    )
-    .await
     .unwrap();
     tx.commit().await.unwrap();
 }

@@ -215,7 +215,7 @@ pub async fn batch_apply(pool: &SqlitePool, ids: &[i64], op: &str) -> Result<(),
 /// `ids` 必须是**全集**(由呈现层校验:越集/重复/缺失一律 400),事务内一次写位次 ⇒
 /// 要么整序生效、要么一条不改(不会留下半排状态)。返回新序清单。
 pub async fn reorder(pool: &SqlitePool, ids: &[i64]) -> Result<Vec<IngressLine>, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     if !ids.is_empty() {
         // 写形态(PLUMBUM_V1 D5 / 审计 PB-61/81):位次是**逐行不同值** ⇒ 不适用
         // 「IN (…) 同值」折法;走本仓在册先例「临时映射表 + 单条 UPDATE」

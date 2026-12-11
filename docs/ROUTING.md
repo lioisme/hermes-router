@@ -62,27 +62,27 @@ parameters for its routes.
 Health is persisted per entity, not inferred from a binary success flag:
 
 - `channel_credentials` / `provider_credentials` have `active`, `cooling`
-  (TTL) and `disabled` states in `provider_credential_health`.
-- `physical_models` have their own `physical_model_health` with the same three
+  (TTL), `open` (TTL) and `retired` states in `provider_credential_health`.
+- Platform-model routes have `virtual_model_route_health` with the same four
   states. A model that is missing or unsupported on one upstream leg cools or
-  breaks **that physical model**, not the whole channel.
+  opens **that association only**; another platform model referencing the same
+  upstream model is unaffected. Provider-instance models have no health state.
 - Channels and endpoints keep a process-local transport circuit
   (`closed` / `open` / `half-open`) for 5xx, timeouts, parse failures and
-  unreadable envelopes. That circuit does not mutate credential or model state.
-- A credential's effective state is `disabled` when either its manual
-  `is_active` flag is off or its health row is `disabled`. `cooling` is skipped
-  until its deadline; `disabled` is skipped permanently until an operator
-  resets and validates it.
+  unreadable envelopes. That circuit does not mutate credential or route state.
+- Manual disable means `retired`; manual enable validates first and resets the
+  row to `active` on success. `cooling`/`open` are skipped until their deadline;
+  `retired` is skipped permanently until an operator resets it.
 
 The failure matrix is documented in [CREDENTIALS.md](CREDENTIALS.md). In short:
-401/403 disable the credential; 402/insufficient quota blocks the account or
-disables the credential; 429 cools the credential; a missing model cools the
-physical model; 5xx/transport degrade the endpoint/channel; client errors write
-no health at all.
+401/403 retire the credential; 402/insufficient quota opens the account or
+credential; 429 cools the credential; a missing model cools the route
+association; 5xx/transport degrade the endpoint/channel; client errors write no
+health at all.
 
-Cooling is linear by default (`N, 2N, 3N, …`) and escalates to `disabled` after
-`resilience_max_cooldowns` consecutive episodes. The values are configurable;
-see [CONFIGURATION.md](CONFIGURATION.md).
+Cooling is linear by default (`N, 2N, 3N, …`) and escalates to `open` after
+`resilience_max_cooldowns` consecutive episodes; repeated opens retire the
+entity. The values are configurable; see [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Balance gate and holds
 

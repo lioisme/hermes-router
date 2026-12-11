@@ -13,16 +13,28 @@
  */
 
 import { numberLocale } from './locale'
+import { tokenUnitMode } from './tokenUnits'
 import { EMPTY_VALUE } from './format'
 
-/** 缩写阶梯唯一声明位。单位取拉丁 K/M/B/T 并**刻意不随语种**(NU-02 在册决定,
- *  理由与实测见 `ladder` 注记)。 */
-const UNITS = [
+/** 英文制式阶梯(K/M/B/T)。 */
+const UNITS_EN = [
   { div: 1e3, suffix: 'K' },
   { div: 1e6, suffix: 'M' },
   { div: 1e9, suffix: 'B' },
   { div: 1e12, suffix: 'T' },
 ] as const
+
+/** 中文制式阶梯(千/万/亿/万亿,按 10^4 分节)。 */
+const UNITS_ZH = [
+  { div: 1e3, suffix: '千' },
+  { div: 1e4, suffix: '万' },
+  { div: 1e8, suffix: '亿' },
+  { div: 1e12, suffix: '万亿' },
+] as const
+
+function unitsFor(mode: 'en' | 'zh'): readonly { div: number, suffix: string }[] {
+  return mode === 'zh' ? UNITS_ZH : UNITS_EN
+}
 
 /** 缩写档的数字部分唯一写法:制式与尾零一并交 Intl(NU-01)。
  *  旧形态 `toFixed(n)` + 手写 `trimZeros` 有两条硬伤 —— ① `toFixed` 恒产小数点 `.`,
@@ -43,10 +55,10 @@ function compact(value: number, digits: number): string {
  * 单位化」正面冲突。K/M/B/T 在此是**计量单位记号**,与 `kg`/`ms` 同列,
  * 不属 DA-03 那类「没翻译的词」。
  */
-function ladder(value: number, from: number, digits: number): string {
+function ladder(value: number, from: number, digits: number, units: readonly { div: number, suffix: string }[]): string {
   const abs = Math.abs(value)
   let cap: { div: number, suffix: string } | undefined
-  for (const unit of UNITS) {
+  for (const unit of units) {
     if (unit.div < from) continue
     cap = unit
     if (abs < unit.div * 999.5) return `${compact(value / unit.div, digits)}${unit.suffix}`
@@ -60,9 +72,11 @@ function ladder(value: number, from: number, digits: number): string {
  *  ZENITH_V1 D3:null/undefined/NaN → '0'(数值禁 null 占位,加载态用 Skeleton) */
 export function formatQty(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '0'
-  // 起缩点 1e6 是 UI_V4 D1 的字面阈值(未到 1e6 一律读全值)
-  if (Math.abs(value) < 1e6) return compact(value, 3)
-  return ladder(value, 1e6, 3)
+  const mode = tokenUnitMode.value
+  // 英文起缩点 1e6(UI_V4 D1);中文从 1e4 起缩(万)。
+  const from = mode === 'zh' ? 1e4 : 1e6
+  if (Math.abs(value) < from) return compact(value, 3)
+  return ladder(value, from, 3, unitsFor(mode))
 }
 
 /** 轴刻度单位轨(VANTAGE_V1 D2,业主要求②):折线图 Y 轴一律带单位缩写,
@@ -73,7 +87,7 @@ export function formatAxisQty(value: number): string {
   if (!Number.isFinite(value)) return ''
   // 起缩点取 999.5 而非 1000:1 位小数下 999.6 必须升成 `1K`,禁写出四位串
   if (Math.abs(value) < 999.5) return compact(value, 1)
-  return ladder(value, 1e3, 1)
+  return ladder(value, 1e3, 1, unitsFor(tokenUnitMode.value))
 }
 
 /** WO-149 令③(业主令③):字节量轨 —— 流量 KPI 卡专用。1024 进制

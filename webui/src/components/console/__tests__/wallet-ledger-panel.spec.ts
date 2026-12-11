@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mountInHost } from '@/tests/host'
-import { platformAccountApi } from '@/api'
+import { paymentAdminApi } from '@/api'
 import { t } from '@/locales'
 import type { AdminWalletTransaction } from '@/api'
 
@@ -16,16 +16,16 @@ vi.mock('@/api', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/api')>()
   return {
     ...original,
-    platformAccountApi: {
-      ...original.platformAccountApi,
-      allTransactions: vi.fn(),
+    paymentAdminApi: {
+      ...original.paymentAdminApi,
+      allWalletTransactions: vi.fn(),
     },
   }
 })
 
-import PlatformWalletLedgerPanel from '@/components/console/PlatformWalletLedgerPanel.vue'
+import WalletLedgerPanel from '@/components/console/WalletLedgerPanel.vue'
 
-const mocked = vi.mocked(platformAccountApi.allTransactions)
+const mocked = vi.mocked(paymentAdminApi.allWalletTransactions)
 
 function row(overrides: Partial<AdminWalletTransaction> = {}): AdminWalletTransaction {
   return {
@@ -47,7 +47,7 @@ afterEach(() => {
   mocked.mockReset()
 })
 
-describe('PlatformWalletLedgerPanel(WO-129 令⑤)', () => {
+describe('WalletLedgerPanel', () => {
   it('挂载即拉取并呈现用户/类型/带符号金额;username 缺席回退 user_id', async () => {
     mocked.mockResolvedValue({
       transactions: [
@@ -58,7 +58,7 @@ describe('PlatformWalletLedgerPanel(WO-129 令⑤)', () => {
       page: 1,
       page_size: 50,
     })
-    const w = mountInHost(PlatformWalletLedgerPanel)
+    const w = mountInHost(WalletLedgerPanel)
     await vi.waitFor(() => expect(mocked).toHaveBeenCalled())
     await vi.waitFor(() => {
       expect(w.text()).toContain('alice')
@@ -72,7 +72,7 @@ describe('PlatformWalletLedgerPanel(WO-129 令⑤)', () => {
 
   it('用户名筛选下推服务端并回第一页;空命中出空态', async () => {
     mocked.mockResolvedValue({ transactions: [], total: 0, page: 1, page_size: 50 })
-    const w = mountInHost(PlatformWalletLedgerPanel)
+    const w = mountInHost(WalletLedgerPanel)
     await vi.waitFor(() => expect(mocked).toHaveBeenCalled())
     mocked.mockClear()
     const input = w.find('input[data-testid="platform-ledger-search"]')

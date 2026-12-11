@@ -190,7 +190,7 @@ pub async fn create(
             "master secret unavailable; mail sender cannot be stored".into(),
         ));
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "INSERT INTO mail_senders (label, host, port, username, password_cipher, from_address, tls, is_enabled, created_at, updated_at) \
          VALUES (?, ?, ?, ?, X'', ?, ?, ?, ?, ?)",

@@ -19,6 +19,8 @@ import type {
   PaymentOrdersEnvelope,
   PaymentAttemptsEnvelope,
   MintRequestsEnvelope,
+  MintRequestEnvelope,
+  AdminWalletTransactionsEnvelope,
 } from '../types'
 
 export interface PaymentProviderInput {
@@ -125,11 +127,30 @@ export const paymentAdminApi = {
     return data.withdrawal
   },
 
-  // ── LAWRENCIUM_V1 D8:铸币待批单(双人复核;平台账户资金总览消费 pending 计数)──
+  // ── LAWRENCIUM_V1 D8:铸币待批单(双人复核)──
   async listMintRequests(status: string | undefined, page: number, pageSize: number, signal?: AbortSignal): Promise<MintRequestsEnvelope> {
     const qs = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
     if (status) qs.set('status', status)
     const { data } = await http.get<MintRequestsEnvelope>(`${endpoints.adminMintRequests}?${qs}`, { signal })
+    return data
+  },
+  async approveMintRequest(id: number): Promise<MintRequestEnvelope> {
+    const { data } = await http.post<MintRequestEnvelope>(endpoints.adminMintRequestApprove(id))
+    return data
+  },
+  async rejectMintRequest(id: number): Promise<MintRequestEnvelope> {
+    const { data } = await http.post<MintRequestEnvelope>(endpoints.adminMintRequestReject(id))
+    return data
+  },
+  // ── 全站用户钱包流水(管理面)──
+  async allWalletTransactions(params: { page?: number, pageSize?: number, kind?: string, q?: string } = {}): Promise<AdminWalletTransactionsEnvelope> {
+    const qs = new URLSearchParams({
+      page: String(params.page ?? 1),
+      page_size: String(params.pageSize ?? 50),
+    })
+    if (params.kind) qs.set('kind', params.kind)
+    if (params.q) qs.set('q', params.q)
+    const { data } = await http.get<AdminWalletTransactionsEnvelope>(`${endpoints.adminWalletTransactions}?${qs}`)
     return data
   },
 }

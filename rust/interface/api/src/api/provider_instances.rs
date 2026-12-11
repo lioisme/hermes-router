@@ -78,11 +78,6 @@ pub fn admin_routes() -> Router<BusinessState> {
             "/admin/instance-models/{id}/references",
             get(list_instance_model_references),
         )
-        // TELLURIUM_V1:上游模型健康人工解除(cooling/disabled → active)。
-        .route(
-            "/admin/instance-models/{id}/health/reset",
-            post(reset_instance_model_health),
-        )
         // CALIFORNIUM_V1 D2(CF-05):批量启停/改价(单事务 set-based)
         .route("/admin/instance-models/batch", post(batch_instance_models))
 }
@@ -1068,7 +1063,14 @@ async fn reset_instance_cooldowns(
         crate::db::provider_credential_health::reset(&app.pool, credential.id, now).await?;
     }
     for model in crate::db::physical_models::list_for_channel(&app.pool, row.channel_id).await? {
-        crate::db::physical_model_health::reset(&app.pool, model.id, now).await?;
+        let routes: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM virtual_model_routes WHERE physical_model_id = ?")
+                .bind(model.id)
+                .fetch_all(&app.pool)
+                .await?;
+        for route_id in routes {
+            crate::db::virtual_model_route_health::reset(&app.pool, route_id, now).await?;
+        }
     }
     Ok(Json(json!({ "reset": true, "instance_id": row.id })))
 }
@@ -1627,7 +1629,6 @@ async fn list_all_instance_models(
         offset,
     )
     .await?;
-    let health = model_health_map(&app, rows.iter().map(|m| m.id)).await?;
     let out: Vec<Value> = rows
         .iter()
         .map(|m| {
@@ -1650,7 +1651,6 @@ async fn list_all_instance_models(
                 "model_vendor_name": mv_name,
                 "is_active": m.is_active != 0,
                 "referenced_by": m.referenced_by,
-                "health": model_health_json(health.get(&m.id)),
             })
         })
         .collect();
@@ -1687,7 +1687,6 @@ async fn list_instance_models(
     let (rows, total) =
         provider_instances::list_models_paged(&app.pool, id, q.q.as_deref(), limit, offset).await?;
     let refs = provider_instances::model_ref_counts(&app.pool, id).await?;
-    let health = model_health_map(&app, rows.iter().map(|m| m.id)).await?;
     let out: Vec<Value> = rows
         .iter()
         .map(|m| {
@@ -1703,7 +1702,6 @@ async fn list_instance_models(
                 "model_vendor_name": mv_name,
                 "is_active": m.is_active != 0,
                 "referenced_by": refs.get(&m.id).copied().unwrap_or(0),
-                "health": model_health_json(health.get(&m.id)),
             })
         })
         .collect();
@@ -1779,51 +1777,6 @@ struct UpdateInstanceModelRequest {
     /// NOBELIUM_V1 D3:上游模型零参数 —— 唯一可写位 = 启停。
     #[serde(default)]
     is_active: Option<bool>,
-}
-
-async fn model_health_map(
-    app: &BusinessState,
-    ids: impl IntoIterator<Item = i64>,
-) -> Result<
-    std::collections::HashMap<i64, crate::db::physical_model_health::ModelHealthSnapshot>,
-    GatewayError,
-> {
-    let ids: Vec<i64> = ids.into_iter().collect();
-    Ok(crate::db::physical_model_health::snapshots(&app.pool, &ids).await?)
-}
-
-fn model_health_json(h: Option<&crate::db::physical_model_health::ModelHealthSnapshot>) -> Value {
-    json!({
-        "state": h.map(|h| h.state.as_str()).unwrap_or("active"),
-        "reason": h.map(|h| h.reason.as_str()).unwrap_or(""),
-        "cooldown_until": h.and_then(|h| h.cooldown_until),
-        "failure_streak": h.map(|h| h.failure_streak).unwrap_or(0),
-        "cooldown_count": h.map(|h| h.cooldown_count).unwrap_or(0),
-        "last_success_at": h.and_then(|h| h.last_success_at),
-    })
-}
-
-/// `POST /admin/instance-models/{id}/health/reset`(TELLURIUM_V1):
-/// 人工解除该上游模型的冷却/熔断并清零连续计数。
-async fn reset_instance_model_health(
-    State(app): State<BusinessState>,
-    _admin: AdminContext,
-    Path(id): Path<i64>,
-) -> Result<Json<Value>, GatewayError> {
-    let row = crate::db::physical_models::find_by_id(&app.pool, id)
-        .await?
-        .ok_or_else(GatewayError::admin_not_found)?;
-    crate::db::physical_model_health::reset(
-        &app.pool,
-        id,
-        hermes_core_primitives::time::now_epoch(),
-    )
-    .await?;
-    Ok(Json(json!({
-        "reset": true,
-        "physical_model_id": row.model_uid,
-        "health": { "state": "active" },
-    })))
 }
 
 /// `PATCH /admin/instance-models/{id}`(RADON D5 启停;NOBELIUM D3 起上游零参数,

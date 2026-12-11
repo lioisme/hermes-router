@@ -168,7 +168,7 @@ pub struct NewApiKey<'a> {
 /// PORTAL_V1 §6.1)。`master_secret` 为空 → Err(PORTAL_V2 D2 零兼容:
 /// 绝不产出不可回看的 NULL 密文行;端点层前置守卫映射 503)。
 pub async fn create(pool: &SqlitePool, new: NewApiKey<'_>) -> sqlx::Result<ApiKeyRow> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let row = create_in_tx(&mut tx, new).await?;
     tx.commit().await?;
     Ok(row)
@@ -279,7 +279,7 @@ pub async fn rename(pool: &SqlitePool, user_id: &str, id: i64, name: &str) -> sq
 /// CURIUM D5(CU-12):删除与归因同步并入**同一事务**(提交后另起事务的旧形态
 /// 留崩溃窗)。返回是否实际删除。
 pub async fn hard_delete(pool: &SqlitePool, user_id: &str, id: i64) -> sqlx::Result<bool> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let result = sqlx::query("DELETE FROM api_keys WHERE id = ? AND user_id = ?")
         .bind(id)
         .bind(user_id)

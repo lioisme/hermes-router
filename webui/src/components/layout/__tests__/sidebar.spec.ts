@@ -143,7 +143,6 @@ describe('AppSidebar 分组与折叠形态 (CAESIUM_V1 D11/D14)', () => {
     const general = indexesIn(html, t('nav.generalSection'), null, [
       t('nav.adminUsers'),
       t('nav.adminRedeemCodes'),
-      t('nav.platformAccount'),
       t('nav.payments'),
       t('nav.systemSettings'),
     ])

@@ -734,23 +734,9 @@ pub async fn fund_wallet(pool: &SqlitePool, user_id: &str, micros: i64) {
     // PLUTONIUM_V1 压力冒烟整改(P0-01):夹具注资必须与生产同口径(钱包 + 复式
     // 账本同事务同额),否则夹具用户的消费扣款只在旧钱包生效、账本腿回滚 ——
     // 测到的不是生产路径。对冲账户 = PLATFORM_EQUITY(与 091 期初背书同语义)。
-    // UNTRITRIUM_V1 D1(令①):夹具同样不得破坏全站守恒 —— 先给平台注资
-    // (外部资本金),再由平台账户出账给用户(等价真实充值/调账链)。
+    // 夹具注资 = 用户钱包 + 账本 USER_WALLET 腿;平台侧无独立钱包。
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    hermes_router_gateway::db::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_gateway::db::platform_wallet::PlatformEntryKind::Inject,
-        micros,
-        "external",
-        None,
-        "inject",
-        None,
-        "fixture capital",
-        hermes_router_gateway::db::TimeStamp::now(),
-    )
-    .await
-    .unwrap();
-    let row = hermes_router_gateway::db::wallet::adjust_with_ledger_tx(
+    hermes_router_gateway::db::wallet::adjust_with_ledger_tx(
         &mut tx,
         user_id,
         micros,
@@ -764,19 +750,6 @@ pub async fn fund_wallet(pool: &SqlitePool, user_id: &str, micros: i64) {
     )
     .await
     .unwrap()
-    .unwrap();
-    hermes_router_gateway::db::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_gateway::db::platform_wallet::PlatformEntryKind::Transfer,
-        -micros,
-        "user",
-        Some(user_id),
-        "wallet_adjust",
-        Some(&row.id.to_string()),
-        "fixture pairing",
-        hermes_router_gateway::db::TimeStamp::now(),
-    )
-    .await
     .unwrap();
     tx.commit().await.unwrap();
 }

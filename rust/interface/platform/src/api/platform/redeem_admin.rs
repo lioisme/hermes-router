@@ -182,14 +182,12 @@ async fn create_redeem_codes(
                 .with_code("mint_daily_cap_exceeded"),
         );
     }
-    // UNTRITRIUM_V1 D1(第一百三十一次业主令①):**铸造即备付** —— 平台账户必须
-    // 能承担本批备付冻结(count × value × max_uses;守恒律:兑换码由平台账户
-    // 出账,不是凭空铸币)。预检给管理端明确 422;事务内守卫仍兜并发竞态。
-    let platform_balance =
-        hermes_router_commerce::platform_wallet::balance(&app.pool).await? as i128;
-    let negative_limit =
-        hermes_router_commerce::platform_wallet::negative_limit(&app.pool).await? as i128;
-    if platform_balance - batch_total < -negative_limit {
+    // **铸造即备付** —— 平台权益科目必须能承担本批备付冻结
+    // (count × value × max_uses;守恒律:兑换码不是凭空铸币)。预检给管理端
+    // 明确 422;事务内账本守卫仍兜并发竞态。平台侧只有复式科目，无独立钱包。
+    let (equity_balance, negative_limit) =
+        hermes_router_commerce::wallet::platform_equity_backing(&app.pool).await?;
+    if equity_balance as i128 - batch_total < -(negative_limit as i128) {
         return Err(platform_insufficient_backing());
     }
     // 100 bit 熵下唯一冲突概率不可达;重试兜底(全部换码重插,单条 set-based 原子)。

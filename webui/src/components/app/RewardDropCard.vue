@@ -30,7 +30,10 @@ const props = withDefaults(defineProps<{
   disabled: false,
 })
 
-const emit = defineEmits<{ (e: 'claim'): void }>()
+const emit = defineEmits<{
+  (e: 'claim'): void
+  (e: 'view-gates'): void
+}>()
 
 const title = computed(() => {
   const names = props.drop.rewards.map(r => r.title || t('marketing.unnamedReward'))
@@ -132,29 +135,17 @@ function activate() {
         aria-live="polite"
       >{{ state === 'revealed' ? t('rewards.claimed') : '' }}</span>
     </Button>
-    <!-- 未达成门槛 = 卡外折叠区(不把 button 嵌进 button)。 -->
-    <details
-      v-if="unmetGates.length"
-      class="reward-card__unmet mt-2 rounded-md border bg-muted px-3 py-2 text-xs"
-      data-testid="reward-drop-unmet"
+    <!-- 门槛详情走对话框(卡外按钮,不把 button 嵌进 button)。 -->
+    <Button
+      v-if="variant === 'tile' && drop.gates.length"
+      variant="ghost"
+      size="sm"
+      class="mt-2"
+      data-testid="reward-drop-gates"
+      @click="emit('view-gates')"
     >
-      <summary class="cursor-pointer text-muted-foreground">
-        {{ t('rewards.unmetGatesCount', { n: unmetGates.length }) }}
-      </summary>
-      <ul class="mt-1 flex flex-col gap-1">
-        <li
-          v-for="gate in unmetGates"
-          :key="gate.id"
-          class="flex flex-col"
-        >
-          <span class="font-medium">{{ gate.title || gate.code }}</span>
-          <span v-if="gate.description" class="text-muted-foreground">{{ gate.description }}</span>
-          <span class="text-muted-foreground tabular-nums">
-            {{ gate.progress.known ? `${gate.progress.current}/${gate.progress.target ?? 0}` : t('rewards.progressUnknown') }}
-          </span>
-        </li>
-      </ul>
-    </details>
+      {{ t('rewards.viewGates', { n: String(drop.gates.length) }) }}
+    </Button>
   </div>
 </template>
 

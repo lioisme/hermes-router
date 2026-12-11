@@ -78,13 +78,22 @@ render the specific unmet condition rather than a generic "not eligible".
 
 Some facts can only be checked against an external service at claim time (for
 example GitHub Star). The task/drop list marks such a gate with
-`verification_required: true` when the user has a stored binding token; the
-claim button stays available and the claim endpoint performs the authoritative
-check. Without the binding token the gate is blocked and the UI points the user
-to the binding action (`action: "binding_token"`). A known failed gate always
-blocks; `claimable` is never true in that case.
+`verification_required: true` when the user has a **usable** binding token
+(present and decryptable); the claim button stays available and the claim
+endpoint performs the authoritative check. Without a usable token the gate is
+blocked and the UI points the user to `action: "binding_token"`, which now means
+"re-authorize with the provider" rather than "inspect a token". A missing,
+expired, revoked or unreadable token is treated as stale binding material: the
+bad row is cleared and the user is sent through the provider login again. The
+claim response never surfaces a raw token/decryption error. A known failed gate
+always blocks; `claimable` is never true in that case.
 
 ## Validation
+
+Every successful OAuth login refreshes the stored provider profile snapshot
+(username, email, provider creation time, raw profile, `synced_at`) and the
+binding token. Re-authorizing the same provider account updates the existing
+identity instead of failing with `oauth_already_linked`.
 
 Admin create/update validates the configuration before storing it:
 

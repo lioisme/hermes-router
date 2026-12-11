@@ -18,9 +18,8 @@
 //! schema:全仓唯一基线 = `rust/db/schema_baseline.sql`(UNQUADBIUM 令③压扁,零迁移)。
 
 pub mod billing;
-// 兑换码备付(铸造冻结/核销/回笼;与平台钱包同事务配对)
+// 兑换码备付(铸造冻结/核销/回笼;复式账本同事务)
 pub mod idempotency;
-pub mod platform_wallet;
 pub mod receivable;
 pub mod redeem_code;
 pub mod redeem_escrow;

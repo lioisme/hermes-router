@@ -409,7 +409,10 @@ pub async fn run_sync_with_provenance(
         ..Default::default()
     };
     outcome.partial_source = partial_source_count(entries);
-    let mut tx = pool.begin().await.map_err(|e| SyncError(e.to_string()))?;
+    let mut tx = pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(|e| SyncError(e.to_string()))?;
     // 写形态(PLUMBUM_V1 D5 / 审计 PB-61/PB-81):旧形态**逐 vm 一条 UPDATE**
     // (逐行不同值 ⇒ 不适用同值 `IN (…)` 折法)= N 个语句窗口,与请求路径落账争锁。
     // 折法 = 先在内存里判定,再「临时映射表 + 单条 UPDATE」——

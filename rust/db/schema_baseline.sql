@@ -2200,28 +2200,6 @@ CREATE TABLE platform_receivables (
     created_at     INTEGER NOT NULL,
     settled_at     INTEGER
 );
--- table platform_wallet
-CREATE TABLE platform_wallet (
-    id                    INTEGER PRIMARY KEY CHECK (id = 1),
-    balance_micros        INTEGER NOT NULL DEFAULT 0,
-    negative_limit_micros INTEGER NOT NULL DEFAULT 0 CHECK (negative_limit_micros >= 0),
-    updated_at            INTEGER NOT NULL
-);
-INSERT INTO platform_wallet (id, balance_micros, negative_limit_micros, updated_at) VALUES (1, 0, 10000000000, 1795337123);
--- platform_wallet: 1 rows
--- table platform_wallet_transactions
-CREATE TABLE "platform_wallet_transactions" (
-    id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind              TEXT NOT NULL CHECK (kind IN ('inject', 'revenue', 'withdraw', 'adjust', 'fee', 'escrow', 'transfer')),
-    amount_micros     INTEGER NOT NULL CHECK (amount_micros != 0),
-    balance_after     INTEGER NOT NULL,
-    counterparty_kind TEXT NOT NULL CHECK (counterparty_kind IN ('user', 'external', 'platform')),
-    counterparty_id   TEXT,
-    ref_kind          TEXT NOT NULL DEFAULT '',
-    ref_id            TEXT,
-    memo              TEXT NOT NULL DEFAULT '',
-    created_at        INTEGER NOT NULL
-);
 -- table price_sync_runs
 CREATE TABLE price_sync_runs (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2265,36 +2243,41 @@ CREATE TABLE "provider_credentials" (
                           CHECK (visibility IN ('private','public'))
 );
 -- table provider_credential_health
--- TELLURIUM H2.2:凭证服役状态持久化(disabled/retired 永不选中;cooling 带到期)。
--- 25:四态收敛为三态(retired 折叠进 disabled);cooldown_count 支撑连续冷却熔断。
+-- 四态唯一事实:active(服役)/ cooling(冷却,TTL)/ open(熔断,TTL)/ retired(退役)。
+-- cooldown_count 支撑冷却升级;open_count 支撑熔断升级到退役。
 CREATE TABLE provider_credential_health (
     credential_id   INTEGER PRIMARY KEY REFERENCES channel_credentials(id) ON DELETE CASCADE,
     state           TEXT NOT NULL DEFAULT 'active'
-                    CHECK (state IN ('active','cooling','disabled')),
+                    CHECK (state IN ('active','cooling','open','retired')),
     reason          TEXT NOT NULL DEFAULT '',
     cooldown_until  INTEGER,
     failure_streak  INTEGER NOT NULL DEFAULT 0 CHECK (failure_streak >= 0),
     last_success_at INTEGER,
-    updated_at      INTEGER NOT NULL, cooldown_count INTEGER NOT NULL DEFAULT 0 CHECK (cooldown_count >= 0), last_failure_at INTEGER
+    updated_at      INTEGER NOT NULL,
+    cooldown_count  INTEGER NOT NULL DEFAULT 0 CHECK (cooldown_count >= 0),
+    open_count      INTEGER NOT NULL DEFAULT 0 CHECK (open_count >= 0),
+    last_failure_at INTEGER
 );
 CREATE INDEX idx_provider_credential_health_state
     ON provider_credential_health(state, cooldown_until);
--- table physical_model_health
--- 25:上游模型服役状态(与凭证/渠道解耦;模型不存在只熔断该 physical model)。
-CREATE TABLE physical_model_health (
-    physical_model_id INTEGER PRIMARY KEY REFERENCES physical_models(id) ON DELETE CASCADE,
-    state             TEXT NOT NULL DEFAULT 'active'
-                      CHECK (state IN ('active','cooling','disabled')),
-    reason            TEXT NOT NULL DEFAULT '',
-    cooldown_until    INTEGER,
-    failure_streak    INTEGER NOT NULL DEFAULT 0 CHECK (failure_streak >= 0),
-    cooldown_count    INTEGER NOT NULL DEFAULT 0 CHECK (cooldown_count >= 0),
-    last_success_at   INTEGER,
-    last_failure_at   INTEGER,
-    updated_at        INTEGER NOT NULL
+-- table virtual_model_route_health
+-- 健康对平台模型的关联路由负责(上游模型对平台模型负责);同一上游模型被多个
+-- 平台模型引用时,只影响实际命中的那条关联。
+CREATE TABLE virtual_model_route_health (
+    route_id        INTEGER PRIMARY KEY REFERENCES virtual_model_routes(id) ON DELETE CASCADE,
+    state           TEXT NOT NULL DEFAULT 'active'
+                    CHECK (state IN ('active','cooling','open','retired')),
+    reason          TEXT NOT NULL DEFAULT '',
+    cooldown_until  INTEGER,
+    failure_streak  INTEGER NOT NULL DEFAULT 0 CHECK (failure_streak >= 0),
+    cooldown_count  INTEGER NOT NULL DEFAULT 0 CHECK (cooldown_count >= 0),
+    open_count      INTEGER NOT NULL DEFAULT 0 CHECK (open_count >= 0),
+    last_success_at INTEGER,
+    last_failure_at INTEGER,
+    updated_at      INTEGER NOT NULL
 );
-CREATE INDEX idx_physical_model_health_state
-    ON physical_model_health(state, cooldown_until);
+CREATE INDEX idx_virtual_model_route_health_state
+    ON virtual_model_route_health(state, cooldown_until);
 -- table provider_instances
 CREATE TABLE "provider_instances" (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3357,10 +3340,6 @@ CREATE INDEX idx_physical_models_instance_scope
     ON physical_models(channel_id, is_active, vendor_model_id);
 -- index idx_physical_models_uid
 CREATE UNIQUE INDEX idx_physical_models_uid ON physical_models(model_uid);
--- index idx_platform_wallet_tx_created
-CREATE INDEX idx_platform_wallet_tx_created ON platform_wallet_transactions (created_at DESC);
--- index idx_platform_wallet_tx_ref
-CREATE INDEX idx_platform_wallet_tx_ref ON platform_wallet_transactions (ref_kind, ref_id);
 -- index idx_pm_vendor
 CREATE UNIQUE INDEX idx_pm_vendor ON physical_models(channel_id, vendor_model_id);
 -- index idx_price_sync_runs_source_time
@@ -3499,18 +3478,6 @@ CREATE INDEX wallet_topups_user_created   ON wallet_topups(user_id, created_at D
 CREATE INDEX idx_wallet_topups_pending_user ON wallet_topups(user_id) WHERE status = 'pending';
 -- index idx_archive_runs_table
 CREATE INDEX idx_archive_runs_table ON archive_runs(table_name, id DESC);
--- trigger platform_wallet_tx_no_delete
-CREATE TRIGGER platform_wallet_tx_no_delete
-BEFORE DELETE ON platform_wallet_transactions
-BEGIN
-    SELECT RAISE(ABORT, 'platform_wallet_transactions is append-only');
-END;
--- trigger platform_wallet_tx_no_update
-CREATE TRIGGER platform_wallet_tx_no_update
-BEFORE UPDATE ON platform_wallet_transactions
-BEGIN
-    SELECT RAISE(ABORT, 'platform_wallet_transactions is append-only');
-END;
 -- trigger wallet_tx_no_delete
 CREATE TRIGGER wallet_tx_no_delete
 BEFORE DELETE ON wallet_transactions

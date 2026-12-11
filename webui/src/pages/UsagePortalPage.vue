@@ -68,28 +68,40 @@ const kpiHandle = useAsyncData(async (signal) => {
   return gatewayApi.usageSummaryRange(usageFilters({}), signal)
 })
 
+/** 平均 RPM/TPM 口径 = 近 30 天(业主 2026-12-11 确认):总请求/总 Token ÷ 30×1440。 */
+const AVG_WINDOW_DAYS = 30
+const avgWindow = computed(() => {
+  const cutoff = new Date()
+  cutoff.setDate(cutoff.getDate() - (AVG_WINDOW_DAYS - 1))
+  const from = localYmd(cutoff)
+  const rows = (daily13Handle.data.value ?? []).filter(r => r.date >= from)
+  const calls = rows.reduce((n, r) => n + r.calls, 0)
+  const tokens = rows.reduce((n, r) => n + r.total_tokens, 0)
+  const minutes = AVG_WINDOW_DAYS * 24 * 60
+  return { rpm: calls / minutes, tpm: tokens / minutes }
+})
+
 const kpiItems = computed<StatItem[]>(() => {
   // WO-152 追加(业主):五卡**恒有骨架/恒有占位** —— 旧形数据未到返回空数组,
   // 骨架 `v-for="i in kpiItems.length"` 跟着 0 枚 ⇒ 五板块整段消失到数据返回。
   // 现构造上恒 5 项(无数据时值 = —),加载态骨架 / 就绪态卡片同数。
   const raw = kpiHandle.data.value
   const s = raw ? summaryCallSide(raw) : undefined
-  // WO-141 令⑦:五卡 = 累计请求数 / 累计 Token / 峰值 Token / 成功率 / 活跃天数。
-  // UNQUADQUADIUM 令③:hint 一律携**有效数据**(构成/计数/参照值),
-  // 弃口径解释/方法论文案(业主:用户不是傻子)。
+  // 六卡 = 累计请求数 / 成功率 / 累计 Token / 平均 RPM / 平均 TPM / 活跃天数。
+  // 峰值放总数的 tooltip(不再单列峰值卡,文案不用冒号)。
   const daily = daily13Handle.data.value ?? []
   const lastActive = daily
     .filter(r => r.calls > 0)
     .map(r => r.date)
     .sort()
     .at(-1)
-  const avgPerDay = s && s.active_days > 0 ? s.total_tokens / s.active_days : null
   // 成功率分母(平台责任请求数)= 成功 ÷ 成功率(可复算即给值)
   const denom =
     s != null && s.success_rate != null && s.success_rate > 0
       ? Math.round((s.success_count ?? 0) / s.success_rate)
       : null
   const qty = (v: number | undefined): string => (s ? formatQty(v) : EMPTY_VALUE)
+  const avg = avgWindow.value
   return [
     {
       label: t('usageKpi.kpiRequests'),
@@ -113,10 +125,12 @@ const kpiItems = computed<StatItem[]>(() => {
             t('adminUsage.hintTokensInput', { n: formatQty(s.prompt_tokens) }),
             t('adminUsage.hintTokensOutput', { n: formatQty(s.completion_tokens) }),
             t('adminUsage.hintTokensCached', { n: formatQty(s.cached_tokens) }),
+            t('usageKpi.hintPeakTokens', { n: formatQty(s.peak_tokens) }),
           ]
         : undefined,
     },
-    { label: t('usageKpi.kpiPeakTokens'), value: qty(s?.peak_tokens), hint: avgPerDay == null ? undefined : t('usageKpi.hintPeakTokens', { n: formatQty(Math.round(avgPerDay)) }) },
+    { label: t('usageKpi.kpiAvgRpm'), value: s ? formatNumber(Number(avg.rpm.toFixed(2))) : EMPTY_VALUE, hint: t('usageKpi.hintAvgWindow', { days: String(AVG_WINDOW_DAYS) }) },
+    { label: t('usageKpi.kpiAvgTpm'), value: s ? formatQty(Math.round(avg.tpm)) : EMPTY_VALUE, hint: t('usageKpi.hintAvgWindow', { days: String(AVG_WINDOW_DAYS) }) },
     { label: t('usageKpi.kpiActiveDays'), value: s ? formatNumber(s.active_days) : EMPTY_VALUE, hint: lastActive == null ? undefined : t('usageKpi.hintActiveDays', { date: lastActive }) },
   ]
 })
@@ -200,6 +214,7 @@ function copyDiagnostics(): void {
         :items="kpiItems"
         :loading="kpiHandle.phase.value === 'loading'"
         :skeleton-count="kpiItems.length"
+        :columns="3"
       />
       <LoadingOverlay :active="kpiHandle.loadedOnce.value && kpiHandle.loading.value" />
     </div>

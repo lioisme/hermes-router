@@ -29,7 +29,7 @@ import { credentialAcquisitionLabel, credentialAcquisitionVisual } from '@/lib/d
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardHeader } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -204,8 +204,10 @@ function healthLabel(h?: EntityHealthDto): string {
   switch (h?.state) {
     case 'cooling':
       return t('health.cooling')
-    case 'disabled':
-      return t('health.disabled')
+    case 'open':
+      return t('health.open')
+    case 'retired':
+      return t('health.retired')
     default:
       return t('health.active')
   }
@@ -214,12 +216,11 @@ function healthLabel(h?: EntityHealthDto): string {
 function healthDetail(h?: EntityHealthDto): string {
   if (!h) return ''
   const reason = h.reason ? ` · ${h.reason}` : ''
-  if (h.state === 'cooling') {
+  if (h.state === 'cooling' || h.state === 'open') {
     const until = h.cooldown_until ? formatEpochSeconds(h.cooldown_until) : EMPTY_VALUE
     return `${t('health.until', { time: until })}${reason}`
   }
-  if (h.state === 'disabled') return `${t('health.disabled')}${reason}`
-  return ''
+  return h.state === 'retired' ? `${t('health.retired')}${reason}` : ''
 }
 
 async function toggle(row: ProviderCredential, active: boolean) {
@@ -303,55 +304,55 @@ async function submitRename() {
   <div class="flex flex-col gap-6">
     <PageHeader :title="t('provider.myCredentials')" :subtitle="t('provider.myCredentialsSubtitle')" />
 
-    <!-- UNHEXBIUM W1(令①):筛选与主操作同住 FilterBar(筛选 → 搜索 → 动作);
-         旧形态「创建住 PageHeader #actions、筛选另起一行」= 两行两处。 -->
-    <FilterBar>
-      <Select
-        :model-value="filterInstance === '' ? 'all' : String(filterInstance)"
-        @update:model-value="(v: AcceptableValue) => (filterInstance = v === 'all' ? '' : String(v))"
-      >
-        <SelectTrigger class="w-full sm:w-56 text-xs" :aria-label="t('provider.providerFilter')">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all" class="text-xs">{{ t('provider.allProviders') }}</SelectItem>
-          <!-- WO-111 G9-T2(令㉑):筛选 = 读面,不受「接受提交」开关越界禁用(正交律
-               —— 停收实例的存量凭证仍可筛选查看);整停实例挂停用徽标如实呈现。 -->
-          <SelectItem
-            v-for="i in instances"
-            :key="i.id"
-            :value="String(i.id)"
-            class="text-xs"
-          >
-            <!-- WO-118 令③:实例筛选下拉对齐创建对话框(实例 = 驱动图标) -->
-            <span class="inline-flex items-center gap-2">
-              <DriverIcon
-                :icon-key="i.icon_key ?? null"
-                :label="providerName(i)"
-                size="size-4"
-              />
-              {{ providerName(i) }}
-              <Badge
-                v-if="i.is_active === false"
-                variant="secondary"
-                class="text-muted-foreground"
-              >
-                {{ t('status.inactive') }}
-              </Badge>
-            </span>
-          </SelectItem>
-        </SelectContent>
-      </Select>
-      <template #actions>
-        <Button :disabled="instances.length === 0" data-testid="credential-add" @click="openCreate">
-          <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-          {{ t('provider.addCredential') }}
-        </Button>
-      </template>
-    </FilterBar>
-
     <Card>
-      <CardContent class="pt-6">
+      <CardHeader>
+        <CardAction>
+          <Button :disabled="instances.length === 0" data-testid="credential-add" @click="openCreate">
+            <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+            {{ t('provider.addCredential') }}
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent class="flex flex-col gap-3 pt-6">
+        <!-- 板块内工具栏:筛选只服务本凭证表,不放到页面级。 -->
+        <FilterBar>
+          <Select
+            :model-value="filterInstance === '' ? 'all' : String(filterInstance)"
+            @update:model-value="(v: AcceptableValue) => (filterInstance = v === 'all' ? '' : String(v))"
+          >
+            <SelectTrigger class="w-full sm:w-56 text-xs" :aria-label="t('provider.providerFilter')">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all" class="text-xs">{{ t('provider.allProviders') }}</SelectItem>
+              <!-- WO-111 G9-T2(令㉑):筛选 = 读面,不受「接受提交」开关越界禁用(正交律
+                   —— 停收实例的存量凭证仍可筛选查看);整停实例挂停用徽标如实呈现。 -->
+              <SelectItem
+                v-for="i in instances"
+                :key="i.id"
+                :value="String(i.id)"
+                class="text-xs"
+              >
+                <!-- WO-118 令③:实例筛选下拉对齐创建对话框(实例 = 驱动图标) -->
+                <span class="inline-flex items-center gap-2">
+                  <DriverIcon
+                    :icon-key="i.icon_key ?? null"
+                    :label="providerName(i)"
+                    size="size-4"
+                  />
+                  {{ providerName(i) }}
+                  <Badge
+                    v-if="i.is_active === false"
+                    variant="secondary"
+                    class="text-muted-foreground"
+                  >
+                    {{ t('status.inactive') }}
+                  </Badge>
+                </span>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </FilterBar>
         <!-- FERMIUM_V1 D6(令⑦):批量工具条(ready 态常驻;动作 = 启停/删除) -->
         <BatchToolbar
           v-if="credentialsHandle.phase.value === 'ready' && credentials.length > 0"

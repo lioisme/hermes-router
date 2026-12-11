@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import AppTooltip from '@/components/app/AppTooltip.vue'
 
 const props = withDefaults(defineProps<{
-  state: 'active' | 'cooling' | 'disabled'
+  state: 'active' | 'cooling' | 'open' | 'retired'
   label: string
   detail?: string
 }>(), {
@@ -22,6 +22,7 @@ const variant = computed<'secondary' | 'outline' | 'destructive'>(() => {
     case 'active':
       return 'secondary'
     case 'cooling':
+    case 'open':
       return 'outline'
     default:
       return 'destructive'
@@ -33,6 +34,7 @@ const tone = computed(() => {
     case 'active':
       return 'border-transparent bg-success/10 text-success-foreground'
     case 'cooling':
+    case 'open':
       return 'border-transparent bg-warning/10 text-warning-foreground'
     default:
       return ''

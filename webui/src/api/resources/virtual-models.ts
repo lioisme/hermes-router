@@ -139,4 +139,11 @@ export const virtualModelsApi = {
     )
     return boolRow(data.route)
   },
+  /** 人工解除关联模型的冷却/熔断/退役。 */
+  async resetRouteHealth(vmId: number, routeId: number): Promise<{ reset: boolean }> {
+    const { data } = await http.post<{ reset: boolean }>(
+      endpoints.adminVirtualModelRouteHealthReset(vmId, routeId),
+    )
+    return data
+  },
 }

@@ -237,65 +237,112 @@ pub async fn run_with(
     let bytes = std::fs::metadata(&path)
         .map(|m| m.len() as i64)
         .unwrap_or(0);
-    let run_id = {
+    // The export is read-only; the delete is split into short transactions so a
+    // cold archive pass never holds the single SQLite write lock for a whole
+    // 100k-row batch. Each chunk is independently durable; archive_state is
+    // advanced only after every chunk succeeded.
+    let watermark_created: i64 = sqlx::query_scalar(&format!(
+        "SELECT COALESCE(MAX(created_at), 0) FROM call_logs \
+         WHERE id <= ? AND {ARCHIVABLE}"
+    ))
+    .bind(max_id)
+    .fetch_one(pool)
+    .await?;
+    let run_id: i64 = sqlx::query_scalar(
+        "INSERT INTO archive_runs \
+         (table_name, file_path, min_id, max_id, rows, bytes, status, created_at) \
+         VALUES ('call_logs', ?, ?, ?, ?, ?, 'exported', ?) RETURNING id",
+    )
+    .bind(path.to_string_lossy().to_string())
+    .bind(min_id)
+    .bind(max_id)
+    .bind(expected)
+    .bind(bytes)
+    .bind(now)
+    .fetch_one(pool)
+    .await?;
+    const DELETE_CHUNK: i64 = 5_000;
+    let mut deleted_total = 0i64;
+    loop {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let run_id: i64 = sqlx::query_scalar(
-            "INSERT INTO archive_runs \
-             (table_name, file_path, min_id, max_id, rows, bytes, status, created_at) \
-             VALUES ('call_logs', ?, ?, ?, ?, ?, 'verified', ?) RETURNING id",
-        )
-        .bind(path.to_string_lossy().to_string())
-        .bind(min_id)
-        .bind(max_id)
-        .bind(expected)
-        .bind(bytes)
-        .bind(now)
-        .fetch_one(&mut *tx)
-        .await?;
-        let watermark_created: i64 = sqlx::query_scalar(&format!(
-            "SELECT COALESCE(MAX(created_at), 0) FROM call_logs \
-             WHERE id <= ? AND {ARCHIVABLE}"
-        ))
-        .bind(max_id)
-        .fetch_one(&mut *tx)
-        .await?;
-        sqlx::query(&format!(
-            "DELETE FROM call_matches WHERE request_id IN \
-             (SELECT request_id FROM call_logs WHERE id <= ? AND {ARCHIVABLE})"
-        ))
-        .bind(max_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(&format!(
-            "DELETE FROM call_logs WHERE id <= ? AND {ARCHIVABLE}"
-        ))
-        .bind(max_id)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("DROP TABLE IF EXISTS _archive_chunk")
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
-            "INSERT INTO archive_state \
-             (table_name, watermark_id, watermark_created_at, archived_rows, updated_at) \
-             VALUES ('call_logs', ?, ?, ?, ?) \
-             ON CONFLICT(table_name) DO UPDATE SET \
-                 watermark_id = excluded.watermark_id, \
-                 watermark_created_at = MAX(archive_state.watermark_created_at, excluded.watermark_created_at), \
-                 archived_rows = archive_state.archived_rows + excluded.archived_rows, \
-                 updated_at = excluded.updated_at",
+            "CREATE TEMP TABLE _archive_chunk (id INTEGER PRIMARY KEY, request_id TEXT NOT NULL)",
         )
-        .bind(max_id)
-        .bind(watermark_created)
-        .bind(expected)
-        .bind(now)
         .execute(&mut *tx)
         .await?;
-        sqlx::query("UPDATE archive_runs SET status = 'done', finished_at = ? WHERE id = ?")
-            .bind(now)
-            .bind(run_id)
+        let selected = sqlx::query(&format!(
+            "INSERT INTO _archive_chunk (id, request_id) \
+             SELECT id, request_id FROM call_logs \
+             WHERE id <= ? AND {ARCHIVABLE} ORDER BY id LIMIT ?"
+        ))
+        .bind(max_id)
+        .bind(DELETE_CHUNK)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if selected == 0 {
+            sqlx::query("DROP TABLE _archive_chunk")
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            break;
+        }
+        sqlx::query(
+            "DELETE FROM call_matches WHERE request_id IN \
+             (SELECT request_id FROM _archive_chunk)",
+        )
+        .execute(&mut *tx)
+        .await?;
+        let deleted =
+            sqlx::query("DELETE FROM call_logs WHERE id IN (SELECT id FROM _archive_chunk)")
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+        sqlx::query("DROP TABLE _archive_chunk")
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        run_id
-    };
+        deleted_total += deleted as i64;
+        if deleted == 0 {
+            break;
+        }
+        // Give the request/settlement writers a turn between short chunks.
+        tokio::task::yield_now().await;
+    }
+    if deleted_total != expected {
+        tracing::warn!(
+            run_id,
+            expected,
+            deleted_total,
+            "archive delete count differs from exported rows"
+        );
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "INSERT INTO archive_state \
+         (table_name, watermark_id, watermark_created_at, archived_rows, updated_at) \
+         VALUES ('call_logs', ?, ?, ?, ?) \
+         ON CONFLICT(table_name) DO UPDATE SET \
+             watermark_id = excluded.watermark_id, \
+             watermark_created_at = MAX(archive_state.watermark_created_at, excluded.watermark_created_at), \
+             archived_rows = archive_state.archived_rows + excluded.archived_rows, \
+             updated_at = excluded.updated_at",
+    )
+    .bind(max_id)
+    .bind(watermark_created)
+    .bind(expected)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE archive_runs SET status = 'done', finished_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(run_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     tracing::info!(
         run_id,
         rows = expected,

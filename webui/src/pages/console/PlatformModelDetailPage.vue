@@ -9,16 +9,16 @@
 import { computed, ref, watch } from 'vue'
 import { useTimeoutFn } from '@vueuse/core'
 import { useRoute } from 'vue-router'
-import { Inbox, Pencil, Trash2 } from 'lucide'
+import { Inbox, Pencil, RotateCcw, Trash2 } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { mergeToggleSnapshot, providerInstancesApi, virtualModelsApi } from '@/api'
-import type { ProviderInstanceModel, RouteDto } from '@/api'
+import type { EntityHealthDto, ProviderInstanceModel, RouteDto } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import { t } from '@/locales'
 import { modelTierLabel } from '@/lib/domain/modelTier'
 import { DIALOG_WIDTH } from '@/lib/dialog'
-import { EMPTY_VALUE } from '@/lib/format'
+import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
 import { formatNumber } from '@/lib/money'
 import { qualifiedName } from '@/lib/domain/qualifiedName'
 import { inactiveBadge } from '@/lib/status'
@@ -28,7 +28,7 @@ import { PageHeader } from '@/lib/components'
 import { DriverIcon } from '@/lib/components'
 import { KvRow } from '@/lib/components'
 import { PriceCell } from '@/lib/components'
-import { ModelIcon } from '@/lib/components'
+import { HealthBadge, ModelIcon } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
 import { COL } from '@/lib/columns'
 import { Button } from '@/components/ui/button'
@@ -248,6 +248,52 @@ async function toggleRoute(r: RouteDto, is_active: boolean) {
   }
 }
 
+const routeHealthBusy = ref<number | null>(null)
+
+function healthLabel(h?: EntityHealthDto): string {
+  switch (h?.state) {
+    case 'cooling':
+      return t('health.cooling')
+    case 'open':
+      return t('health.open')
+    case 'retired':
+      return t('health.retired')
+    default:
+      return t('health.active')
+  }
+}
+
+function healthDetail(h?: EntityHealthDto): string {
+  if (!h) return ''
+  const reason = h.reason ? ` · ${h.reason}` : ''
+  if (h.state === 'cooling' || h.state === 'open') {
+    const until = h.cooldown_until ? formatEpochSeconds(h.cooldown_until) : ''
+    return `${t('health.until', { time: until })}${reason}`
+  }
+  return h.state === 'retired' ? `${t('health.retired')}${reason}` : ''
+}
+
+async function resetRouteHealth(r: RouteDto) {
+  const ok = await ask({
+    title: t('health.reset'),
+    body: r.vendor_model_id,
+    confirmText: t('health.reset'),
+  })
+  if (!ok) return
+  routeHealthBusy.value = r.id
+  try {
+    await virtualModelsApi.resetRouteHealth(vmId.value, r.id)
+    notifySuccess('health.resetDone')
+    await routesHandle.run()
+  }
+  catch (e) {
+    notifyError(e)
+  }
+  finally {
+    routeHealthBusy.value = null
+  }
+}
+
 async function remove(r: RouteDto) {
   const ok = await ask({
     title: t('virtualModels.routeDeleteConfirmTitle'),
@@ -459,6 +505,7 @@ async function runRouteBatch(kind: 'enable' | 'disable' | 'delete'): Promise<voi
                 {{ t('virtualModels.routeColumnPriority') }}
               </TableHead>
               <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('virtualModels.routeColumnActive') }}</TableHead>
+              <TableHead :class="COL.badge.cls" data-col-display="metric">{{ t('health.title') }}</TableHead>
               <TableHead :class="COL.action.cls" />
             </TableRow>
           </TableHeader><TableBody>
@@ -512,11 +559,21 @@ async function runRouteBatch(kind: 'enable' | 'disable' | 'delete'): Promise<voi
                   @update:model-value="(v: boolean) => toggleRoute(r, v)"
                 />
               </TableCell>
+              <TableCell :class="COL.badge.cls">
+                <HealthBadge
+                  :state="(r.health?.state ?? 'active') as 'active' | 'cooling' | 'open' | 'retired'"
+                  :label="healthLabel(r.health)"
+                  :detail="healthDetail(r.health)"
+                />
+              </TableCell>
               <TableCell :class="COL.action.cls">
                 <!-- WO-120 令⑤:行内动作 = 图标菜单(RowActions),覆盖 WO-118 令② 文本风。
                      审裁动作 = 编辑映射 / 移除违规腿(FERRUM_V1 D4「留只读审裁」)。 -->
                 <RowActions :items="[
                   { key: 'edit', label: t('common.edit'), icon: Pencil, onSelect: () => editMapping(r) },
+                  ...(r.health && r.health.state !== 'active'
+                    ? [{ key: 'reset-health', label: t('health.reset'), icon: RotateCcw, onSelect: () => { void resetRouteHealth(r) } }]
+                    : []),
                   { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => { void remove(r) } },
                 ]"
 />

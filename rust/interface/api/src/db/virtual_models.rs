@@ -524,7 +524,7 @@ pub async fn delete(pool: &sqlx::SqlitePool, id: i64) -> Result<u64, sqlx::Error
     // SET NULL(011)承接日志引用;日志行零丢失(行保留)。
     // (旧计划挂靠表 plan_virtual_models 已随订阅退役于迁移 101 DROP,级联解绑语义不复存在)
     // CURIUM D5(CU-12):删除与归因同步并入同一事务(提交后另起事务留崩溃窗)。
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     // 令⑩:平台模型删除前把模型名快照进历史行(删除后 JOIN 归 None)。
     sqlx::query(
         "UPDATE call_logs SET vm_name_snapshot = \

@@ -134,7 +134,7 @@ pub async fn create(
     pool: &sqlx::SqlitePool,
     spec: &ProviderCredentialInsert<'_>,
 ) -> Result<ProviderCredentialRow, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let out = create_tx(&mut tx, spec).await?;
     tx.commit().await?;
     Ok(out)
@@ -529,7 +529,7 @@ pub async fn update_mine(
     let label = label.unwrap_or(&row.label);
     let is_active = is_active.unwrap_or_else(|| row.is_active());
     let visibility = visibility.unwrap_or(&row.visibility);
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "UPDATE provider_credentials SET updated_at = ?, visibility = ? \
          WHERE id = ? AND submitter_user_id = ?",
@@ -612,7 +612,7 @@ pub async fn set_active_admin(
     else {
         return Ok(None);
     };
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("UPDATE provider_credentials SET updated_at = ? WHERE id = ?")
         .bind(crate::db::now_epoch())
         .bind(id)
@@ -649,7 +649,7 @@ pub async fn admin_rotate(
     else {
         return Ok(None);
     };
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(secret) = new_secret {
         let cipher = hermes_router_platform::crypto::credential_secret::encrypt(
             master_secret,
@@ -714,7 +714,7 @@ pub async fn delete_mine(
     else {
         return Ok(false);
     };
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     crate::db::channel_credentials::preserve_deleted_identity_tx(
         &mut tx,
         &[row.channel_credential_id],
@@ -813,7 +813,7 @@ pub async fn batch_delete_mine(
     for cc_id in &cc_ids {
         del = del.bind(cc_id);
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     crate::db::channel_credentials::preserve_deleted_identity_tx(&mut tx, &cc_ids).await?;
     let n = del.execute(&mut *tx).await?.rows_affected();
     tx.commit().await?;
@@ -872,7 +872,7 @@ pub async fn batch_delete_admin(pool: &sqlx::SqlitePool, ids: &[i64]) -> Result<
     for cc_id in &cc_ids {
         del = del.bind(cc_id);
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     crate::db::channel_credentials::preserve_deleted_identity_tx(&mut tx, &cc_ids).await?;
     let n = del.execute(&mut *tx).await?.rows_affected();
     tx.commit().await?;

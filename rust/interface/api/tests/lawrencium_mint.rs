@@ -80,23 +80,6 @@ async fn app() -> (
     let user = users::register_auto(&pool, "lc-mint-user", Some("u@x.com"), "h")
         .await
         .unwrap();
-    // UNTRITRIUM_V1 D1(令①):自主发放(调账/铸币批准)受平台备付把守(守恒律)
-    // ⇒ 夹具先注资(资本充足平台),再走发放链。
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    hermes_router_gateway::db::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_gateway::db::platform_wallet::PlatformEntryKind::Inject,
-        20_000_000_000_000,
-        "external",
-        None,
-        "inject",
-        None,
-        "fixture capital",
-        hermes_router_gateway::db::TimeStamp::now(),
-    )
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
     let admin_token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
     let finance_token = state
         .platform

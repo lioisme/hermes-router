@@ -36,7 +36,7 @@ use crate::config::Config;
 /// v16(WO-166 令③⑤):任务条件归门槛(`reward_task_gates`)+ flow 配对轨 token 列;
 /// 存量库须按对应发行说明一次性迁移后 `migrate` 封印,
 /// `migrate` 自动跑一次 rollup 重建回填 tokens(识别维需 Rust 归一)。
-pub const SCHEMA_GENERATION: i64 = 26;
+pub const SCHEMA_GENERATION: i64 = 28;
 
 /// <18 → 18:MAGPIE 批在未 bump 代次的情况下改了结构(模型标签表 / vendor_key /
 /// 价格源 check 收窄)。存量 v1.0.0 库 user_version=16 而结构与 17/18 基线不同,迁移前
@@ -50,6 +50,8 @@ const UPGRADE_22_TO_23_SQL: &str = include_str!("db/upgrade_22_to_23.sql");
 const UPGRADE_23_TO_24_SQL: &str = include_str!("db/upgrade_23_to_24.sql");
 const UPGRADE_24_TO_25_SQL: &str = include_str!("db/upgrade_24_to_25.sql");
 const UPGRADE_25_TO_26_SQL: &str = include_str!("db/upgrade_25_to_26.sql");
+const UPGRADE_26_TO_27_SQL: &str = include_str!("db/upgrade_26_to_27.sql");
+const UPGRADE_27_TO_28_SQL: &str = include_str!("db/upgrade_27_to_28.sql");
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
@@ -153,7 +155,7 @@ CREATE TEMP TABLE _error_registry_admin AS
 
 /// 启动期登记簿重建(幂等;事务内 暂存→DELETE+INSERT→回写,失败 = 启动失败 fail-fast)。
 pub async fn rebuild_error_registry(pool: &sqlx::SqlitePool) -> Result<usize, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::raw_sql(ERROR_REGISTRY_ADMIN_RESTORE_SQL)
         .execute(&mut *tx)
         .await?;
@@ -418,6 +420,38 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
         info!(
             from = version,
             "adopted schema 26 (retired conservation reconciliation baseline)"
+        );
+    }
+    // PLATFORM_ACCOUNT_RETIRE_V1: v27 drops the platform wallet tables; only
+    // user wallets carry spendable balances.
+    let has_platform_wallet: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'platform_wallet'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if version < 27 && has_platform_wallet > 0 {
+        sqlx::raw_sql(UPGRADE_26_TO_27_SQL)
+            .execute(&mut *conn)
+            .await?;
+        info!(
+            from = version,
+            "adopted schema 27 (retired platform wallet / platform account)"
+        );
+    }
+    // HEALTH_STATES_V2: v28 adds cooling/open/retired to credentials and moves
+    // upstream-model health to per-route associations.
+    let has_route_health: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'virtual_model_route_health'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if version < 28 && has_route_health == 0 {
+        sqlx::raw_sql(UPGRADE_27_TO_28_SQL)
+            .execute(&mut *conn)
+            .await?;
+        info!(
+            from = version,
+            "adopted schema 28 (four-state health, route-scoped model health)"
         );
     }
     Ok(())

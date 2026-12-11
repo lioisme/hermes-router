@@ -318,7 +318,7 @@ pub async fn create_with_seed(
     spec: &ProviderInstanceInsert<'_>,
     seed_model_ids: &[&str],
 ) -> Result<(ProviderInstanceRow, usize), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let channel = crate::db::channels::create_with_ua(
         &mut *tx,
         spec.slug,
@@ -590,7 +590,7 @@ pub async fn update(
         .clone()
         .unwrap_or_else(|| current.user_agent.clone());
 
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     // 执行腿镜像:slug/协议/启停;user_agent 保留原值(实例面不编辑 UA)。
     sqlx::query(
         "UPDATE channels SET slug = ?, protocols = ?, is_active = ?, user_agent = ?, \
@@ -695,7 +695,7 @@ pub async fn upsert_models(
     if unique.is_empty() {
         return Ok((0, 0));
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     // 一次读出现有身份集(单发;禁逐行 SELECT),再一条多行 upsert 落库。
     let existing: Vec<String> =
         sqlx::query_scalar("SELECT vendor_model_id FROM physical_models WHERE channel_id = ?")

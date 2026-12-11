@@ -674,12 +674,17 @@ async fn list_tasks(
     all_model_ids.sort_unstable();
     all_model_ids.dedup();
     let model_names = reward_evidence::model_names(&app.pool, &all_model_ids).await?;
-    let has_binding_token = hermes_router_oauth::binding_token::exists(
-        &app.pool,
-        &auth.user_id,
-        crate::repo_stats::BINDING_PROVIDER,
-    )
-    .await?;
+    let secret = app.master_secret.read().clone();
+    let has_binding_token = matches!(
+        hermes_router_oauth::binding_token::status(
+            &app.pool,
+            &auth.user_id,
+            crate::repo_stats::BINDING_PROVIDER,
+            &secret,
+        )
+        .await?,
+        hermes_router_oauth::binding_token::BindingTokenState::Valid
+    );
 
     let mut data = Vec::with_capacity(tasks.len());
     for task in &tasks {
@@ -946,12 +951,17 @@ async fn list_drops(
     all_model_ids.sort_unstable();
     all_model_ids.dedup();
     let model_names = reward_evidence::model_names(&app.pool, &all_model_ids).await?;
-    let has_binding_token = hermes_router_oauth::binding_token::exists(
-        &app.pool,
-        &auth.user_id,
-        crate::repo_stats::BINDING_PROVIDER,
-    )
-    .await?;
+    let secret = app.master_secret.read().clone();
+    let has_binding_token = matches!(
+        hermes_router_oauth::binding_token::status(
+            &app.pool,
+            &auth.user_id,
+            crate::repo_stats::BINDING_PROVIDER,
+            &secret,
+        )
+        .await?,
+        hermes_router_oauth::binding_token::BindingTokenState::Valid
+    );
 
     let mut data = Vec::with_capacity(drops.len());
     for drop in &drops {

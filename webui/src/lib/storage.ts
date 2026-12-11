@@ -30,6 +30,8 @@ export const STORAGE_KEYS = {
    * 值域 = `light` / `dark` / `auto`(vueuse 词汇;界面侧的 `system` 在 store 边界翻译)。
    */
   theme: 'hermes-router:theme',
+  /** Token 数量单位制式(`en` = K/M/B/T,`zh` = 千/万/亿/万亿;纯前端偏好) */
+  tokenUnits: 'hermes-router:token-units',
   /** OAuth 流程进行中的 provider(登录页 → 回调页接力) */
   oauthPendingProvider: 'hermes-router:oauth:provider',
   /**

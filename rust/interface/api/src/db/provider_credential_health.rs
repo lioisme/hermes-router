@@ -24,28 +24,68 @@ pub struct HealthSnapshot {
     pub cooldown_until: Option<i64>,
     pub failure_streak: i64,
     pub cooldown_count: i64,
+    pub open_count: i64,
     pub last_success_at: Option<i64>,
     pub last_failure_at: Option<i64>,
     pub updated_at: i64,
 }
 
 impl HealthSnapshot {
-    /// cooling 是否仍在生效(`disabled` 恒 true)。
+    /// retired 恒阻塞；cooling / open 在 TTL 到期前阻塞。
     pub fn is_blocked(&self, now: i64) -> bool {
         match self.state.as_str() {
-            "disabled" => true,
-            "cooling" => self.cooldown_until.is_some_and(|t| t > now),
+            "retired" => true,
+            "cooling" | "open" => self.cooldown_until.is_some_and(|t| t > now),
             _ => false,
         }
     }
 }
 
-fn disable_reason(class: FailureClass) -> Option<&'static str> {
-    match class {
-        FailureClass::Credential => Some("auth_rejected"),
-        FailureClass::Billing => Some("billing_exhausted"),
-        _ => None,
-    }
+/// 连续熔断次数达到该值即退役。冷却升级由 `resilience_max_cooldowns` 控制。
+const MAX_OPEN_EPISODES: i64 = 3;
+
+/// 熔断 TTL：沿用冷却阶梯（默认 max_cooldowns × 基础冷却，封顶 cap）。
+fn open_ttl_secs(params: &ResilienceParams, retry_after: Option<u32>) -> u64 {
+    params.cooldown_secs(params.max_cooldowns.max(1), retry_after.map(u64::from))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn write_state(
+    tx: &mut sqlx::SqliteConnection,
+    credential_id: i64,
+    state: &str,
+    reason: &str,
+    cooldown_until: Option<i64>,
+    failure_streak: i64,
+    cooldown_count: i64,
+    open_count: i64,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO provider_credential_health \
+         (credential_id, state, reason, cooldown_until, failure_streak, cooldown_count, \
+          open_count, last_failure_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) \
+         ON CONFLICT(credential_id) DO UPDATE SET \
+             state = excluded.state, reason = excluded.reason, \
+             cooldown_until = excluded.cooldown_until, \
+             failure_streak = excluded.failure_streak, \
+             cooldown_count = excluded.cooldown_count, \
+             open_count = excluded.open_count, \
+             last_failure_at = excluded.last_failure_at, \
+             updated_at = excluded.updated_at",
+    )
+    .bind(credential_id)
+    .bind(state)
+    .bind(reason)
+    .bind(cooldown_until)
+    .bind(failure_streak)
+    .bind(cooldown_count)
+    .bind(open_count)
+    .bind(now)
+    .execute(tx)
+    .await?;
+    Ok(())
 }
 
 /// 失败归类 → 状态写点。非凭证性失败(模型/上游 5xx/传输/客户端)零写入。
@@ -58,37 +98,63 @@ pub async fn record_failure(
     params: &ResilienceParams,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let existing: Option<(String, i64, i64)> = sqlx::query_as(
-        "SELECT state, failure_streak, cooldown_count FROM provider_credential_health \
-         WHERE credential_id = ?",
+    let existing: Option<(String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT state, failure_streak, cooldown_count, open_count \
+         FROM provider_credential_health WHERE credential_id = ?",
     )
     .bind(credential_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (state, streak, count) = existing.unwrap_or_else(|| ("active".into(), 0, 0));
+    let (state, streak, cooldown_count, open_count) =
+        existing.unwrap_or_else(|| ("active".into(), 0, 0, 0));
 
-    // 已熔断凭证是人工恢复域:后续失败不得把它降级成 cooling(否则会绕过人工)。
-    if state == "disabled" {
+    // 退役是人工恢复域:后续失败不得把它降级成冷却/熔断。
+    if state == "retired" {
         tx.commit().await?;
         return Ok(());
     }
 
-    if let Some(reason) = disable_reason(class) {
-        sqlx::query(
-            "INSERT INTO provider_credential_health \
-             (credential_id, state, reason, cooldown_until, failure_streak, cooldown_count, \
-              last_failure_at, updated_at) \
-             VALUES (?1, 'disabled', ?2, NULL, 1, 0, ?3, ?3) \
-             ON CONFLICT(credential_id) DO UPDATE SET \
-                 state = 'disabled', reason = excluded.reason, cooldown_until = NULL, \
-                 failure_streak = provider_credential_health.failure_streak + 1, \
-                 cooldown_count = 0, last_failure_at = excluded.last_failure_at, \
-                 updated_at = excluded.updated_at",
+    // 401/403/invalid key:凭证本身无效/无权限 ⇒ 直接退役。
+    if class == FailureClass::Credential {
+        write_state(
+            &mut tx,
+            credential_id,
+            "retired",
+            "auth_rejected",
+            None,
+            streak + 1,
+            0,
+            open_count,
+            now,
         )
-        .bind(credential_id)
-        .bind(reason)
-        .bind(now)
-        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        return Ok(());
+    }
+
+    // 402/余额不足:熔断(TTL);连续熔断到上限即退役。
+    if class == FailureClass::Billing {
+        let next_open = open_count + 1;
+        let (next_state, reason, until) = if next_open >= MAX_OPEN_EPISODES {
+            ("retired", "repeated_failures", None)
+        } else {
+            (
+                "open",
+                "billing_exhausted",
+                Some(now.saturating_add(open_ttl_secs(params, retry_after) as i64)),
+            )
+        };
+        write_state(
+            &mut tx,
+            credential_id,
+            next_state,
+            reason,
+            until,
+            streak + 1,
+            0,
+            next_open,
+            now,
+        )
         .await?;
         tx.commit().await?;
         return Ok(());
@@ -101,59 +167,58 @@ pub async fn record_failure(
     }
 
     let streak = streak + 1;
-    match params.health_action(streak, count, retry_after.map(u64::from)) {
+    match params.health_action(streak, cooldown_count, retry_after.map(u64::from)) {
         HealthAction::None => {
-            sqlx::query(
-                "UPDATE provider_credential_health SET failure_streak = ?, \
-                 last_failure_at = ?, updated_at = ? WHERE credential_id = ?",
+            write_state(
+                &mut tx,
+                credential_id,
+                "active",
+                "",
+                None,
+                streak,
+                cooldown_count,
+                open_count,
+                now,
             )
-            .bind(streak)
-            .bind(now)
-            .bind(now)
-            .bind(credential_id)
-            .execute(&mut *tx)
             .await?;
         }
         HealthAction::Cool { secs, count } => {
-            sqlx::query(
-                "INSERT INTO provider_credential_health \
-                 (credential_id, state, reason, cooldown_until, failure_streak, cooldown_count, \
-                  last_failure_at, updated_at) \
-                 VALUES (?1, 'cooling', 'rate_limited', ?2, ?3, ?4, ?5, ?5) \
-                 ON CONFLICT(credential_id) DO UPDATE SET \
-                     state = 'cooling', reason = 'rate_limited', \
-                     cooldown_until = excluded.cooldown_until, \
-                     failure_streak = excluded.failure_streak, \
-                     cooldown_count = excluded.cooldown_count, \
-                     last_failure_at = excluded.last_failure_at, \
-                     updated_at = excluded.updated_at",
+            write_state(
+                &mut tx,
+                credential_id,
+                "cooling",
+                "rate_limited",
+                Some(now.saturating_add(secs.min(i64::MAX as u64) as i64)),
+                streak,
+                count,
+                open_count,
+                now,
             )
-            .bind(credential_id)
-            .bind(now.saturating_add(secs.min(i64::MAX as u64) as i64))
-            .bind(streak)
-            .bind(count)
-            .bind(now)
-            .execute(&mut *tx)
             .await?;
         }
         HealthAction::Disable => {
-            sqlx::query(
-                "INSERT INTO provider_credential_health \
-                 (credential_id, state, reason, cooldown_until, failure_streak, cooldown_count, \
-                  last_failure_at, updated_at) \
-                 VALUES (?1, 'disabled', 'repeated_failures', NULL, ?2, ?3, ?4, ?4) \
-                 ON CONFLICT(credential_id) DO UPDATE SET \
-                     state = 'disabled', reason = 'repeated_failures', cooldown_until = NULL, \
-                     failure_streak = excluded.failure_streak, \
-                     cooldown_count = excluded.cooldown_count, \
-                     last_failure_at = excluded.last_failure_at, \
-                     updated_at = excluded.updated_at",
+            // 连续冷却到上限 ⇒ 熔断(TTL)；连续熔断到上限 ⇒ 退役。
+            let next_open = open_count + 1;
+            let (next_state, reason, until) = if next_open >= MAX_OPEN_EPISODES {
+                ("retired", "repeated_failures", None)
+            } else {
+                (
+                    "open",
+                    "repeated_failures",
+                    Some(now.saturating_add(open_ttl_secs(params, retry_after) as i64)),
+                )
+            };
+            write_state(
+                &mut tx,
+                credential_id,
+                next_state,
+                reason,
+                until,
+                streak,
+                0,
+                next_open,
+                now,
             )
-            .bind(credential_id)
-            .bind(streak)
-            .bind(count)
-            .bind(now)
-            .execute(&mut *tx)
             .await?;
         }
     }
@@ -170,23 +235,40 @@ pub async fn record_success(
     credential_id: i64,
     now: i64,
 ) -> Result<(), sqlx::Error> {
+    // 稳态成功是热路径:先用只读查询判定是否需要落事实。旧形态即使 0 行变更也
+    // 会开启写事务并争抢 SQLite 单写锁。
+    let due: i64 = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT CASE WHEN state != 'retired' AND \
+             (state != 'active' OR failure_streak > 0 OR cooldown_count > 0 OR open_count > 0 \
+              OR last_success_at IS NULL OR last_success_at < ?2 - 60) \
+             THEN 1 ELSE 0 END FROM provider_credential_health WHERE credential_id = ?1), 1)",
+    )
+    .bind(credential_id)
+    .bind(now)
+    .fetch_one(pool)
+    .await?;
+    if due == 0 {
+        return Ok(());
+    }
     sqlx::query(
         "INSERT INTO provider_credential_health \
              (credential_id, state, reason, cooldown_until, failure_streak, cooldown_count, \
-              last_success_at, updated_at) \
-         VALUES (?1, 'active', '', NULL, 0, 0, ?2, ?2) \
+              open_count, last_success_at, updated_at) \
+         VALUES (?1, 'active', '', NULL, 0, 0, 0, ?2, ?2) \
          ON CONFLICT(credential_id) DO UPDATE SET \
              state = 'active', \
              reason = '', \
              cooldown_until = NULL, \
              failure_streak = 0, \
              cooldown_count = 0, \
+             open_count = 0, \
              last_success_at = excluded.last_success_at, \
              updated_at = excluded.updated_at \
-         WHERE provider_credential_health.state != 'disabled' \
+         WHERE provider_credential_health.state != 'retired' \
            AND (provider_credential_health.state != 'active' \
             OR provider_credential_health.failure_streak > 0 \
             OR provider_credential_health.cooldown_count > 0 \
+            OR provider_credential_health.open_count > 0 \
             OR provider_credential_health.last_success_at IS NULL \
             OR provider_credential_health.last_success_at < excluded.last_success_at - 60)",
     )
@@ -197,8 +279,9 @@ pub async fn record_success(
     Ok(())
 }
 
-/// 选中排除集:`disabled` 恒排除;`cooling` 仅在到期前排除。
-/// 返回 `(blocked, cooling_only)` —— 后者供调用方在全冷却时 fail-open。
+/// 选中排除集:`retired` 恒排除;`cooling`/`open` 仅在到期前排除。
+/// 返回 `(blocked, cooling_only)` —— 仅 cooling 在全冷却时 fail-open；
+/// open 是熔断，必须 fail-closed。
 pub async fn blocked_ids(
     pool: &SqlitePool,
     credential_ids: &[i64],
@@ -219,12 +302,15 @@ pub async fn blocked_ids(
     let mut cooling_only = HashSet::new();
     for (id, state, until) in rows {
         match state.as_str() {
-            "disabled" => {
+            "retired" => {
                 blocked.insert(id);
             }
             "cooling" if until.is_some_and(|t| t > now) => {
                 blocked.insert(id);
                 cooling_only.insert(id);
+            }
+            "open" if until.is_some_and(|t| t > now) => {
+                blocked.insert(id);
             }
             _ => {}
         }
@@ -244,6 +330,7 @@ pub async fn snapshots(
         Option<i64>,
         i64,
         i64,
+        i64,
         Option<i64>,
         Option<i64>,
         i64,
@@ -254,7 +341,7 @@ pub async fn snapshots(
     let ids = serde_json::json!(credential_ids).to_string();
     let rows: Vec<HealthRow> = sqlx::query_as(
         "SELECT credential_id, state, reason, cooldown_until, failure_streak, cooldown_count, \
-                last_success_at, last_failure_at, updated_at \
+                open_count, last_success_at, last_failure_at, updated_at \
          FROM provider_credential_health \
          WHERE credential_id IN (SELECT value FROM json_each(?))",
     )
@@ -271,6 +358,7 @@ pub async fn snapshots(
                 cooldown_until,
                 failure_streak,
                 cooldown_count,
+                open_count,
                 last_success_at,
                 last_failure_at,
                 updated_at,
@@ -283,6 +371,7 @@ pub async fn snapshots(
                         cooldown_until,
                         failure_streak,
                         cooldown_count,
+                        open_count,
                         last_success_at,
                         last_failure_at,
                         updated_at,
@@ -291,6 +380,30 @@ pub async fn snapshots(
             },
         )
         .collect())
+}
+
+/// 人工退役(手动停用):退役不自动恢复，启用须重新校验。
+pub async fn retire(
+    pool: &SqlitePool,
+    credential_id: i64,
+    now: i64,
+    reason: &str,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    write_state(
+        &mut tx,
+        credential_id,
+        "retired",
+        reason,
+        None,
+        0,
+        0,
+        0,
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// 人工重置(启用/校验成功/管理端恢复):清空失败记忆与冷却。

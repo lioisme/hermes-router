@@ -399,7 +399,10 @@ async fn batch_one_user(
         BatchOp::Delete => {
             // UNPENTENNIUM D6(令⑤):删户同事务回填 rollup 用户维墓碑
             // (CU-12 崩溃窗纪律:提交后另起事务 = detail 已并哨兵而 rollup 仍带原键)
-            let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+            let mut tx = pool
+                .begin_with("BEGIN IMMEDIATE")
+                .await
+                .map_err(|e| e.to_string())?;
             users::delete_user_tx(&mut tx, id)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -553,7 +556,7 @@ async fn delete_user(
         ));
     }
     // UNPENTENNIUM D6(令⑤):删户同事务回填 rollup 用户维墓碑(CU-12 崩溃窗纪律)
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let deleted = users::delete_user_tx(&mut tx, &id).await?;
     // 墓碑回填经端口(实现 = 网关 usage-sqlite;ND-04 platform 禁 usage 反向边)
     app.rollup_tombstone.unbind_user_tx(&mut tx, &id).await?;

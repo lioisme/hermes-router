@@ -230,6 +230,35 @@ pub async fn batch_set_active(
 /// 行级启停:只翻转 is_active(插入走 create)。
 /// `delete_cascade_tx`(事务内循环 = 单写锁窗口,与逐条 `delete_cascade_pool`
 /// 的 N 次独立事务有本质区别);返回 (实删数, 移除路由腿数)。
+/// 删除前把上游模型名快照补入历史行；分块事务，避免删除路径长写锁。
+pub async fn backfill_model_name_snapshot(
+    pool: &sqlx::SqlitePool,
+    id: i64,
+) -> Result<(), sqlx::Error> {
+    const CHUNK: i64 = 5_000;
+    loop {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let n = sqlx::query(
+            "UPDATE call_logs SET pm_name_snapshot = \
+             (SELECT vendor_model_id FROM physical_models WHERE id = ?1) \
+             WHERE id IN (SELECT id FROM call_logs \
+                          WHERE physical_model_id = ?2 AND pm_name_snapshot IS NULL LIMIT ?3)",
+        )
+        .bind(id)
+        .bind(id)
+        .bind(CHUNK)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        if n == 0 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    Ok(())
+}
+
 pub async fn delete_cascade_many_pool(
     pool: &sqlx::SqlitePool,
     ids: &[i64],
@@ -237,7 +266,10 @@ pub async fn delete_cascade_many_pool(
     if ids.is_empty() {
         return Ok((0, 0));
     }
-    let mut tx = pool.begin().await?;
+    for id in ids {
+        backfill_model_name_snapshot(pool, *id).await?;
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut deleted = 0usize;
     let mut routes_removed = 0usize;
     for id in ids {
@@ -335,16 +367,7 @@ pub async fn delete_cascade_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     id: i64,
 ) -> Result<(bool, CascadeReport), sqlx::Error> {
-    // 令⑩:删除前把上游模型名快照进历史行(删除后 JOIN 归 None ⇒ 审计断链)
-    sqlx::query(
-        "UPDATE call_logs SET pm_name_snapshot = \
-         COALESCE(pm_name_snapshot, (SELECT vendor_model_id FROM physical_models WHERE id = ?)) \
-         WHERE physical_model_id = ? AND pm_name_snapshot IS NULL",
-    )
-    .bind(id)
-    .bind(id)
-    .execute(&mut **tx)
-    .await?;
+    // 快照由调用方在短事务前分块补齐；本事务只做级联删除。
     // 事务内取级联集(读写同序无竞态;桥接 JOIN 单源 route_targets)
     let targets = super::route_targets::virtual_models_for_physical(&mut **tx, id).await?;
     let deleted_routes =
@@ -376,7 +399,8 @@ pub async fn delete_cascade_pool(
     pool: &sqlx::SqlitePool,
     id: i64,
 ) -> Result<(bool, CascadeReport), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    backfill_model_name_snapshot(pool, id).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let (found, report) = delete_cascade_tx(&mut tx, id).await?;
     if !found {
         tx.rollback().await?;

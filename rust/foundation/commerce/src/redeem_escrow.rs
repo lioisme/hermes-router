@@ -2,9 +2,8 @@
 //!
 //! `escrow_outstanding` = Σ 有效码 `value_micros × max(max_uses − 已核销数, 0)`。
 //!
-//! 配对纪律:每一笔用户钱包变动必须与 `platform_wallet` 等额反向变动**同事务**
-//! 配对(kind=`transfer`);兑换码走 `escrow` 备付(铸造冻结/核销释放/停用·删除回笼)。
-//! 所有腿与业务写同事务提交,不存在事后对账/补账路径。
+//! 兑换码走 `escrow` 备付(铸造冻结/核销释放/停用·删除回笼)。所有腿与业务写
+//! 同事务提交,不存在事后对账/补账路径;平台侧只保留复式科目,无独立钱包。
 
 use hermes_core_data::TimeStamp;
 use sqlx::SqliteConnection;
@@ -91,20 +90,8 @@ async fn post_platform_two_legs(
 pub(crate) async fn freeze_escrow_tx(
     conn: &mut SqliteConnection,
     total_micros: i64,
-    now: TimeStamp,
+    _now: TimeStamp,
 ) -> Result<(), sqlx::Error> {
-    crate::platform_wallet::mirror_tx(
-        conn,
-        crate::platform_wallet::PlatformEntryKind::Escrow,
-        -total_micros,
-        "platform",
-        None,
-        "redeem_batch",
-        None,
-        "兑换码铸造备付冻结",
-        now,
-    )
-    .await?;
     let ref_id = uuid::Uuid::now_v7().simple().to_string();
     post_platform_two_legs(
         conn,
@@ -122,20 +109,8 @@ pub(crate) async fn freeze_code_escrow_tx(
     conn: &mut SqliteConnection,
     code_id: i64,
     amount_micros: i64,
-    now: TimeStamp,
+    _now: TimeStamp,
 ) -> Result<(), sqlx::Error> {
-    crate::platform_wallet::mirror_tx(
-        conn,
-        crate::platform_wallet::PlatformEntryKind::Escrow,
-        -amount_micros,
-        "platform",
-        None,
-        "redeem_code",
-        Some(&code_id.to_string()),
-        "兑换码启用备付冻结",
-        now,
-    )
-    .await?;
     post_platform_two_legs(
         conn,
         "PLATFORM_EQUITY",
@@ -153,20 +128,8 @@ pub(crate) async fn release_escrow_tx(
     conn: &mut SqliteConnection,
     code_id: i64,
     amount_micros: i64,
-    now: TimeStamp,
+    _now: TimeStamp,
 ) -> Result<(), sqlx::Error> {
-    crate::platform_wallet::mirror_tx(
-        conn,
-        crate::platform_wallet::PlatformEntryKind::Escrow,
-        amount_micros,
-        "platform",
-        None,
-        "redeem_code",
-        Some(&code_id.to_string()),
-        "兑换码备付回笼",
-        now,
-    )
-    .await?;
     post_platform_two_legs(
         conn,
         "PLATFORM_REDEEM_ESCROW",
@@ -211,34 +174,22 @@ mod tests {
         .unwrap()
     }
 
-    async fn platform_balance(pool: &sqlx::SqlitePool) -> i64 {
-        crate::platform_wallet::balance(pool).await.unwrap()
-    }
-
-    /// 注资(外部 → 平台;唯一不配对用户侧的合法动账)。
-    async fn inject(pool: &sqlx::SqlitePool, amount: i64) {
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        crate::platform_wallet::mirror_tx(
-            &mut tx,
-            crate::platform_wallet::PlatformEntryKind::Inject,
-            amount,
-            "external",
-            None,
-            "inject",
-            None,
-            "test inject",
-            ts(1),
+    /// 备付科目余额 = 复式账本唯一事实(平台无独立钱包)。
+    async fn escrow_ledger_balance(pool: &sqlx::SqlitePool) -> i64 {
+        sqlx::query_scalar(
+            "SELECT COALESCE(b.balance_micros, 0) FROM ledger_accounts a \
+             LEFT JOIN ledger_balances b ON b.account_id = a.id \
+             WHERE a.code = 'PLATFORM_REDEEM_ESCROW' AND a.owner_kind = 'platform'",
         )
+        .fetch_one(pool)
         .await
-        .unwrap();
-        tx.commit().await.unwrap();
+        .unwrap()
     }
 
-    /// 配对式入账(等价管理调账:用户 +X ⇄ 平台 −X,含账本 USER_WALLET 腿;
-    /// 测试夹具不得凭空铸币)。
+    /// 配对式入账(等价管理调账:用户 +X,账本 USER_WALLET 腿 + 权益对手腿)。
     async fn fund_paired(pool: &sqlx::SqlitePool, user: &str, amount: i64, now: TimeStamp) {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let row = wallet::adjust_with_ledger_tx(
+        wallet::adjust_with_ledger_tx(
             &mut tx,
             user,
             amount,
@@ -252,19 +203,6 @@ mod tests {
         )
         .await
         .unwrap()
-        .unwrap();
-        crate::platform_wallet::mirror_tx(
-            &mut tx,
-            crate::platform_wallet::PlatformEntryKind::Transfer,
-            -amount,
-            "user",
-            Some(user),
-            "wallet_adjust",
-            Some(&row.id.to_string()),
-            "test funding",
-            now,
-        )
-        .await
         .unwrap();
         tx.commit().await.unwrap();
     }
@@ -301,7 +239,6 @@ mod tests {
     #[tokio::test]
     async fn mint_redeem_toggle_delete_conserve() {
         let (pool, _dir) = test_pool().await;
-        inject(&pool, 10_000_000).await;
 
         let u = seed_user(&pool, "cons-u1").await;
         let codes: Vec<SealedRedeemCode> = (0..2)
@@ -312,9 +249,9 @@ mod tests {
             .unwrap();
         assert_eq!(n, 2);
         assert_eq!(
-            platform_balance(&pool).await,
-            10_000_000 - 6_000,
-            "铸造即备付:平台扣 2×1000×3"
+            escrow_ledger_balance(&pool).await,
+            6_000,
+            "铸造即备付:账本备付科目 2×1000×3"
         );
         assert_eq!(escrow_outstanding(&pool).await, 6_000);
 
@@ -341,33 +278,32 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(kind, "redeem", "核销流水 kind 必须是 redeem 而非 topup");
-        assert_eq!(platform_balance(&pool).await, 10_000_000 - 6_000);
+        assert_eq!(escrow_ledger_balance(&pool).await, 5_000);
         assert_eq!(escrow_outstanding(&pool).await, 5_000);
 
-        // 停用另一枚:未核销备付回笼平台
+        // 停用另一枚:未核销备付回笼
         let id2: i64 = sqlx::query_scalar("SELECT id FROM wallet_redeem_codes WHERE code_hash = ?")
             .bind(&codes[1].code_hash)
             .fetch_one(&pool)
             .await
             .unwrap();
         wallet::set_code_active(&pool, id2, false).await.unwrap();
-        assert_eq!(platform_balance(&pool).await, 10_000_000 - 3_000);
+        assert_eq!(escrow_ledger_balance(&pool).await, 2_000);
         assert_eq!(escrow_outstanding(&pool).await, 2_000);
 
-        // 重新启用:重新冻结(平台有备付能力)
+        // 重新启用:重新冻结
         wallet::set_code_active(&pool, id2, true).await.unwrap();
-        assert_eq!(platform_balance(&pool).await, 10_000_000 - 6_000);
+        assert_eq!(escrow_ledger_balance(&pool).await, 5_000);
 
         // 删除:剩余备付回笼
         wallet::delete_code(&pool, id2).await.unwrap();
-        assert_eq!(platform_balance(&pool).await, 10_000_000 - 3_000);
+        assert_eq!(escrow_ledger_balance(&pool).await, 2_000);
         assert_eq!(escrow_outstanding(&pool).await, 2_000);
     }
 
     #[tokio::test]
     async fn settlement_gross_pairing_conserves() {
         let (pool, _dir) = test_pool().await;
-        inject(&pool, 10_000_000).await;
         let consumer = seed_user(&pool, "cons-c").await;
         let producer = seed_user(&pool, "cons-p").await;
         fund_paired(&pool, &consumer, 1_000, ts(5)).await;
@@ -411,7 +347,6 @@ mod tests {
     #[tokio::test]
     async fn reward_covered_settlement_conserves() {
         let (pool, _dir) = test_pool().await;
-        inject(&pool, 10_000_000).await;
         let consumer = seed_user(&pool, "cons-rw-c").await;
         let producer = seed_user(&pool, "cons-rw-p").await;
         fund_paired(&pool, &consumer, 1_000, ts(5)).await;
@@ -443,7 +378,6 @@ mod tests {
     #[tokio::test]
     async fn withdrawal_lifecycle_conserves() {
         let (pool, _dir) = test_pool().await;
-        inject(&pool, 10_000_000).await;
         let u = seed_user(&pool, "cons-w").await;
         // decided_by 有 FK ⇒ 打款人必须是真实用户行
         let admin = seed_user(&pool, "cons-admin").await;

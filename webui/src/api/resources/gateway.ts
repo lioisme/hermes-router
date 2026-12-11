@@ -11,7 +11,6 @@ import { qs, toPaged } from '../lib/request'
 import type {
   WalletTransactionsPage,
   CallLogDto,
-  CallMatchesDto,
   UsageSummary,
   UsageSummaryEnvelope,
   GatewayModel,
@@ -61,14 +60,6 @@ export const gatewayApi = {
       { signal },
     )
     return toPaged(data)
-  },
-  /** MOSCOVIUM_V1 D5(令①):本人请求撮合轨迹(详情抽屉懒取) */
-  async usageMatches(requestId: string, signal?: AbortSignal): Promise<CallMatchesDto> {
-    const { data } = await http.get<CallMatchesDto>(
-      endpoints.gatewayUsageMatches(requestId),
-      { signal },
-    )
-    return data
   },
   async usageSummary(signal?: AbortSignal): Promise<UsageSummary | UsageSummaryEnvelope> {
     const { data } = await http.get<UsageSummary>(endpoints.gatewayUsageSummary, { signal })

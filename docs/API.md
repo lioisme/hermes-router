@@ -107,13 +107,13 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 |---|---|
 | Channels | `/channels`, batch, `{id}`, endpoints CRUD/batch, credentials CRUD/batch/reveal/balance, test, models, cascade, probe, account-window reset |
 | Upstream models | `/physical-models` CRUD/batch/cascade; `/instance-models/{id}/health/reset` clears model cooling/breaker |
-| Platform models | `/virtual-models` CRUD/batch, `{id}/routes` CRUD/batch, routing policy |
+| Platform models | `/virtual-models` CRUD/batch, `{id}/routes` CRUD/batch, route health reset, routing policy |
 | Routing | `/routing-policies` CRUD, `/channels/{id}/attempt-policy`, `/routing-decisions`, `{request_id}` |
 | Identification | `/client-whitelist`, `/model-vendor-rules`, `/email-domain-rules`, `/model-tags` |
 | Catalog | `/model-sync/status`, metadata runs, task runs, catalog models/sources/import/snapshots/overrides |
-| Usage | `/usage/logs`, matches, speed, sources, summary, timeseries, daily |
+| Usage | `/usage/logs`, speed, sources, summary, timeseries, daily; match traces are admin-only |
 | Debug | `/debug/status`, `/settings`, `/captures`, `/captures/{request_id}`, cleanup |
-| Economy | `/settlement`, `/settlement/{event_id}/replay`, `/archive`, platform account summary/transactions, platform wallet, inject, negative limit |
+| Economy | `/settlement`, `/settlement/{event_id}/replay`, `/archive` |
 | Users | `/users` CRUD/batch/analytics/by-username/password/auth-events/status/revoke-sessions; list accepts `sort=username|balance` and `order=asc|desc` |
 | Settings | `GET/PATCH /settings` |
 | Mail | sender pool CRUD/batch/test, outbox, template sets/templates/bindings/subjects/preview |

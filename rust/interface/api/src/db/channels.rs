@@ -315,12 +315,63 @@ pub struct ChannelCascadeReport {
     pub affected_virtual_models: Vec<super::physical_models::CascadeVirtualModel>,
 }
 
+/// 删除前把历史行的渠道/凭据快照补成事实。分块事务执行：删除路径不再在一个
+/// 事务里扫写全历史（WAL 单写者下会阻塞前台写超过 busy_timeout）。
+async fn backfill_channel_snapshots(pool: &sqlx::SqlitePool, id: i64) -> Result<(), sqlx::Error> {
+    const CHUNK: i64 = 5_000;
+    loop {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let n = sqlx::query(
+            "UPDATE call_logs SET channel_slug_snapshot = \
+             (SELECT slug FROM channels WHERE id = ?1) \
+             WHERE id IN (SELECT id FROM call_logs \
+                          WHERE channel_id = ?2 AND channel_slug_snapshot IS NULL LIMIT ?3)",
+        )
+        .bind(id)
+        .bind(id)
+        .bind(CHUNK)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        if n == 0 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    loop {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        let n = sqlx::query(
+            "UPDATE call_logs SET credential_label_snapshot = \
+             (SELECT label FROM channel_credentials WHERE id = call_logs.credential_id) \
+             WHERE id IN (SELECT id FROM call_logs \
+                          WHERE channel_id = ?1 AND credential_id IS NOT NULL \
+                            AND credential_label_snapshot IS NULL LIMIT ?2)",
+        )
+        .bind(id)
+        .bind(CHUNK)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        if n == 0 {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    Ok(())
+}
+
 pub async fn delete_cascade(
     pool: &sqlx::SqlitePool,
     id: i64,
 ) -> Result<(bool, ChannelCascadeReport), sqlx::Error> {
-    let mut tx = pool.begin().await?;
-    let models = super::physical_models::list_for_channel(&mut *tx, id).await?;
+    let models = super::physical_models::list_for_channel(pool, id).await?;
+    for m in &models {
+        super::physical_models::backfill_model_name_snapshot(pool, m.id).await?;
+    }
+    backfill_channel_snapshots(pool, id).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut report = ChannelCascadeReport::default();
     for m in &models {
         let (found, cascade) = super::physical_models::delete_cascade_tx(&mut tx, m.id).await?;
@@ -334,24 +385,6 @@ pub async fn delete_cascade(
     }
     report.affected_virtual_models.sort_by_key(|v| v.id);
     report.affected_virtual_models.dedup_by(|a, b| a.id == b.id);
-    // 令⑩:实例删除前把实例 ID / 凭据标签快照进历史行(删除后 JOIN 归 None)。
-    sqlx::query(
-        "UPDATE call_logs SET channel_slug_snapshot = \
-         COALESCE(channel_slug_snapshot, (SELECT slug FROM channels WHERE id = ?)) \
-         WHERE channel_id = ? AND channel_slug_snapshot IS NULL",
-    )
-    .bind(id)
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "UPDATE call_logs SET credential_label_snapshot = \
-         COALESCE(NULLIF(credential_label_snapshot, ''), (SELECT label FROM channel_credentials WHERE id = call_logs.credential_id)) \
-         WHERE channel_id = ? AND credential_id IS NOT NULL AND credential_label_snapshot IS NULL",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
     let deleted = sqlx::query("DELETE FROM channels WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)

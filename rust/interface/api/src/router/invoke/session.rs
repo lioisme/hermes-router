@@ -386,9 +386,12 @@ impl ModelInvoker {
             let pool = self.pool.clone();
             tokio::spawn(async move {
                 if let Err(error) =
-                    crate::db::physical_model_health::record_success(&pool, pm, now).await
+                    crate::db::virtual_model_route_health::record_success_for_physical_model(
+                        &pool, pm, now,
+                    )
+                    .await
                 {
-                    tracing::warn!(%error, physical_model_id = pm, "model health success write failed");
+                    tracing::warn!(%error, physical_model_id = pm, "route health success write failed");
                 }
             });
         }
@@ -405,6 +408,7 @@ impl ModelInvoker {
         &self,
         e: &GatewayError,
         rt: &RoutingRuntime,
+        virtual_model_id: i64,
         channel_id: i64,
         physical_model_id: Option<i64>,
         endpoint_id: Option<i64>,
@@ -446,21 +450,35 @@ impl ModelInvoker {
             }
             FailureClass::ModelUnavailable => {
                 if let Some(physical_model_id) = physical_model_id {
-                    if let Err(error) = crate::db::physical_model_health::record_failure(
+                    match crate::db::virtual_model_route_health::route_id_for(
                         &self.pool,
+                        virtual_model_id,
                         physical_model_id,
-                        class,
-                        e.upstream_retry_after,
-                        now,
-                        &params,
                     )
                     .await
                     {
-                        tracing::warn!(
-                            %error,
-                            physical_model_id,
-                            "physical model health failure write failed"
-                        );
+                        Ok(Some(route_id)) => {
+                            if let Err(error) =
+                                crate::db::virtual_model_route_health::record_failure(
+                                    &self.pool,
+                                    route_id,
+                                    e.upstream_retry_after,
+                                    now,
+                                    &params,
+                                )
+                                .await
+                            {
+                                tracing::warn!(
+                                    %error,
+                                    route_id,
+                                    "route health failure write failed"
+                                );
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            tracing::warn!(%error, "route health lookup failed");
+                        }
                     }
                 }
             }

@@ -53,7 +53,7 @@ pinned by `.github/hermes-core-revision`.
 5. Verify `PRAGMA user_version` equals `SCHEMA_GENERATION` (26).
 6. Open the SQLite pool and seal the installation marker.
 7. Rebuild the error-contract registry.
-8. Materialize the platform account and record administrator policy.
+8. Ensure the ledger system categories and record administrator policy.
 9. Build the driver fleet from the inventory registrations. The bootstrap picks
    HTTP/1.1 or HTTP/2 clients and TLS-verify on/off variants per manifest.
 10. Load runtime settings: settings snapshot, compression switch, trusted
@@ -93,8 +93,8 @@ The host owns every business domain and every table:
 
 - Identity: users, JWT, API keys, login throttling, OAuth identities, audit
   events.
-- Commercial: wallet, wallet transactions, holds, top-ups, payment providers,
-  redeem codes, withdrawals, platform account, double-entry ledger.
+- Commercial: user wallet, wallet transactions, holds, top-ups, payment
+  providers, redeem codes, withdrawals, receivables, double-entry ledger.
 - Supply: provider instances, provider credentials, credential health, upstream
   OAuth flows, channels, endpoints, upstream models, platform models, routes,
   routing policies, model catalog, price versions.
@@ -120,11 +120,12 @@ Important table groups:
 - `users`, `api_keys`, `auth_events`, `login_throttle`, `oauth_*`
 - `channels`, `channel_endpoints`, `channel_credentials`
 - `provider_instances`, `provider_credentials`, `provider_credential_health`
-- `physical_models`, `virtual_models`, `virtual_model_routes`, `routing_policies`
+- `physical_models`, `virtual_models`, `virtual_model_routes`,
+  `virtual_model_route_health`, `routing_policies`
 - `wallets`, `wallet_transactions`, `wallet_holds`, `wallet_topups`,
-  `wallet_redeem_codes`, `withdrawal_orders`, `platform_wallet`,
-  `platform_wallet_transactions`
+  `wallet_redeem_codes`, `withdrawal_orders`
 - `ledger_accounts`, `ledger_balances`, `ledger_entries`, `ledger_transactions`
+  (system accounting categories only; no platform wallet)
 - `invite_codes`, `invite_relations`, `reward_*`, `quota_cards`
 - `mail_senders`, `mail_outbox`, `mail_templates`, `announcements`
 - `call_logs`, `call_matches`, `usage_rollup_*`, `archive_state`, `archive_runs`

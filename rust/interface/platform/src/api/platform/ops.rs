@@ -438,7 +438,7 @@ async fn rotate_secret_handler(
         .with_code("invalid_new_secret"));
     }
     // 5) 事务内四域重密封(任一行失败 = 回滚零变化)
-    let mut tx = app.pool.begin().await?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let report = crate::db::secrets::rotate_all(
         app.oauth.secret_box().as_ref(),
         &mut tx,

@@ -470,10 +470,9 @@ const routes: RouteRecordRaw[] = [
         redirect: (to) => ({ path: `/console/mail/assets/${String(to.params.id)}` }),
       },
       {
-        // AURUM_V2 D7（业主令②）：平台账户 = 财务对手方（概览/流水/结算/对账）
+        // 平台账户功能已退役：旧书签落到支付治理（钱包流水/支付单/提现）。
         path: 'console/platform-account',
-        component: () => import('@/pages/console/PlatformAccountPage.vue'),
-        meta: { requiresAdmin: true, titleKey: 'nav.platformAccount' },
+        redirect: { path: '/console/payments', query: { view: 'wallet' } },
       },
       {
         path: 'console/usage',

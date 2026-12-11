@@ -144,20 +144,6 @@ pub async fn request_tx(
         },
     )
     .await?;
-    // UNTRITRIUM_V1 D1(第一百三十一次业主令①):提现申请 = 用户余额**回笼平台**
-    // (守恒配对:用户 −X ⇄ 平台 +X;打款是平台对外结算,不再动对公净头寸)。
-    crate::platform_wallet::mirror_tx(
-        conn,
-        crate::platform_wallet::PlatformEntryKind::Transfer,
-        amount_micros,
-        "user",
-        Some(user_id),
-        "withdrawal",
-        Some(&withdrawal_no),
-        "提现申请回笼",
-        now,
-    )
-    .await?;
     // ⑤ 账本两腿：借 USER_WALLET（负债↓）/ 贷 PLATFORM_WITHDRAW_PAYABLE（负债↑）
     post_withdraw_legs(
         conn,
@@ -263,20 +249,6 @@ pub async fn decide_tx(
                     "withdrawal refund would overdraw".into(),
                 ));
             }
-            // UNTRITRIUM_V1 D1:驳回 = 申请回笼的**反向配对**(用户 +X ⇄ 平台 −X;
-            // 刚性:退回不得因平台头寸触及下限而失败 ⇒ 无条件镜像)。
-            crate::platform_wallet::mirror_unconditional_tx(
-                conn,
-                crate::platform_wallet::PlatformEntryKind::Transfer,
-                -current.amount_micros,
-                "user",
-                Some(&current.user_id),
-                "withdrawal",
-                Some(&current.withdrawal_no),
-                "提现驳回退回",
-                now,
-            )
-            .await?;
             post_withdraw_legs(
                 conn,
                 &current.user_id,

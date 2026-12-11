@@ -579,9 +579,40 @@ async fn oauth_callback_inner(
     let resp = if mode == "link" {
         // 手动绑定:state 已验 → 持有效 JWT 关联当前账号
         let user = require_user(iam, &headers).await?;
-        hermes_router_oauth::link_identity(&iam.pool, &user.id, &provider, &profile)
-            .await
-            .map_err(map_oauth_error)?;
+        // 已绑同一账号 = 重新授权：刷新资料与令牌，不再报 already_linked。
+        match hermes_router_oauth::identity_user_id(
+            &iam.pool,
+            &provider,
+            &profile.provider_account_id,
+        )
+        .await?
+        {
+            Some(existing) if existing == user.id => {
+                hermes_router_oauth::update_profile_snapshot(
+                    &iam.pool, &user.id, &provider, &profile,
+                )
+                .await
+                .map_err(|e| {
+                    err(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "oauth_profile_refresh_failed",
+                        e.to_string(),
+                    )
+                })?;
+            }
+            Some(_) => {
+                return Err(err(
+                    StatusCode::CONFLICT,
+                    "oauth_already_linked",
+                    "this provider account is already linked to another account",
+                ));
+            }
+            None => {
+                hermes_router_oauth::link_identity(&iam.pool, &user.id, &provider, &profile)
+                    .await
+                    .map_err(map_oauth_error)?;
+            }
+        }
         // WO-162(令②):GitHub Star 校验所需令牌(密文落库;其余平台零持久化)
         persist_binding_token(iam, &user.id, &provider, &token).await;
         // FORGE_V1 D9(V-OAT-05):绑定事件(审计旁路,失败不阻断)
@@ -633,6 +664,13 @@ async fn oauth_callback_inner(
             .unwrap_or("");
         // WO-162:每次登录刷新令牌(令牌可能轮换;失败不阻断登录)
         persist_binding_token(iam, &user.id, &provider, &token).await;
+        // 每次登录都刷新第三方资料快照，避免绑定信息陈旧/不可用。
+        if let Err(e) =
+            hermes_router_oauth::update_profile_snapshot(&iam.pool, &user.id, &provider, &profile)
+                .await
+        {
+            tracing::warn!(error = %e, user_id = %user.id, provider = %provider, "oauth profile snapshot refresh failed");
+        }
         store::record_auth_event(
             &iam.pool,
             Some(&user.id),

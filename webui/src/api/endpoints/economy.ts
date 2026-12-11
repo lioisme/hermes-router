@@ -44,7 +44,9 @@ export const economyEndpoints = {
 
   // LAWRENCIUM_V1 D8:铸币待批单(双人复核)
   adminMintRequests: '/api/v1/admin/mint-requests',
+  adminMintRequestApprove: (id: number) => `/api/v1/admin/mint-requests/${id}/approve`,
+  adminMintRequestReject: (id: number) => `/api/v1/admin/mint-requests/${id}/reject`,
 
-  // UNTRINILIUM_V1 D3(令⑤)建;UNTRITRIUM 批2 Q2 改名:交易流水(平台账户 Tab)
+  // UNTRINILIUM_V1 D3(令⑤):全站用户钱包流水
   adminWalletTransactions: '/api/v1/admin/wallet/transactions',
 } as const

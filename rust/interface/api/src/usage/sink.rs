@@ -64,7 +64,10 @@ impl SqliteUsageSink {
                 // UNHEXUNIUM D2:内层块收集终态(启动补偿失败/写循环失败都从这里出),
                 // 外层统一置存活位并留根因日志 —— 事故 WO-158 的「错误被吞」病灶。
                 let outcome = async {
-                    let mut tx = worker_pool.begin().await.map_err(|e| e.to_string())?;
+                    let mut tx = worker_pool
+                        .begin_with("BEGIN IMMEDIATE")
+                        .await
+                        .map_err(|e| e.to_string())?;
                     interrupt(&mut tx, None, "interrupted", None)
                         .await
                         .map_err(|e| e.to_string())?;
@@ -441,6 +444,14 @@ async fn write_tx(
             // Successful stream attempts remain active until a protocol terminal is proven.
             if matched {
                 sqlx::query("UPDATE call_logs SET upstream_status=?,http_status=? WHERE request_id=? AND record_type='production' AND status IS NULL").bind(up_status).bind(gw_status).bind(&id).execute(&mut **tx).await?;
+                let now = hermes_core_primitives::time::now_epoch();
+                // 撮合 = 请求 ↔ 响应，与方向/凭证所有者无关。成功的非 own 腿从
+                // production 行落 matched；own 腿没有 production 行，从 consumption
+                // 行续号落 matched。两臂均幂等，finalize 的补行不会重复。
+                sqlx::query("INSERT INTO call_matches(request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,producer_user_id,upstream_status,outcome,failure_class,error_detail,started_at,elapsed_ms,created_at) SELECT request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,user_id,?,'matched',NULL,NULL,started_at,?,? FROM call_logs WHERE request_id=? AND record_type='production' AND status IS NULL ON CONFLICT(request_id,attempt_no) DO NOTHING")
+                    .bind(up_status).bind(elapsed_ms).bind(now).bind(&id).execute(&mut **tx).await?;
+                sqlx::query("INSERT INTO call_matches(request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,producer_user_id,upstream_status,outcome,failure_class,error_detail,started_at,elapsed_ms,created_at) SELECT c.request_id,(SELECT COALESCE(MAX(m.attempt_no),-1)+1 FROM call_matches m WHERE m.request_id=c.request_id),c.virtual_model_id,c.physical_model_id,c.channel_id,c.endpoint_id,c.credential_id,c.caller_user_id,?,'matched',NULL,NULL,c.started_at,?,? FROM call_logs c WHERE c.request_id=? AND c.record_type='consumption' AND c.status IS NULL AND c.credential_ownership='own' AND NOT EXISTS (SELECT 1 FROM call_logs p WHERE p.request_id=c.request_id AND p.record_type='production') ON CONFLICT(request_id,attempt_no) DO NOTHING")
+                    .bind(up_status).bind(elapsed_ms).bind(now).bind(&id).execute(&mut **tx).await?;
             } else {
                 let now = hermes_core_primitives::time::now_epoch();
                 sqlx::query("INSERT INTO call_matches(request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,producer_user_id,upstream_status,outcome,failure_class,error_detail,started_at,elapsed_ms,created_at) SELECT request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,user_id,?,'failed',?,?,started_at,?,? FROM call_logs WHERE request_id=? AND record_type='production' AND status IS NULL")
@@ -517,8 +528,27 @@ async fn finalize_tx(
     }
     let attempt = sqlx::query("SELECT attempt_no,started_at,endpoint_id,user_id,upstream_status FROM call_logs WHERE request_id=? AND record_type='production' AND status IS NULL ORDER BY attempt_no DESC LIMIT 1")
         .bind(&record.request_id).fetch_optional(&mut **tx).await?;
-    // UNPENTSEPTIUM_V1(WO-155 D4/T3):归属由受理链定型(`credential_ownership`),
-    // 不再靠「生产腿行为人 == 调用者」事后推导;own = 自有凭证直呼,零账务腿/零计费。
+    // UNPENTSEPTIUM_V1(WO-155 D4/T3):归属由受理链定型(`credential_ownership`)。
+    // 失败终态经 `error_record` 构造时没有任何成功腿，旧形态硬编码 other，UPSERT
+    // 又会覆盖选腿时写入的 own ⇒「调用模型」失败被归入消费模型。这里用最后尝试
+    // 的凭证提交者与调用者比对，仅对错误行补定归属。
+    if record.status == UsageStatus::Error
+        && record.credential_ownership != hermes_router_usage_sqlite::CredentialOwnership::Own
+    {
+        if let Some(credential_id) = record.credential_id {
+            let submitter: Option<String> = sqlx::query_scalar(
+                "SELECT submitter_user_id FROM provider_credentials \
+                 WHERE channel_credential_id = ?",
+            )
+            .bind(credential_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+            if submitter.as_deref() == Some(record.user_id.as_str()) {
+                record.credential_ownership = hermes_router_usage_sqlite::CredentialOwnership::Own;
+            }
+        }
+    }
+    // own = 自有凭证直呼，零账务腿/零计费。
     let own = record.credential_ownership == hermes_router_usage_sqlite::CredentialOwnership::Own;
     let billable = !own
         && record.status == UsageStatus::Success
@@ -967,23 +997,10 @@ mod batch_tests {
         )))
     }
 
-    /// 夹具注资:平台先收注资再出账给用户(不破坏守恒)。
+    /// 夹具注资:用户钱包 + 账本 USER_WALLET 腿(平台无独立钱包)。
     async fn fund(pool: &SqlitePool, user: &str, micros: i64) {
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        hermes_router_commerce::platform_wallet::mirror_tx(
-            &mut tx,
-            hermes_router_commerce::platform_wallet::PlatformEntryKind::Inject,
-            micros,
-            "external",
-            None,
-            "inject",
-            None,
-            "fixture capital",
-            TimeStamp::now(),
-        )
-        .await
-        .unwrap();
-        let row = hermes_router_commerce::wallet::adjust_with_ledger_tx(
+        hermes_router_commerce::wallet::adjust_with_ledger_tx(
             &mut tx,
             user,
             micros,
@@ -997,19 +1014,6 @@ mod batch_tests {
         )
         .await
         .unwrap()
-        .unwrap();
-        hermes_router_commerce::platform_wallet::mirror_tx(
-            &mut tx,
-            hermes_router_commerce::platform_wallet::PlatformEntryKind::Transfer,
-            -micros,
-            "user",
-            Some(user),
-            "wallet_adjust",
-            Some(&row.id.to_string()),
-            "fixture pairing",
-            TimeStamp::now(),
-        )
-        .await
         .unwrap();
         tx.commit().await.unwrap();
     }

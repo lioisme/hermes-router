@@ -186,11 +186,13 @@ async fn sweep_entity_health(state: &AppState) {
     {
         tracing::error!(error = %e, "credential health sweep failed");
     }
-    if let Err(e) =
-        hermes_router_gateway::db::physical_model_health::sweep_expired(&state.platform.pool, now)
-            .await
+    if let Err(e) = hermes_router_gateway::db::virtual_model_route_health::sweep_expired(
+        &state.platform.pool,
+        now,
+    )
+    .await
     {
-        tracing::error!(error = %e, "model health sweep failed");
+        tracing::error!(error = %e, "route health sweep failed");
     }
 }
 

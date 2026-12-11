@@ -14,9 +14,6 @@ export const gatewayEndpoints = {
   // BERKELIUM_V1 D7(令⑥):日桶 Uptime 随本端点行内嵌,独立 uptime 端点退役。
   gatewayCatalogModels: '/api/v1/catalog/models',
   gatewayUsageLogs: '/api/v1/usage/logs',
-  // 调用撮合轨迹与单源调用记录关联。
-  gatewayUsageMatches: (requestId: string) =>
-    `/api/v1/usage/logs/${encodeURIComponent(requestId)}/matches`,
   gatewayUsageSummary: '/api/v1/usage/summary',
   gatewayUsageTimeseries: '/api/v1/usage/timeseries',
   gatewayUsageDaily: '/api/v1/usage/daily',
@@ -43,6 +40,8 @@ export const gatewayEndpoints = {
   adminVirtualModelRoutes: (id: number) => `/api/v1/admin/virtual-models/${id}/routes`,
   adminVirtualModelRoutesBatch: (id: number) => `/api/v1/admin/virtual-models/${id}/routes/batch`,
   adminVirtualModelRoute: (id: number, routeId: number) => `/api/v1/admin/virtual-models/${id}/routes/${routeId}`,
+  adminVirtualModelRouteHealthReset: (id: number, routeId: number) =>
+    `/api/v1/admin/virtual-models/${id}/routes/${routeId}/health/reset`,
   // 公共模型标签库(平台模型多选引用;候选集唯一来源)
   adminModelTags: '/api/v1/admin/model-tags',
   adminModelTag: (id: number) => `/api/v1/admin/model-tags/${id}`,

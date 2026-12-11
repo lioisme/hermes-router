@@ -13,6 +13,29 @@ use hermes_router_ledger::{account as ledger_account, post as ledger_post, types
 use serde::Serialize;
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
 
+/// 平台权益科目的可承担空间(余额, 负向限额)。铸造/调账预检用 —— 平台侧
+/// 只有复式科目，没有独立钱包。
+pub async fn platform_equity_backing(pool: &SqlitePool) -> Result<(i64, i64), sqlx::Error> {
+    let Some(account) = ledger_account::account_by_code(
+        pool,
+        "PLATFORM_EQUITY",
+        ledger_types::OwnerKind::Platform,
+        None,
+        "usd",
+    )
+    .await
+    .map_err(ledger_sqlx)?
+    else {
+        return Ok((0, 0));
+    };
+    let balance = ledger_account::balance(pool, account.id)
+        .await
+        .map_err(ledger_sqlx)?
+        .map(|b| b.balance_micros)
+        .unwrap_or(0);
+    Ok((balance, account.negative_limit_micros))
+}
+
 pub(crate) fn ledger_sqlx(e: hermes_router_ledger::LedgerError) -> sqlx::Error {
     sqlx::Error::Protocol(e.to_string())
 }
@@ -1660,41 +1683,8 @@ pub async fn settle_usage_tx(
     if unbilled > 0 {
         crate::receivable::record_tx(tx, req.user_id, unbilled, req.request_id, req.now).await?;
     }
-    // RUTHERFORDIUM D4(RT-C10,令④)+ UNTRITRIUM_V1 D1(令①):平台账户
-    // **全额配对**镜像(gross,两笔)—— 实收 +charged(用户扣款对价)与
-    // 生产者分成 −producer_cost(刚性义务,无条件)各记一笔;未收欠额
-    // (unbilled)**不进**对公净头寸(应收事实住 platform_receivables 切片账,
-    // 充值冲抵时随出账回笼)。守恒律:Σ用户 + 平台 + 备付 恒定。
-    if req.payer == Payer::User && charged > 0 {
-        crate::platform_wallet::mirror_tx(
-            tx,
-            crate::platform_wallet::PlatformEntryKind::Transfer,
-            charged,
-            "user",
-            Some(req.user_id),
-            "settle",
-            Some(req.request_id),
-            "调用结算实收",
-            req.now,
-        )
-        .await?;
-    }
-    if let Some(uid) = producer_user {
-        if producer_cost > 0 {
-            crate::platform_wallet::mirror_unconditional_tx(
-                tx,
-                crate::platform_wallet::PlatformEntryKind::Transfer,
-                -producer_cost,
-                "user",
-                Some(uid),
-                "settle",
-                Some(req.request_id),
-                "生产者分成",
-                req.now,
-            )
-            .await?;
-        }
-    }
+    // 结算只写用户钱包 + 复式账本；平台侧不再有独立钱包/平台账户。
+    // 未收欠额仍落 platform_receivables 切片账，充值冲抵时回笼。
     // ③ 条件扣款(守卫在唯一漏斗内;false = 并发窗口余额不足)
     if charged > 0 && !apply_delta_tx(tx, req.user_id, -charged, req.now).await? {
         return Err(sqlx::Error::Protocol(

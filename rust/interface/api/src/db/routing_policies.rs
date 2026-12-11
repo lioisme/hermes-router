@@ -444,7 +444,7 @@ pub async fn reorder_error_rules(
     pool: &SqlitePool,
     ordered_ids: &[i64],
 ) -> Result<(), sqlx::Error> {
-    let mut tx: Transaction<'_, Sqlite> = pool.begin().await?;
+    let mut tx: Transaction<'_, Sqlite> = pool.begin_with("BEGIN IMMEDIATE").await?;
     if ordered_ids.is_empty() {
         return tx.commit().await;
     }
@@ -502,7 +502,7 @@ pub async fn record_decisions(
     pool: &SqlitePool,
     rows: &[crate::router::decision::DecisionRowInput],
 ) {
-    let Ok(mut tx) = pool.begin().await else {
+    let Ok(mut tx) = pool.begin_with("BEGIN IMMEDIATE").await else {
         return;
     };
     for r in rows {

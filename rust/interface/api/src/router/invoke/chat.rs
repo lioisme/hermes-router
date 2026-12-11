@@ -798,6 +798,7 @@ impl ModelInvoker {
                                 self.maybe_demote_with_params(
                                     &ge,
                                     &rt,
+                                    vm.id,
                                     channel.id,
                                     Some(pm.id),
                                     attempt.endpoint_id,
@@ -1036,6 +1037,7 @@ impl ModelInvoker {
                             self.maybe_demote_with_params(
                                 &ge,
                                 &rt,
+                                vm.id,
                                 channel.id,
                                 Some(pm.id),
                                 attempt.endpoint_id,

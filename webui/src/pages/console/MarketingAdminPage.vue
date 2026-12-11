@@ -103,10 +103,25 @@ const { tab } = useTabView<string>(TABS, 'tasks')
 const driversHandle = useAsyncData(signal => rewardsApi.conditionDrivers(signal))
 const conditionDrivers = computed<MarketingDriverManifestDto[]>(() => driversHandle.data.value ?? [])
 
-const itemsHandle = useAsyncData(signal => rewardsApi.adminItems(1, 200, signal), { arrayKey: 'data' })
+const itemPage = ref(1)
+const gatePage = ref(1)
+const itemsHandle = useAsyncData(
+  signal => rewardsApi.adminItems(itemPage.value, ui.listPageSize, signal),
+  { arrayKey: 'data' },
+)
 const items = computed(() => itemsHandle.data.value?.data ?? [])
-const gatesHandle = useAsyncData(signal => rewardsApi.adminGates(1, 200, signal), { arrayKey: 'data' })
+const itemsTotal = computed(() => itemsHandle.data.value?.total ?? 0)
+const gatesHandle = useAsyncData(
+  signal => rewardsApi.adminGates(gatePage.value, ui.listPageSize, signal),
+  { arrayKey: 'data' },
+)
 const gates = computed(() => gatesHandle.data.value?.data ?? [])
+const gatesTotal = computed(() => gatesHandle.data.value?.total ?? 0)
+// 表单选项需要完整候选集；表格分页只影响列表，不影响下拉可选范围。
+const itemOptionsHandle = useAsyncData(signal => rewardsApi.adminItems(1, 200, signal), { arrayKey: 'data' })
+const optionItems = computed(() => itemOptionsHandle.data.value?.data ?? [])
+const gateOptionsHandle = useAsyncData(signal => rewardsApi.adminGates(1, 200, signal), { arrayKey: 'data' })
+const optionGates = computed(() => gateOptionsHandle.data.value?.data ?? [])
 const modelOptionsHandle = useAsyncData(signal => rewardsApi.modelOptions(signal))
 const modelOptions = computed(() => modelOptionsHandle.data.value ?? [])
 const clientsHandle = useAsyncData(signal => clientWhitelistApi.list(signal))
@@ -129,9 +144,9 @@ const sources = computed<MarketingSources>(() => ({
   models: modelValueOptions.value,
 }))
 
-const itemOptions = computed(() => items.value.map(i => ({ value: String(i.id), label: i.title || t('marketing.unnamedReward') })))
+const itemOptions = computed(() => optionItems.value.map(i => ({ value: String(i.id), label: i.title || t('marketing.unnamedReward') })))
 const itemLabels = computed(() => Object.fromEntries(itemOptions.value.map(o => [o.value, o.label])))
-const gateOptions = computed(() => gates.value.map(g => ({ value: String(g.id), label: g.title || g.code })))
+const gateOptions = computed(() => optionGates.value.map(g => ({ value: String(g.id), label: g.title || g.code })))
 const gateLabels = computed(() => Object.fromEntries(gateOptions.value.map(o => [o.value, o.label])))
 const modelLabels = computed(() => Object.fromEntries(modelValueOptions.value.map(o => [o.value, o.label])))
 
@@ -974,6 +989,14 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                 </TableRow>
               </TableBody>
             </StackTable>
+            <PagerBar
+              v-if="items.length"
+              class="mt-4"
+              :page="itemPage"
+              :page-size="ui.listPageSize"
+              :total="itemsTotal"
+              @update:page="(p: number) => { itemPage = p; void itemsHandle.run() }"
+            />
             <Empty v-else class="py-10">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><MorphIcon :icon="Plus" reducedMotion="user" /></EmptyMedia>
@@ -1062,6 +1085,14 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                 </TableRow>
               </TableBody>
             </StackTable>
+            <PagerBar
+              v-if="gates.length"
+              class="mt-4"
+              :page="gatePage"
+              :page-size="ui.listPageSize"
+              :total="gatesTotal"
+              @update:page="(p: number) => { gatePage = p; void gatesHandle.run() }"
+            />
             <Empty v-else class="py-10">
               <EmptyHeader>
                 <EmptyMedia variant="icon"><MorphIcon :icon="Plus" reducedMotion="user" /></EmptyMedia>

@@ -55,24 +55,14 @@ const MINT_DUAL_APPROVAL_THRESHOLD_MICROS: i64 =
 /// |净额| 合计;越界 400 `mint_daily_cap_exceeded`。
 const MINT_DAILY_CAP_MICROS: i64 = 10_000_000 * hermes_core_primitives::money::MICROS_PER_USD;
 
-/// UNTRITRIUM_V1 D1(第一百三十一次业主令①⑤):平台备付不足的统一呈现。
-/// 守恒律下,自主发放(铸造/调账/铸币批准)必须由平台账户承担;头寸触及透支
-/// 下限 = 拒绝发放(422,`platform_insufficient_backing`),由管理端注资或调
-/// 下限后重试。刚性负债(充值/分成/退回)不走此错误(无条件镜像)。
+/// 平台备付不足的统一呈现:自主发放(铸造/调账/铸币批准)由复式账本的平台
+/// 权益科目承担；触及透支下限 = 拒绝发放(422,`platform_insufficient_backing`)，
+/// 由管理端注资或调下限后重试。刚性负债(充值/分成/退回)不走此错误。
 pub(crate) fn platform_insufficient_backing() -> GatewayError {
     GatewayError::bad_request(
-        "platform account has insufficient backing for this issuance (economy conservation)",
+        "platform ledger equity has insufficient backing for this issuance (economy conservation)",
     )
     .with_code("platform_insufficient_backing")
-}
-
-/// 镜像失败归类:透支下限 = 422 备付不足;其余按 SQL 错误上抛。
-fn map_mirror_error(e: sqlx::Error) -> GatewayError {
-    if e.to_string().contains("negative limit") {
-        platform_insufficient_backing()
-    } else {
-        GatewayError::from(e)
-    }
 }
 
 fn public_mint_request(r: &db::mint::MintRequestRow) -> Value {
@@ -412,29 +402,6 @@ async fn admin_wallet_adjust(
                 .with_code("insufficient_balance"),
         );
     };
-    // UNTRITRIUM_V1 D1(令①):管理调账与平台账户**等额反向配对**(守恒律;
-    // 自主发放受透支下限把守,平台无备付 = 拒绝发放 422)。
-    let platform_delta = if body.amount > 0.0 {
-        -delta_micros
-    } else {
-        delta_micros
-    };
-    if let Err(e) = hermes_router_commerce::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_commerce::platform_wallet::PlatformEntryKind::Transfer,
-        platform_delta,
-        "user",
-        Some(&id),
-        "wallet_adjust",
-        Some(&tx_row.id.to_string()),
-        "管理员调账配对",
-        now,
-    )
-    .await
-    {
-        tx.rollback().await?;
-        return Err(map_mirror_error(e));
-    }
     let balance = db::wallet::balance_tx(&mut tx, &id).await?;
     let payload = json!({
         "balance": db::money::micros_to_usd(balance),
@@ -555,24 +522,6 @@ async fn mint_request_approve(
                 .with_code("insufficient_balance"),
         );
     };
-    // UNTRITRIUM_V1 D1(令①):铸币批准与平台账户**等额反向配对**(守恒律;
-    // 自主发放受透支下限把守,平台无备付 = 拒绝发放 422)。
-    if let Err(e) = hermes_router_commerce::platform_wallet::mirror_tx(
-        &mut tx,
-        hermes_router_commerce::platform_wallet::PlatformEntryKind::Transfer,
-        -req.amount_micros,
-        "user",
-        Some(&req.target_user_id),
-        "mint_request",
-        Some(&req.id.to_string()),
-        "铸币批准配对",
-        now,
-    )
-    .await
-    {
-        tx.rollback().await?;
-        return Err(map_mirror_error(e));
-    }
     let balance = db::wallet::balance_tx(&mut tx, &req.target_user_id).await?;
     let payload = json!({
         "mint_request": { "id": req.id, "status": "approved" },

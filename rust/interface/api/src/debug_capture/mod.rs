@@ -212,7 +212,7 @@ pub async fn capture_middleware(
 }
 
 async fn insert(pool: &SqlitePool, c: &Capture) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "INSERT INTO debug_captures \
          (request_id, created_at, method, path, request_headers, request_body, \

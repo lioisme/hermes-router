@@ -1253,7 +1253,10 @@ pub(crate) async fn usage_logs(
         tz,
     )
     .with_direction(direction)
-    .with_after_id(q.after_id);
+    .with_after_id(q.after_id)
+    // 明细列表默认包含失败调用:失败本身就是一条模型调用记录。成功率/汇总仍
+    // 走 Effective 口径，二者不互相污染。
+    .with_outcome_scope(usage_spec::OutcomeScope::All);
     let mut snapshot = app.pool.begin().await?;
     let (rows, total) = spec
         .logs_tx_user(
@@ -1310,55 +1313,6 @@ pub struct SummaryQuery {
     /// 消费/生产 = 单向上限同形 UsageSummary;`all` = 两向合成信封
     /// `{direction, consumed, produced}`(一份账单两向 KPI,零跨向算术)。
     pub direction: Option<String>,
-}
-
-/// GET /v1/usage/logs/{request_id}/matches:本人请求的撮合轨迹(终态持久面,
-/// `call_matches`)。越权(非本人消费/生产)= 404(不区分存在性,防枚举)。
-pub async fn usage_matches(
-    State(app): State<BusinessState>,
-    auth: GatewayAuth,
-    Path(request_id): Path<String>,
-) -> Result<Json<Value>, GatewayError> {
-    let scopes = hermes_router_usage_sqlite::call_matches::request_scopes(&app.pool, &request_id)
-        .await?
-        .ok_or_else(|| {
-            GatewayError::not_found(WireApiError::new(
-                "resource not found".to_string(),
-                hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
-            ))
-        })?;
-    let (consumer, producer) = scopes;
-    if consumer.as_deref() != Some(auth.user_id.as_str())
-        && producer.as_deref() != Some(auth.user_id.as_str())
-    {
-        // 越权 = 404(不区分存在性,防枚举)
-        return Err(GatewayError::not_found(WireApiError::new(
-            "resource not found".to_string(),
-            hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
-        )));
-    }
-    let rows =
-        hermes_router_usage_sqlite::call_matches::for_request(&app.pool, &request_id).await?;
-    // 允许清单:零渠道/凭据/生产者内部身份(R15); producers 数 = 重匹配次数证据。
-    // GA-02 同律:用户面零归因列(upstream_status 仅管理面,见 admin_usage_matches);
-    // 消费面语义 = outcome + failure_class + 耗时。
-    let attempts: Vec<Value> = rows
-        .iter()
-        .map(|m| {
-            json!({
-                "attempt_no": m.attempt_no,
-                "outcome": m.outcome,
-                "failure_class": m.failure_class,
-                "started_at": hermes_core_primitives::time::format_epoch(m.started_at),
-                "elapsed_ms": m.elapsed_ms,
-            })
-        })
-        .collect();
-    Ok(Json(json!({
-        "request_id": request_id,
-        "attempts": attempts,
-        "total": attempts.len(),
-    })))
 }
 
 pub async fn usage_summary(

@@ -5,6 +5,7 @@ import { ALL_LANGS, setLang, t, lang, type Lang, type MessageKey } from '@/local
 import { useUiStore, type ThemeMode } from '@/stores/ui'
 import { PageHeader } from '@/lib/components'
 import { MAX_PAGE_SIZE, PAGE_SIZE_OPTIONS, normalizePageSize } from '@/lib/list'
+import { setTokenUnitMode, tokenUnitMode, type TokenUnitMode } from '@/lib/tokenUnits'
 import { Card, CardContent } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -45,6 +46,11 @@ const langOptions = computed(() =>
 const pageSizeOptions = computed(() =>
   PAGE_SIZE_OPTIONS.filter(n => n <= MAX_PAGE_SIZE).map(String),
 )
+
+const tokenUnitOptions = computed<Array<{ value: TokenUnitMode, label: string }>>(() => [
+  { value: 'en', label: t('settings.tokenUnitsEn') },
+  { value: 'zh', label: t('settings.tokenUnitsZh') },
+])
 </script>
 
 <template>
@@ -85,6 +91,26 @@ const pageSizeOptions = computed(() =>
             <SelectContent>
               <SelectItem
                 v-for="opt in langOptions"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </Field>
+        <Field>
+          <FieldLabel for="settings-token-units">{{ t('settings.tokenUnits') }}</FieldLabel>
+          <Select
+            :model-value="tokenUnitMode"
+            @update:model-value="(val: AcceptableValue) => setTokenUnitMode(String(val) as TokenUnitMode)"
+          >
+            <SelectTrigger id="settings-token-units" class="w-full max-w-52" :aria-label="t('settings.tokenUnits')">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem
+                v-for="opt in tokenUnitOptions"
                 :key="opt.value"
                 :value="opt.value"
               >

@@ -21,7 +21,7 @@ import type { AcceptableValue } from '@/components/ui/select'
 import { computed, ref, watch } from 'vue'
 import { notifyError } from '@/lib/notify'
 import { gatewayApi } from '@/api'
-import type { CallLogDto, CallMatchesDto, UsageDirection } from '@/api'
+import type { CallLogDto, UsageDirection } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { t } from '@/locales'
 import { defaultRangeYmd, formatDateTime, formatLatency, EMPTY_VALUE } from '@/lib/format'
@@ -127,16 +127,9 @@ const logsHandle = useAsyncData(async (signal) => {
 const rows = computed(() => logsHandle.data.value?.items ?? [])
 const total = computed(() => logsHandle.data.value?.total ?? 0)
 
-// MOSCOVIUM_V1 D5(令①):撮合轨迹(详情抽屉懒取;零尝试 = 请求未出站,不展示)
-const matchTrail = ref<CallMatchesDto | null>(null)
-async function openDetail(log: CallLogDto): Promise<void> {
+// 用户面不感知撮合轨迹:详情只看本次调用事实;轨迹仅在管理面开放。
+function openDetail(log: CallLogDto): void {
   detail.value = log
-  matchTrail.value = null
-  try {
-    matchTrail.value = await gatewayApi.usageMatches(log.request_id)
-  } catch {
-    // 轨迹缺行(越权/滚出)= 静默不展示;详情主体不受影响
-  }
 }
 
 // 区间/筛选变化回到第 1 页并重取(方向筛选只影响明细)
@@ -348,22 +341,6 @@ function statusOf(log: CallLogDto) {
           <KvRow v-if="(detail.unbilled ?? 0) > 0" :label="t('billing.unbilled')">
             <span class="tabular-nums text-warning-foreground">{{ formatUsd(detail.unbilled) }}</span>
           </KvRow>
-          <!-- MOSCOVIUM_V1 D5(令①):撮合轨迹(重匹配证据;失败尝试零资金) -->
-          <template v-if="matchTrail && matchTrail.attempts.length > 0">
-            <KvGroup :label="t('billing.matchTrail')" />
-            <KvRow
-              v-for="a in matchTrail.attempts"
-              :key="a.attempt_no"
-              :label="t('billing.matchAttempt', { n: a.attempt_no })"
-              :data-testid="`detail-match-attempt-${a.attempt_no}`"
-            >
-              <span class="tabular-nums">
-                <!-- MOSCOVIUM_V1 D4(GA-02):用户面零归因列 —— 成败 + 耗时(码面归管理端) -->
-                {{ a.outcome === 'matched' ? t('metrics.callStatus.ok') : t('metrics.callStatus.failed') }}
-                <template v-if="a.elapsed_ms != null"> · {{ formatLatency(a.elapsed_ms) }}</template>
-              </span>
-            </KvRow>
-          </template>
           <KvGroup :label="t(DETAIL_GROUP_LABEL.quality)" />
           <KvRow :label="t('metrics.status')">
             <Badge

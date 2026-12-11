@@ -148,8 +148,10 @@ function healthLabel(h?: EntityHealthDto): string {
   switch (h?.state) {
     case 'cooling':
       return t('health.cooling')
-    case 'disabled':
-      return t('health.disabled')
+    case 'open':
+      return t('health.open')
+    case 'retired':
+      return t('health.retired')
     default:
       return t('health.active')
   }
@@ -158,12 +160,11 @@ function healthLabel(h?: EntityHealthDto): string {
 function healthDetail(h?: EntityHealthDto): string {
   if (!h) return ''
   const reason = h.reason ? ` · ${h.reason}` : ''
-  if (h.state === 'cooling') {
+  if (h.state === 'cooling' || h.state === 'open') {
     const until = h.cooldown_until ? formatEpochSeconds(h.cooldown_until) : EMPTY_VALUE
     return `${t('health.until', { time: until })}${reason}`
   }
-  if (h.state === 'disabled') return `${t('health.disabled')}${reason}`
-  return ''
+  return h.state === 'retired' ? `${t('health.retired')}${reason}` : ''
 }
 
 async function resetHealth(row: ProviderCredential) {

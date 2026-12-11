@@ -458,7 +458,7 @@ pub async fn align_builtin_template(
     template: &[(String, Vec<String>, bool)],
     mode: BuiltinAlignMode,
 ) -> Result<usize, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let rows = list_rows_exec(&mut *tx, channel_id).await?;
     let builtin_rows: Vec<&ChannelEndpointRow> = rows.iter().filter(|r| r.is_builtin()).collect();
     let mut changed = 0usize;

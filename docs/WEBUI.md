@@ -40,7 +40,7 @@ Legacy bookmarks (`/dashboard`, `/logs`, `/payments/:topupNo`, `/producer`,
 `/console/usage`, `/console/models` (platform and upstream views plus create and
 detail pages), `/console/announcements`, `/console/providers` (create, config,
 models, credentials), `/console/payments`, `/console/routing`,
-`/console/redeem-codes`, `/console/mail`, `/console/platform-account`,
+`/console/redeem-codes`, `/console/mail`,
 `/console/users`, `/console/identification`, `/console/marketing`,
 `/console/oauth`, `/console/settings`.
 
@@ -69,6 +69,21 @@ paths redirect to the current route.
 - **Protocol names are localised at the display layer.** Wire names from
   `GATEWAY_WIRES` are API/database contracts; the console renders
   `webui/src/lib/domain/protocolLabels.ts` labels instead of raw wire names.
+
+## Dashboard and units
+
+- Usage KPI totals carry single-day peaks in their hint tooltips (no colon);
+  peak tokens is not a separate card.
+- Average RPM/TPM use the trailing 30-day window.
+- Token quantity units are a pure frontend preference: English K/M/B/T (default)
+  or Chinese 千/万/亿/万亿. Switch them in Settings → Appearance.
+
+## Section toolbars
+
+Filters and primary actions belong to the card of the section they control.
+A page-level toolbar is reserved for controls shared by multiple tabs or
+sections (for example the global usage filters). A single-table page keeps its
+filters inside that table's card.
 
 ## i18n
 
