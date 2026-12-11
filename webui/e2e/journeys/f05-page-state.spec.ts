@@ -46,8 +46,9 @@ test.describe('F05 页面零状态', () => {
     await expect(plain).toBeVisible()
     await plain.getByTestId('key-plaintext-close').click()
 
-    const keyRow = page.getByRole('row').filter({ hasText: 'f05-ghost' })
-    await keyRow.getByRole('button', { name: '操作' }).click()
+    // 窄档渲染移动卡片（行不在 table 里）：按行内文本定位卡片并点其触发器。
+    const keyRow = page.locator('tr, [data-testid^="key-mobile-"]').filter({ hasText: 'f05-ghost' }).first()
+    await keyRow.locator('[data-testid="row-more"], [aria-label="更多操作"]').first().click()
     await page.getByRole('menuitem', { name: '删除' }).click()
     const confirm = page.getByRole('alertdialog')
     await expect(confirm, '删除确认框应已浮现').toBeVisible()

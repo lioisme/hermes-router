@@ -14,7 +14,7 @@ test.describe('J6 用量总览', () => {
     const errors = collectConsoleErrors(page)
     await gotoApp(page, '/usage')
 
-    for (const label of ['请求数', '请求成功率', '总 Token 用量', '峰值 Token', '活跃天数']) {
+    for (const label of ['请求数', '请求成功率', '总 Token 用量', '已用额度', '活跃天数']) {
       await expect(page.getByText(label, { exact: false }).first()).toBeVisible()
     }
     await expect(page.getByText('活跃度', { exact: false }).first()).toBeVisible()

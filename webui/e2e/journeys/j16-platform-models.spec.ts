@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { gotoApp, collectConsoleErrors, loginAs } from '../fixtures/helpers'
+import { gotoApp, collectConsoleErrors, env, loginAs } from '../fixtures/helpers'
 
 /**
  * J16 平台模型列表(admin,只读)。
@@ -105,7 +105,7 @@ test.describe('J16c 筛选条排版（UNHEXBIUM W1）', () => {
  */
 test.describe('J16d 凭证/营销工具栏同排', () => {
   test('用户凭证：搜索与新建同排', async ({ page }) => {
-    await loginAs(page, 'alice', 'User#12345', '/credentials')
+    await loginAs(page, env.users.user, env.users.password, '/credentials')
     const search = page.getByTestId('credential-search')
     await expect(search).toBeVisible({ timeout: 10_000 })
     const create = page.getByTestId('credential-add')
@@ -116,7 +116,7 @@ test.describe('J16d 凭证/营销工具栏同排', () => {
   })
 
   test('营销管理：搜索与新建同排', async ({ page }) => {
-    await loginAs(page, 'admin', 'Admin#12345', '/console/marketing')
+    await loginAs(page, env.users.admin, env.users.adminPassword, '/console/marketing')
     const search = page.getByTestId('marketing-tasks-search')
     await expect(search).toBeVisible({ timeout: 10_000 })
     const actions = page.getByTestId('filter-bar-actions').first()

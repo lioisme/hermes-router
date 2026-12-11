@@ -22,6 +22,15 @@ async function columnIndex(page: import('@playwright/test').Page, label: RegExp)
   return index
 }
 
+/** 窄档（Pixel 7 <46rem）账单渲染移动卡片：字段以标签文本定位（MobileCardField）。 */
+async function mobileField(page: import('@playwright/test').Page, label: RegExp) {
+  const list = page.locator('[data-testid="mobile-card-list"]')
+  const scope = (await list.count()) > 0 && (await list.first().isVisible().catch(() => false)) ? list.first() : null
+  if (!scope) return null
+  const field = scope.locator('div').filter({ has: page.locator('p').filter({ hasText: label }) })
+  return field.first()
+}
+
 
 test.describe('t01 触屏浮层可达(要求⑪)', () => {
   test('设备形态自证:触摸 project 才有本 spec', ({ hasTouch }) => {
@@ -30,7 +39,23 @@ test.describe('t01 触屏浮层可达(要求⑪)', () => {
 
   test('Token 列轻点出四指标全值,点外收合', async ({ page }) => {
     await loginAs(page, 'alice', 'User#12345', '/billing')
-    // 列序演进频繁（方向/状态/用户列增删）⇒ 以表头 Token 文案定位，不再硬编码 nth。
+    // 触屏视口为窄档：账单走移动卡片（字段标签定位）；宽档回落表头定位。
+    const mField = await mobileField(page, /Token/i)
+    if (mField) {
+      await expect(mField, 'Token 移动字段必须可见').toBeVisible()
+      const trig = mField.locator('[data-slot="tooltip-trigger"]')
+      const target = (await trig.count()) > 0 ? trig.first() : mField
+      await target.tap()
+      const t2 = tip(page)
+      await expect(t2, '轻点 Token 字段必须浮现明细浮层').toBeVisible({ timeout: 4000 })
+      const text2 = (await t2.textContent()) ?? ''
+      for (const label of ['全部', '输入', '输出', '缓存']) {
+        expect(text2, `触屏浮层缺「${label}」:${text2}`).toContain(label)
+      }
+      await page.locator('main').tap({ position: { x: 4, y: 4 } })
+      await expect(t2, '点外必须收合').toBeHidden({ timeout: 4000 })
+      return
+    }
     const tokenCol = await columnIndex(page, /Token/i)
     const cell = page.locator('table tbody tr').first().locator('td').nth(tokenCol)
     await expect(cell).toBeVisible()
@@ -49,7 +74,23 @@ test.describe('t01 触屏浮层可达(要求⑪)', () => {
 
   test('延迟列轻点出延迟与首字两行,无机制旁白', async ({ page }) => {
     await loginAs(page, 'alice', 'User#12345', '/billing')
-    // 列序演进频繁 ⇒ 以表头延迟文案定位，不再硬编码 nth。
+    // 窄档移动卡片：延迟字段含首字/耗时双行（LatencyCell 同件）。
+    const mLat = await mobileField(page, /延迟|Latency/i)
+    if (mLat) {
+      const cellText2 = ((await mLat.textContent()) ?? '').trim()
+      expect(cellText2, `延迟字段应为双行(含首字/耗时):${cellText2}`).toContain('首字')
+      expect(cellText2, `延迟字段应为双行(含耗时行):${cellText2}`).toContain('耗时')
+      const trig2 = mLat.locator('[data-slot="tooltip-trigger"]')
+      const target2 = (await trig2.count()) > 0 ? trig2.first() : mLat
+      await target2.tap()
+      const tt = tip(page)
+      await expect(tt, '轻点延迟字段必须浮现明细').toBeVisible({ timeout: 4000 })
+      const text3 = (await tt.textContent()) ?? ''
+      expect(text3).toContain('延迟')
+      expect(text3).toContain('首字')
+      expect(text3, `浮层含机制旁白:${text3}`).not.toContain('上游调用')
+      return
+    }
     const latencyCol = await columnIndex(page, /延迟|Latency/i)
     const cell = page.locator('table tbody tr').first().locator('td').nth(latencyCol)
     // EUROPIUM_V1 D3(令②):格内**恒双行**(首字行 + 耗时行;耗时缺失走占位破折号)
