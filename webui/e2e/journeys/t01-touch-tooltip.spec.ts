@@ -27,8 +27,14 @@ async function mobileField(page: import('@playwright/test').Page, label: RegExp)
   const list = page.locator('[data-testid="mobile-card-list"]')
   const scope = (await list.count()) > 0 && (await list.first().isVisible().catch(() => false)) ? list.first() : null
   if (!scope) return null
-  const field = scope.locator('div').filter({ has: page.locator('p').filter({ hasText: label }) })
-  return field.first()
+  // 字段格 = 标签 <p> 的父容器（MobileCardField 根）。
+  // 正则含交替（延迟|Latency）时对每个候选原文逐一查命中，避免把正则源串当文本。
+  const candidates = label.source.split('|').map(s => s.replace(/[\\^$.?*+()\[\]{}]/g, '')).filter(Boolean)
+  for (const cand of candidates) {
+    const hit = scope.getByText(cand, { exact: true })
+    if ((await hit.count()) > 0) return hit.locator('..').first()
+  }
+  return scope.locator(`xpath=.//p[contains(., "${label.source}")]/..`).first()
 }
 
 
