@@ -2634,7 +2634,7 @@ export interface ProviderDriver {
   /** FERMIUM_V1 D7(令⑧):提交类型声明(结构化;与上行 serde wire 名数组并行 ——
    *  逐项 kind + 手贴/铸造位;管理端类型感知创建面单源) */
   credential_acquisition_detail?: Array<{ kind: string, paste: boolean, minted: boolean }>
-  oauth?: { id: string; display_name: string; flows: string[] } | null
+  oauth?: { id: string; display_name: string; flows: string[]; sms_password_required?: boolean } | null
   capabilities?: { list_models?: boolean; query_balance?: boolean; claim_quota?: boolean }
   /** UNTRIOCTIUM T1(WO-136 令⑦):UA 策略支持集(四值闭集子集;派生单点 =
    *  DriverManifest::supported_ua_strategies,非标准类型恒 [built_in])。 */
@@ -2751,7 +2751,7 @@ export interface ProviderInstanceUserView {
   credential_schema?: DriverFormField[]
   /** 驱动自带五语资源原文(凭证表单文案;未注册 = null)。 */
   driver_i18n?: string | null
-  oauth?: { id: string; flows: string[] } | null
+  oauth?: { id: string; flows: string[]; sms_password_required?: boolean } | null
   credential_count?: number
   my_credential_count?: number
 }
@@ -2789,7 +2789,7 @@ export interface UserProviderInstance {
   is_active: boolean
   is_public?: boolean
   accepts_paste_credentials?: boolean
-  oauth?: { id: string; flows: string[] } | null
+  oauth?: { id: string; flows: string[]; sms_password_required?: boolean } | null
   /** UNBIQUADIUM D5:生效官网(用户凭证提交面一键跳转数据源)。 */
   website?: string | null
   credential_count?: number
@@ -2998,7 +2998,7 @@ export interface ProviderCredentialsEnvelope { provider_credentials: ProviderCre
 export interface ProviderCredentialEnvelope { provider_credential: ProviderCredential }
 export interface ProviderCredentialSecretEnvelope { provider_credential: { id: string; secret: string; key_hint: string } }
 export interface CredentialMetricsEnvelope { credential_id?: string; metrics: CredentialMetrics }
-export interface ProviderOAuthDto { id: string; display_name: string; flows: string[] }
+export interface ProviderOAuthDto { id: string; display_name: string; flows: string[]; sms_password_required?: boolean }
 export interface ProviderOAuthProvidersEnvelope { providers: ProviderOAuthDto[] }
 export interface CredentialValidateEnvelope { valid: boolean; validated_at?: number }
 

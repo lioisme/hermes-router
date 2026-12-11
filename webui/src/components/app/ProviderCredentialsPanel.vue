@@ -271,7 +271,7 @@ const createKind = ref('')
 // (UpstreamOAuthFlowPanel;admin 前缀)。零手贴驱动(直回令牌流先例)此前经管理端
 // UI 根本无法创建平台凭证(粘贴创建恒 422);数据源 = admin `oauth-providers`
 // 读端点(serves_vendor 匹配,门面正确;captcha 位 = 驱动目录 credential_acquisition_detail)。
-const createOauth = ref<{ id: string, flows: string[] } | null>(null)
+const createOauth = ref<{ id: string, flows: string[], sms_password_required?: boolean } | null>(null)
 const createOauthFlows = computed<string[]>(() => createOauth.value?.flows ?? [])
 const createCaptchaGated = computed(() =>
   (createDriver.value?.credential_acquisition_detail ?? []).some(a => a.kind === 'captcha_gated'))

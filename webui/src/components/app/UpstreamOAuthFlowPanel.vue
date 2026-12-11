@@ -38,7 +38,7 @@ const props = defineProps<{
   /** 实例专业 ID(`pi_…`;start/complete 调用主键) */
   instanceUid: string
   /** 实例 DTO `oauth` 面(`{ id, flows }`;null = 无铸造腿) */
-  oauth: { id: string, flows: string[] } | null
+  oauth: { id: string, flows: string[], sms_password_required?: boolean } | null
   /** `credential_acquisition` 声明 captcha_gated 位(授权前原站人机验证提示) */
   captchaGated?: boolean
   /** 凭证备注(随 complete 落行;宿主 label 输入透传) */
@@ -58,6 +58,8 @@ const flows = computed<string[]>(() => oauthProviders.value?.flows ?? [])
 const hasAuthorizationFlow = computed(() => flows.value.includes('authorization_code') || flows.value.includes('device_code') || flows.value.includes('direct_token'))
 const hasQrFlow = computed(() => flows.value.includes('qr'))
 const hasSmsFlow = computed(() => flows.value.includes('sms'))
+const smsPassword = ref('')
+const smsPasswordRequired = computed(() => oauthProviders.value?.sms_password_required === true)
 
 // TENNESSINE_V1 D2(2026-11-08 业主令②③「每家单一方式 + 自动添加」):
 // 粘贴通道对 `direct_token` 与 `authorization_code` 开放 —— 这两类流的上游
@@ -108,9 +110,11 @@ const smsCountdown = useCountdown(smsCooldown)
 async function startSms() {
   const provider = oauthProviders.value
   if (!props.instanceUid || !smsPhone.value.trim()) return
+  if (smsPasswordRequired.value && !smsPassword.value) return
   try {
     flow.value = await providerInstancesApi.oauthStartSms(
       props.instanceUid, provider!.id, smsPhone.value.trim(), props.admin === true,
+      smsPasswordRequired.value ? smsPassword.value : undefined,
     )
     smsCooldown.value = SMS_COOLDOWN_SECS
     smsCountdown.start()
@@ -292,6 +296,17 @@ onBeforeUnmount(() => stopListen())
             </AppTooltip>
           </InputGroupAddon>
         </InputGroup>
+        <Field v-if="smsPasswordRequired">
+          <FieldLabel for="pc-sms-password">{{ t('provider.smsPassword') }}</FieldLabel>
+          <Input
+            id="pc-sms-password"
+            v-model="smsPassword"
+            type="password"
+            autocomplete="current-password"
+            data-testid="credential-sms-password"
+          />
+          <FieldDescription>{{ t('provider.smsPasswordHint') }}</FieldDescription>
+        </Field>
         <FieldDescription v-if="smsCooldown > 0" data-testid="credential-sms-cooldown">
           {{ t('provider.oauthSmsCooldown', { seconds: smsCooldown }) }}
         </FieldDescription>

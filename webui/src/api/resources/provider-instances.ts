@@ -431,11 +431,11 @@ export const providerInstancesApi = {
     )
     return data
   },
-  async oauthStartSms(instanceId: string, providerId: string, phone: string, admin = false): Promise<OAuthFlowEnvelope> {
+  async oauthStartSms(instanceId: string, providerId: string, phone: string, admin = false, password?: string): Promise<OAuthFlowEnvelope> {
     const prefix = admin ? '/api/v1/admin' : '/api/v1'
     const { data } = await http.post<OAuthFlowEnvelope>(
       `${prefix}/provider-instances/${instanceId}/oauth/start-sms`,
-      { provider_id: providerId, phone },
+      password ? { provider_id: providerId, phone, password } : { provider_id: providerId, phone },
     )
     return data
   },

@@ -346,6 +346,7 @@ async fn list_drivers(
                     "id": r.provider.id(),
                     "display_name": r.provider.display_name(),
                     "flows": r.provider.flows().iter().map(|f| f.as_str()).collect::<Vec<_>>(),
+                    "sms_password_required": r.provider.sms_password_required(),
                 }),
             )
         })
@@ -1947,6 +1948,7 @@ fn instance_oauth_payload(driver_name: &str) -> Option<Value> {
             json!({
                 "id": r.provider.id(),
                 "flows": r.provider.flows().iter().map(|f| f.as_str()).collect::<Vec<_>>(),
+                "sms_password_required": r.provider.sms_password_required(),
             })
         })
 }

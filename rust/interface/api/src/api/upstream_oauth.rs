@@ -263,6 +263,7 @@ fn providers_for(instance: &provider_instances::ProviderInstanceRow) -> Vec<Valu
                 "id": p.id(),
                 "display_name": p.display_name(),
                 "flows": p.flows().iter().map(|f| flow_kind_name(*f)).collect::<Vec<_>>(),
+                "sms_password_required": p.sms_password_required(),
             })
         })
         .collect()
@@ -501,6 +502,10 @@ async fn start_user(
 struct StartSmsBody {
     provider_id: String,
     phone: String,
+    /// 业主令 2026-12-11 第二批：声明需要密码的提供方（`sms_password_required`）必填；
+    /// 仅经本次流的密封 `poll_credential` 透传给驱动，宿主不日志不落明文库。
+    #[serde(default)]
+    password: Option<String>,
 }
 
 async fn start_qr(
@@ -569,8 +574,20 @@ async fn start_sms(
     let instance = instance_by_uid(&app, &uid).await?;
     let provider = resolve_provider(&instance, &body.provider_id).await?;
     require_flow_declared(provider, &[UpstreamFlowKind::Sms])?;
+    let secret = body.password.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if provider.sms_password_required() && secret.is_none() {
+        return Err(GatewayError::bad_request(
+            "password is required for this sms provider",
+        )
+        .with_code("upstream_oauth_sms_password_required"));
+    }
     let flow = provider
-        .start_sms(&app.http, phone, &channel_ctx(&app.pool, &instance).await?)
+        .start_sms_with_secret(
+            &app.http,
+            phone,
+            secret,
+            &channel_ctx(&app.pool, &instance).await?,
+        )
         .await
         .map_err(|e| GatewayError::bad_gateway(&format!("upstream sms start failed: {e}")))?;
     record_flow(&app, &instance, provider.id(), &admin.0.user_id, flow).await
@@ -610,8 +627,20 @@ async fn start_sms_user(
     }
     let provider = resolve_provider(&instance, &body.provider_id).await?;
     require_flow_declared(provider, &[UpstreamFlowKind::Sms])?;
+    let secret = body.password.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if provider.sms_password_required() && secret.is_none() {
+        return Err(GatewayError::bad_request(
+            "password is required for this sms provider",
+        )
+        .with_code("upstream_oauth_sms_password_required"));
+    }
     let flow = provider
-        .start_sms(&app.http, phone, &channel_ctx(&app.pool, &instance).await?)
+        .start_sms_with_secret(
+            &app.http,
+            phone,
+            secret,
+            &channel_ctx(&app.pool, &instance).await?,
+        )
         .await
         .map_err(|e| GatewayError::bad_gateway(&format!("upstream sms start failed: {e}")))?;
     record_flow(&app, &instance, provider.id(), &auth.user_id, flow).await
