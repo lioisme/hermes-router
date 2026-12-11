@@ -25,7 +25,7 @@ const LANDING_TEXT: Record<Lang, { pageTitle: string, heroTagline: string, ctaLo
   // 产品侧自洽(nav 与 about 页标题皆为「概要」),故按现词改指(判据强度不变)。
   ja: { pageTitle: 'ホーム', heroTagline: 'セルフホストのマルチモデル API ゲートウェイ', ctaLogin: 'ログイン', ctaRegister: 'アカウント作成', ctaConsole: 'コンソールへ', aboutLink: '概要' },
   ko: { pageTitle: '홈', heroTagline: '셀프 호스팅 멀티 모델 API 게이트웨이', ctaLogin: '로그인', ctaRegister: '회원가입', ctaConsole: '콘솔로 이동', aboutLink: '정보' },
-  pt: { pageTitle: 'Início', heroTagline: 'Gateway de API mult-modelo auto-hospedado', ctaLogin: 'Iniciar sessão', ctaRegister: 'Criar conta', ctaConsole: 'Ir para a consola', aboutLink: 'Sobre' },
+  pt: { pageTitle: 'Início', heroTagline: 'Gateway de API mult-modelo auto-hospedado', ctaLogin: 'Iniciar sessão', ctaRegister: 'Criar conta', ctaConsole: 'Abrir consola', aboutLink: 'Sobre' },
 }
 
 /**
