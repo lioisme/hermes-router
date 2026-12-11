@@ -29,7 +29,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupButton } from '@/components/ui/input-group'
-import { AppTooltip } from '@/lib/components'
+import { AppTooltip, PasswordInput } from '@/lib/components'
 import { SendHorizontal } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import QrCode from '@/components/app/QrCode.vue'
@@ -298,10 +298,9 @@ onBeforeUnmount(() => stopListen())
         </InputGroup>
         <Field v-if="smsPasswordRequired">
           <FieldLabel for="pc-sms-password">{{ t('provider.smsPassword') }}</FieldLabel>
-          <Input
+          <PasswordInput
             id="pc-sms-password"
             v-model="smsPassword"
-            type="password"
             autocomplete="current-password"
             data-testid="credential-sms-password"
           />
