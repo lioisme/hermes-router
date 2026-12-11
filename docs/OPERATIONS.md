@@ -87,6 +87,9 @@ Run migrations before serving traffic. Do not run two migrators concurrently.
 
 Use `/ready` for container and load-balancer probes. `/health` is a static
 liveness signal and can stay green when the database is unavailable.
+`hermes_router_db_busy_total` counts SQLite BUSY/LOCKED errors (5/6/261/262);
+it should stay at 0. A growing value means a write transaction is holding the
+single writer longer than `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS`.
 
 ## Logs and request IDs
 

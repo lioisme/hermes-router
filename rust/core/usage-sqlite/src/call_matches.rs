@@ -82,7 +82,7 @@ pub async fn insert_matches_once(
     }
     let mut attempt = 0u32;
     loop {
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         match insert_matches_tx(&mut tx, rows).await {
             Ok(()) => {
                 tx.commit().await?;

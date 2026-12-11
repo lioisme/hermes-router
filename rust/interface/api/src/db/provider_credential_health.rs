@@ -479,10 +479,10 @@ mod tests {
         let (blocked, _) = blocked_ids(&pool, &[1], 101).await.unwrap();
         assert!(blocked.contains(&1));
         let snap = snapshots(&pool, &[1]).await.unwrap();
-        assert_eq!(snap[&1].state, "disabled");
+        assert_eq!(snap[&1].state, "retired");
         assert_eq!(snap[&1].reason, "auth_rejected");
 
-        // disabled 是人工恢复域:裸成功不得绕过(调用路径也不会选中它)。
+        // retired 是人工恢复域:裸成功不得绕过(调用路径也不会选中它)。
         record_success(&pool, 1, 102).await.unwrap();
         assert!(blocked_ids(&pool, &[1], 103).await.unwrap().0.contains(&1));
         reset(&pool, 1, 104).await.unwrap();
@@ -497,7 +497,7 @@ mod tests {
             .await
             .unwrap();
         let snap = snapshots(&pool, &[1]).await.unwrap();
-        assert_eq!(snap[&1].state, "disabled");
+        assert_eq!(snap[&1].state, "open");
         assert_eq!(snap[&1].reason, "billing_exhausted");
     }
 
@@ -536,7 +536,7 @@ mod tests {
         assert!(blocked.contains(&1));
         assert!(!cooling.contains(&1), "熔断不是 cooling");
         let snap = snapshots(&pool, &[1]).await.unwrap();
-        assert_eq!(snap[&1].state, "disabled");
+        assert_eq!(snap[&1].state, "open");
         assert_eq!(snap[&1].reason, "repeated_failures");
     }
 
@@ -612,8 +612,8 @@ mod tests {
         record_success(&pool, 1, 102).await.unwrap();
         let snap = snapshots(&pool, &[1]).await.unwrap();
         assert_eq!(
-            snap[&1].state, "disabled",
-            "disabled 只能由 reset/校验成功恢复"
+            snap[&1].state, "retired",
+            "retired 只能由 reset/校验成功恢复"
         );
     }
 }

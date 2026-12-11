@@ -116,10 +116,15 @@ generic "invalid reward task configuration".
 
 The admin routes live under `/api/v1/admin/marketing`:
 
-- `tasks`, `items`, `gates`, `drops`: CRUD plus `/batch` enable/disable/delete.
+- `tasks`, `items`, `gates`, `drops`: CRUD plus `/batch` enable/disable/delete;
+  list endpoints accept `page`, `page_size` and `q` (title/code/description).
 - `condition-drivers`: driver manifests for the generic condition editor.
 - `model-options`: platform models available to `token_usage`.
 - `claims`, `cards`: paginated ledgers.
+
+The console tables show identity first, compact gate/reward/limit chips, a
+status switch and row actions; full descriptions and evidence live in the row
+detail dialog. Each table owns its search/filter toolbar inside its card.
 
 Row-level enable/disable uses the same batch operation with a single id. The
 status column in the console is a switch, not a read-only badge.

@@ -26,6 +26,17 @@ pub fn panic_total() -> u64 {
     PANIC_TOTAL.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// SQLite `BUSY`/`LOCKED` 故障累计（5/6/261/262）。稳态应保持 0。
+static DB_BUSY_TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn record_db_busy() {
+    DB_BUSY_TOTAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn db_busy_total() -> u64 {
+    DB_BUSY_TOTAL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// 安装**进程级 panic hook**(POLONIUM_V1 D7a;幂等语义 = 后装覆盖)。
 ///
 /// 由二进制入口调用一次(server 经网关 crate 的再导出 `platform_metrics` 调用;
@@ -102,6 +113,8 @@ pub struct Metrics {
     process_uptime_seconds: IntGauge,
     /// 进程级 panic 计数绝对值(源 = 进程静态量 `PANIC_TOTAL`)
     panics_total: IntGauge,
+    /// SQLite busy/locked 故障绝对值(源 = 进程静态量 `DB_BUSY_TOTAL`)
+    db_busy_total: IntGauge,
     /// UNTRIBIUM_V1 F8:进程内结构驻留观测(60s 维护 tick 采样,渲染即真相)——
     /// 内存治理的可定位面:缓存/限流窗/决策缓冲任一单调上涨即刻可见。
     auth_cache_entries: IntGaugeVec,
@@ -291,6 +304,11 @@ impl Metrics {
             "process-level panics observed by the global panic hook (0 = none; counter lives for the process lifetime)",
         )
         .expect("valid static metric definition");
+        let db_busy_total = IntGauge::new(
+            "hermes_router_db_busy_total",
+            "SQLite BUSY/LOCKED errors observed by the gateway (5/6/261/262; steady state 0)",
+        )
+        .expect("valid static metric definition");
         // UNTRIBIUM_V1 F8:进程内结构驻留观测(label 闭集 = users|keys)
         let auth_cache_entries = IntGaugeVec::new(
             Opts::new(
@@ -326,6 +344,7 @@ impl Metrics {
             &process_threads,
             &process_uptime_seconds,
             &panics_total,
+            &db_busy_total,
             // UNTRIBIUM_V1 F8:结构驻留观测
             &ratelimit_keys,
             &ratelimit_entries,
@@ -366,6 +385,7 @@ impl Metrics {
             process_threads,
             process_uptime_seconds,
             panics_total,
+            db_busy_total,
             auth_cache_entries,
             ratelimit_keys,
             ratelimit_entries,
@@ -379,6 +399,7 @@ impl Metrics {
     /// 采样本函数**不阻塞、不分配大对象**,只在 `/metrics` 抓取时执行。
     fn sample_process_gauges(&self) {
         self.panics_total.set(panic_total() as i64);
+        self.db_busy_total.set(db_busy_total() as i64);
         #[cfg(target_os = "linux")]
         {
             // statm 第 2 列 = 常驻页数 ⇒ × 页大小 = RSS

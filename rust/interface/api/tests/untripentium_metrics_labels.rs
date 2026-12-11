@@ -33,9 +33,9 @@ async fn endpoint_labels_collapse_to_route_template() {
     let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
 
     // 同一模板、两个不同 id(无凭据 ⇒ 鉴权 401,但 route_layer 中间件仍记账)
-    send(&state, "/api/v1/usage/logs/rid-1/matches").await;
-    send(&state, "/api/v1/usage/logs/rid-2/matches").await;
-    send(&state, "/api/v1/usage/logs/rid-2/matches").await;
+    send(&state, "/api/v1/rewards/cards/1").await;
+    send(&state, "/api/v1/rewards/cards/2").await;
+    send(&state, "/api/v1/rewards/cards/2").await;
     assert_eq!(
         state.business.metrics.endpoint_label_count(),
         1,

@@ -46,6 +46,8 @@ node scripts/validation/marketing_driver_i18n.mjs
 node scripts/i18n_error_codes.mjs .
 node scripts/validation/project_version.mjs .
 node scripts/validation/ui_discipline.mjs .
+node scripts/validation/db_write_discipline.mjs .
+node scripts/validation/section_toolbar.mjs .
 node scripts/validation/seo_contract.mjs .
 node scripts/validation/chunk_budget.mjs .
 node scripts/lobe_assets.mjs --check

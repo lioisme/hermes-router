@@ -663,7 +663,7 @@ async fn list_tasks(
     let grants = hermes_router_reward::all_task_grants(&app.pool)
         .await
         .reward()?;
-    let (items, _) = hermes_router_reward::list_items_admin(&app.pool, 500, 0)
+    let (items, _) = hermes_router_reward::list_items_admin(&app.pool, 500, 0, None)
         .await
         .reward()?;
     let items_by_id: HashMap<i64, &RewardItemRow> = items.iter().map(|i| (i.id, i)).collect();
@@ -940,7 +940,7 @@ async fn list_drops(
     let grants = hermes_router_reward::all_drop_grants(&app.pool)
         .await
         .reward()?;
-    let (items, _) = hermes_router_reward::list_items_admin(&app.pool, 500, 0)
+    let (items, _) = hermes_router_reward::list_items_admin(&app.pool, 500, 0, None)
         .await
         .reward()?;
     let items_by_id: HashMap<i64, &RewardItemRow> = items.iter().map(|i| (i.id, i)).collect();
@@ -1415,20 +1415,21 @@ async fn admin_list_tasks(
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
     let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
-    let (rows, total) = hermes_router_reward::list_tasks_admin(&app.pool, limit, offset)
-        .await
-        .reward()?;
+    let (rows, total) =
+        hermes_router_reward::list_tasks_admin(&app.pool, limit, offset, q.q.as_deref())
+            .await
+            .reward()?;
     let grants = hermes_router_reward::all_task_grants(&app.pool)
         .await
         .reward()?;
     let gate_links = hermes_router_reward::all_task_gates(&app.pool)
         .await
         .reward()?;
-    let (gates, _) = hermes_router_reward::list_gates_admin(&app.pool, 500, 0)
+    let (gates, _) = hermes_router_reward::list_gates_admin(&app.pool, 500, 0, None)
         .await
         .reward()?;
     let gates_by_id: HashMap<i64, &RewardGateRow> = gates.iter().map(|g| (g.id, g)).collect();
-    let (items, _) = hermes_router_reward::list_items_admin(&app.pool, 500, 0)
+    let (items, _) = hermes_router_reward::list_items_admin(&app.pool, 500, 0, None)
         .await
         .reward()?;
     let items_by_id: HashMap<i64, &RewardItemRow> = items.iter().map(|i| (i.id, i)).collect();
@@ -1725,9 +1726,10 @@ async fn admin_list_items(
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
     let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
-    let (rows, total) = hermes_router_reward::list_items_admin(&app.pool, limit, offset)
-        .await
-        .reward()?;
+    let (rows, total) =
+        hermes_router_reward::list_items_admin(&app.pool, limit, offset, q.q.as_deref())
+            .await
+            .reward()?;
     let item_models = hermes_router_reward::all_item_models(&app.pool)
         .await
         .reward()?;
@@ -1892,9 +1894,10 @@ async fn admin_list_gates(
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
     let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
-    let (rows, total) = hermes_router_reward::list_gates_admin(&app.pool, limit, offset)
-        .await
-        .reward()?;
+    let (rows, total) =
+        hermes_router_reward::list_gates_admin(&app.pool, limit, offset, q.q.as_deref())
+            .await
+            .reward()?;
     let data: Vec<Value> = rows.iter().map(gate_json).collect();
     Ok(Json(json!({
         "object": "list",
@@ -2011,20 +2014,21 @@ async fn admin_list_drops(
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
     let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
-    let (rows, total) = hermes_router_reward::list_drops_admin(&app.pool, limit, offset)
-        .await
-        .reward()?;
+    let (rows, total) =
+        hermes_router_reward::list_drops_admin(&app.pool, limit, offset, q.q.as_deref())
+            .await
+            .reward()?;
     let item_grants = hermes_router_reward::all_drop_grants(&app.pool)
         .await
         .reward()?;
     let gate_grants = hermes_router_reward::all_drop_gates(&app.pool)
         .await
         .reward()?;
-    let (items, _) = hermes_router_reward::list_items_admin(&app.pool, 500, 0)
+    let (items, _) = hermes_router_reward::list_items_admin(&app.pool, 500, 0, None)
         .await
         .reward()?;
     let items_by_id: HashMap<i64, &RewardItemRow> = items.iter().map(|i| (i.id, i)).collect();
-    let (gates, _) = hermes_router_reward::list_gates_admin(&app.pool, 500, 0)
+    let (gates, _) = hermes_router_reward::list_gates_admin(&app.pool, 500, 0, None)
         .await
         .reward()?;
     let gates_by_id: HashMap<i64, &RewardGateRow> = gates.iter().map(|g| (g.id, g)).collect();
@@ -2221,14 +2225,14 @@ async fn admin_list_claims(
     let (rows, total) = hermes_router_reward::list_claims_admin(&app.pool, limit, offset)
         .await
         .reward()?;
-    let (tasks, _) = hermes_router_reward::list_tasks_admin(&app.pool, 500, 0)
+    let (tasks, _) = hermes_router_reward::list_tasks_admin(&app.pool, 500, 0, None)
         .await
         .reward()?;
     let task_map: HashMap<i64, (String, String)> = tasks
         .into_iter()
         .map(|t| (t.id, (t.code, t.title)))
         .collect();
-    let (drops, _) = hermes_router_reward::list_drops_admin(&app.pool, 500, 0)
+    let (drops, _) = hermes_router_reward::list_drops_admin(&app.pool, 500, 0, None)
         .await
         .reward()?;
     let drop_map: HashMap<i64, (String, String)> = drops

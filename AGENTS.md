@@ -46,6 +46,8 @@ node scripts/validation/driver_set.mjs .
 node scripts/validation/modelvendor_parity.mjs
 node scripts/validation/icon_contrast.mjs .
 node scripts/validation/secret_input_single_eye.mjs .
+node scripts/validation/db_write_discipline.mjs .
+node scripts/validation/section_toolbar.mjs .
 node scripts/lobe_assets.mjs --check
 node tools/boundary/check.mjs
 node tools/boundary/check_metadata.mjs

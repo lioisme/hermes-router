@@ -10,7 +10,10 @@ current code, not a roadmap.
   `hermes-router`.
 - Runtime: Tokio + Axum. The global allocator is mimalloc.
 - Persistence: one SQLite database in WAL mode. Concurrent reads, serialized
-  writes. One process and one container per database.
+  writes. One process and one container per database. Every transaction that
+  will write starts with `BEGIN IMMEDIATE` (`db_write_discipline.mjs`); archive
+  and cascade deletes run in bounded chunks so the single writer is not held
+  for a whole table pass.
 - Frontend: the Vue build in `webui/dist` is embedded with `rust-embed` at
   compile time. `STATIC_DIR` can override it at runtime with a filesystem
   directory.

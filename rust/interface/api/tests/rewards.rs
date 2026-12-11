@@ -668,7 +668,7 @@ async fn github_task_without_bound_token_fails_closed() {
     let task = body["task"]["id"].as_i64().unwrap();
     let (st, body) = claim(&state, &user, task).await;
     assert_eq!(st, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["error"]["code"], "oauth_binding_token_missing");
+    assert_eq!(body["error"]["code"], "oauth_binding_reauth_required");
 
     // 令牌回显同样 fail-closed(零行)
     let (st, body) = send(

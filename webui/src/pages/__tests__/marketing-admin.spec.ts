@@ -192,8 +192,6 @@ describe('MarketingAdminPage v25 行内启停与内嵌事实', () => {
     expect(text).toContain('First task')
     expect(text).toContain('tk_1')
     expect(text).toContain('Star gate')
-    expect(text).toContain('Star the repository to unlock')
-    expect(text).toContain('Starter')
     expect(text).toContain(formatNumber(1000))
     expect(text).toContain('100')
     expect(text).toContain('3')

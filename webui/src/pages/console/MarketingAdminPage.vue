@@ -8,7 +8,7 @@
  */
 import { Eye, Pencil, Plus, Trash2, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
   apiErrorMessage,
   clientWhitelistApi,
@@ -35,7 +35,9 @@ import {
   type RewardErrorDetail,
 } from '@/lib/domain/marketing'
 import { DIALOG_WIDTH } from '@/lib/dialog'
+import { useTimeoutFn } from '@vueuse/core'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { SEARCH_DEBOUNCE_MS } from '@/lib/list'
 import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useTabView } from '@/composables/useTabView'
 import { useConfirm } from '@/composables/useConfirm'
@@ -47,10 +49,12 @@ import { useUiStore } from '@/stores/ui'
 import {
   BatchToolbar,
   DatePicker,
+  FilterBar,
   KvRow,
   MultiSelectCombobox,
   NumberInput,
   PagerBar,
+  SearchInput,
   PageHeader,
   QuotaCardsTable,
   RowActions,
@@ -105,18 +109,24 @@ const conditionDrivers = computed<MarketingDriverManifestDto[]>(() => driversHan
 
 const itemPage = ref(1)
 const gatePage = ref(1)
+const itemQuery = ref('')
+const gateQuery = ref('')
 const itemsHandle = useAsyncData(
-  signal => rewardsApi.adminItems(itemPage.value, ui.listPageSize, signal),
+  signal => rewardsApi.adminItems(itemPage.value, ui.listPageSize, signal, itemQuery.value.trim() || undefined),
   { arrayKey: 'data' },
 )
 const items = computed(() => itemsHandle.data.value?.data ?? [])
 const itemsTotal = computed(() => itemsHandle.data.value?.total ?? 0)
 const gatesHandle = useAsyncData(
-  signal => rewardsApi.adminGates(gatePage.value, ui.listPageSize, signal),
+  signal => rewardsApi.adminGates(gatePage.value, ui.listPageSize, signal, gateQuery.value.trim() || undefined),
   { arrayKey: 'data' },
 )
 const gates = computed(() => gatesHandle.data.value?.data ?? [])
 const gatesTotal = computed(() => gatesHandle.data.value?.total ?? 0)
+const itemSearch = useTimeoutFn(() => { itemPage.value = 1; void itemsHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
+const gateSearch = useTimeoutFn(() => { gatePage.value = 1; void gatesHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
+watch(itemQuery, () => itemSearch.start())
+watch(gateQuery, () => gateSearch.start())
 // 表单选项需要完整候选集；表格分页只影响列表，不影响下拉可选范围。
 const itemOptionsHandle = useAsyncData(signal => rewardsApi.adminItems(1, 200, signal), { arrayKey: 'data' })
 const optionItems = computed(() => itemOptionsHandle.data.value?.data ?? [])
@@ -174,6 +184,24 @@ function itemModelsText(item: RewardItemDto): string {
 
 function gateConditionText(kind: string, params: Record<string, unknown>): string {
   return conditionSummary({ driver: kind, params }, conditionDrivers.value, sources.value)
+}
+
+/** 领取证据 = 门槛快照；表格只呈现可读进度，不再裸露 JSON。 */
+function claimEvidenceText(evidence: Record<string, unknown> | null): string {
+  if (!evidence) return EMPTY_VALUE
+  const gates = Array.isArray(evidence.gates) ? evidence.gates : []
+  if (gates.length === 0) return EMPTY_VALUE
+  const scalar = (value: unknown): string =>
+    typeof value === 'string' || typeof value === 'number' ? String(value) : ''
+  return gates
+    .map((gate) => {
+      const g = gate as Record<string, unknown>
+      const label = scalar(g.kind) || scalar(g.code)
+      const current = scalar(g.current) || '—'
+      const target = scalar(g.target) || '∞'
+      return `${label} ${current}/${target}`
+    })
+    .join(' / ')
 }
 
 const WINDOW_KEY = {
@@ -270,12 +298,15 @@ const taskSize = computed({
   get: () => ui.listPageSize,
   set: (v: number) => { ui.listPageSize = v; taskPage.value = 1; void tasksHandle.run() },
 })
+const taskQuery = ref('')
 const tasksHandle = useAsyncData(
-  signal => rewardsApi.adminTasks(taskPage.value, taskSize.value, signal),
-  { arrayKey: 'data', queryKey: ['marketing', 'tasks', taskPage.value, taskSize.value] },
+  signal => rewardsApi.adminTasks(taskPage.value, taskSize.value, signal, taskQuery.value.trim() || undefined),
+  { arrayKey: 'data', queryKey: ['marketing', 'tasks', taskPage.value, taskSize.value, taskQuery.value] },
 )
 const tasks = computed(() => tasksHandle.data.value?.data ?? [])
 const tasksTotal = computed(() => tasksHandle.data.value?.total ?? 0)
+const taskSearch = useTimeoutFn(() => { taskPage.value = 1; void tasksHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
+watch(taskQuery, () => taskSearch.start())
 
 const taskOpen = ref(false)
 const taskEditing = ref<RewardTaskAdminDto | null>(null)
@@ -553,12 +584,15 @@ async function deleteGate(row: RewardGateDto) {
 
 // ─── 投放 ──
 const dropPage = ref(1)
+const dropQuery = ref('')
 const dropsHandle = useAsyncData(
-  signal => rewardsApi.adminDrops(dropPage.value, ui.listPageSize, signal),
-  { arrayKey: 'data', queryKey: ['marketing', 'drops', dropPage.value, ui.listPageSize] },
+  signal => rewardsApi.adminDrops(dropPage.value, ui.listPageSize, signal, dropQuery.value.trim() || undefined),
+  { arrayKey: 'data', queryKey: ['marketing', 'drops', dropPage.value, ui.listPageSize, dropQuery.value] },
 )
 const drops = computed(() => dropsHandle.data.value?.data ?? [])
 const dropsTotal = computed(() => dropsHandle.data.value?.total ?? 0)
+const dropSearch = useTimeoutFn(() => { dropPage.value = 1; void dropsHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
+watch(dropQuery, () => dropSearch.start())
 
 // ─── 批量多选(四管理域;WO-166 令③) ──
 const taskBatch = useBatchSelection(() => tasks.value.map(t => t.id))
@@ -782,6 +816,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             </CardAction>
           </CardHeader>
           <CardContent>
+            <FilterBar>
+              <SearchInput v-model="taskQuery" :placeholder="t('common.search')" testid="marketing-tasks-search" />
+            </FilterBar>
             <BatchToolbar
               :count="taskBatch.count.value"
               :busy="batchBusy"
@@ -821,7 +858,6 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                     <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('marketing.colWindow') }}</TableHead>
                     <TableHead :class="COL.text.cls" data-col-display="multi" data-col-priority="secondary">{{ t('marketing.colLimits') }}</TableHead>
                     <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
-                    <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('marketing.colUpdated') }}</TableHead>
                     <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -841,20 +877,21 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                       </div>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
-                      <div v-if="row.gates.length" class="flex flex-col gap-1">
-                        <div v-for="g in row.gates" :key="g.id" class="flex min-w-0 flex-col">
-                          <span class="truncate text-xs font-medium">{{ g.title || g.code }}</span>
-                          <span class="truncate text-xs text-muted-foreground">{{ g.description || gateConditionText(g.kind, g.params) }}</span>
-                        </div>
+                      <div v-if="row.gates.length" class="flex flex-wrap items-center gap-1">
+                        <Badge variant="secondary" class="text-2xs">{{ row.gates.length }}</Badge>
+                        <Badge v-for="g in row.gates.slice(0, 2)" :key="g.id" variant="outline" class="max-w-40 truncate text-2xs">
+                          {{ g.title || g.code }}
+                        </Badge>
+                        <Badge v-if="row.gates.length > 2" variant="outline" class="text-2xs">+{{ row.gates.length - 2 }}</Badge>
                       </div>
                       <span v-else>{{ EMPTY_VALUE }}</span>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
-                      <div v-if="row.items.length" class="flex flex-col gap-1">
-                        <div v-for="item in row.items" :key="item.id" class="flex min-w-0 flex-col">
-                          <span class="truncate text-xs font-medium">{{ item.title || t('marketing.unnamedReward') }}</span>
-                          <span class="truncate text-xs text-muted-foreground">{{ rewardFacts(item) }}</span>
-                        </div>
+                      <div v-if="row.items.length" class="flex flex-wrap items-center gap-1">
+                        <Badge variant="secondary" class="text-2xs">{{ row.items.length }}</Badge>
+                        <span class="text-xs tabular-nums">
+                          {{ formatNumber(row.items.reduce((n, i) => n + i.tokens, 0)) }} Token
+                        </span>
                       </div>
                       <span v-else>{{ EMPTY_VALUE }}</span>
                     </TableCell>
@@ -865,11 +902,11 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                       </div>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
-                      <div class="flex flex-col gap-1">
-                        <KvRow :label="t('marketing.colDailyLimit')">{{ row.daily_limit ? formatNumber(row.daily_limit) : t('marketing.dailyLimitPlaceholder') }}</KvRow>
-                        <KvRow :label="t('marketing.colTotalLimit')">{{ formatLimit(row.total_limit) }}</KvRow>
-                        <KvRow :label="t('marketing.colPerUserLimit')">{{ formatLimit(row.per_user_limit) }}</KvRow>
-                        <KvRow :label="t('marketing.colClaimed')">{{ formatNumber(row.claimed_total) }}</KvRow>
+                      <div class="flex flex-wrap gap-1">
+                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colDailyLimit') }} {{ row.daily_limit ? formatNumber(row.daily_limit) : '∞' }}</Badge>
+                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colTotalLimit') }} {{ formatLimit(row.total_limit) }}</Badge>
+                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colPerUserLimit') }} {{ formatLimit(row.per_user_limit) }}</Badge>
+                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colClaimed') }} {{ formatNumber(row.claimed_total) }}</Badge>
                       </div>
                     </TableCell>
                     <TableCell :class="COL.badge.cls">
@@ -881,7 +918,6 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                         @update:active="(v: boolean) => toggleEnabled('tasks', row.id, v, () => tasksHandle.run())"
                       />
                     </TableCell>
-                    <TableCell :class="COL.datetime.cls">{{ formatDateTime(row.updated_at) }}</TableCell>
                     <TableCell :class="COL.action.cls">
                       <RowActions :items="[
                         { key: 'detail', label: t('marketing.detail'), icon: Eye, onSelect: () => openRowDetail('task', row) },
@@ -923,6 +959,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             </CardAction>
           </CardHeader>
           <CardContent>
+            <FilterBar>
+              <SearchInput v-model="itemQuery" :placeholder="t('common.search')" testid="marketing-items-search" />
+            </FilterBar>
             <BatchToolbar
               :count="itemBatch.count.value"
               :busy="batchBusy"
@@ -947,10 +986,10 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                       @update:model-value="() => itemBatch.toggleAll()"
                     />
                   </TableHead>
-                  <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colCode') }}</TableHead>
-                  <TableHead :class="COL.text.cls">{{ t('marketing.colTitle') }}</TableHead>
+                  <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
                   <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colTokens') }}</TableHead>
                   <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colDays') }}</TableHead>
+                  <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colStock') }}</TableHead>
                   <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colModels') }}</TableHead>
                   <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
                   <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
@@ -965,10 +1004,17 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                       @update:model-value="() => itemBatch.toggle(row.id)"
                     />
                   </TableCell>
-                  <TableCell :class="COL.name.cls"><TruncatedText :text="row.code" /></TableCell>
-                  <TableCell :class="COL.text.cls"><TruncatedText :text="row.title || t('marketing.unnamedReward')" /></TableCell>
+                  <TableCell :class="COL.name.cls">
+                    <div class="flex min-w-0 flex-col">
+                      <TruncatedText :text="row.title || t('marketing.unnamedReward')" class="text-sm font-medium" />
+                      <span class="truncate text-xs text-muted-foreground">{{ row.code }}</span>
+                    </div>
+                  </TableCell>
                   <TableCell :class="COL.num.cls">{{ formatNumber(row.tokens) }}</TableCell>
                   <TableCell :class="COL.num.cls">{{ row.valid_days > 0 ? row.valid_days : t('rewards.rewardNoExpiry') }}</TableCell>
+                  <TableCell :class="COL.num.cls">
+                    {{ row.stock_remaining === null ? '∞' : `${formatNumber(row.stock_remaining)} / ${formatNumber(row.stock_total ?? 0)}` }}
+                  </TableCell>
                   <TableCell :class="COL.text.cls"><TruncatedText :text="row.models.map(m => m.name).join(', ') || EMPTY_VALUE" /></TableCell>
                   <TableCell :class="COL.badge.cls">
                     <StatusSwitchCell
@@ -1018,6 +1064,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             </CardAction>
           </CardHeader>
           <CardContent>
+            <FilterBar>
+              <SearchInput v-model="gateQuery" :placeholder="t('common.search')" testid="marketing-gates-search" />
+            </FilterBar>
             <BatchToolbar
               :count="gateBatch.count.value"
               :busy="batchBusy"
@@ -1114,6 +1163,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             </CardAction>
           </CardHeader>
           <CardContent>
+            <FilterBar>
+              <SearchInput v-model="dropQuery" :placeholder="t('common.search')" testid="marketing-drops-search" />
+            </FilterBar>
             <BatchToolbar
               :count="dropBatch.count.value"
               :busy="batchBusy"
@@ -1163,20 +1215,21 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                     </div>
                   </TableCell>
                   <TableCell :class="COL.text.cls">
-                    <div v-if="row.items.length" class="flex flex-col gap-1">
-                      <div v-for="item in row.items" :key="item.id" class="flex min-w-0 flex-col">
-                        <span class="truncate text-xs font-medium">{{ item.title || t('marketing.unnamedReward') }}</span>
-                        <span class="truncate text-xs text-muted-foreground">{{ rewardFacts(item) }}</span>
-                      </div>
+                    <div v-if="row.items.length" class="flex flex-wrap items-center gap-1">
+                      <Badge variant="secondary" class="text-2xs">{{ row.items.length }}</Badge>
+                      <span class="text-xs tabular-nums">
+                        {{ formatNumber(row.items.reduce((n, i) => n + i.tokens, 0)) }} Token
+                      </span>
                     </div>
                     <span v-else>{{ EMPTY_VALUE }}</span>
                   </TableCell>
                   <TableCell :class="COL.text.cls">
-                    <div v-if="row.gates.length" class="flex flex-col gap-1">
-                      <div v-for="g in row.gates" :key="g.id" class="flex min-w-0 flex-col">
-                        <span class="truncate text-xs font-medium">{{ g.title || g.code }}</span>
-                        <span class="truncate text-xs text-muted-foreground">{{ g.description || gateConditionText(g.kind, g.params) }}</span>
-                      </div>
+                    <div v-if="row.gates.length" class="flex flex-wrap items-center gap-1">
+                      <Badge variant="secondary" class="text-2xs">{{ row.gates.length }}</Badge>
+                      <Badge v-for="g in row.gates.slice(0, 2)" :key="g.id" variant="outline" class="max-w-40 truncate text-2xs">
+                        {{ g.title || g.code }}
+                      </Badge>
+                      <Badge v-if="row.gates.length > 2" variant="outline" class="text-2xs">+{{ row.gates.length - 2 }}</Badge>
                     </div>
                     <span v-else>{{ EMPTY_VALUE }}</span>
                   </TableCell>
@@ -1187,11 +1240,11 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                     </div>
                   </TableCell>
                   <TableCell :class="COL.text.cls">
-                    <div class="flex flex-col gap-1">
-                      <KvRow :label="t('marketing.colDailyLimit')">{{ row.daily_limit ? formatNumber(row.daily_limit) : t('marketing.dailyLimitPlaceholder') }}</KvRow>
-                      <KvRow :label="t('marketing.colTotalLimit')">{{ formatLimit(row.total_limit) }}</KvRow>
-                      <KvRow :label="t('marketing.colPerUserLimit')">{{ formatLimit(row.per_user_limit) }}</KvRow>
-                      <KvRow :label="t('marketing.colClaimed')">{{ formatNumber(row.claimed_total) }}</KvRow>
+                    <div class="flex flex-wrap gap-1">
+                      <Badge variant="outline" class="text-2xs">{{ t('marketing.colDailyLimit') }} {{ row.daily_limit ? formatNumber(row.daily_limit) : '∞' }}</Badge>
+                      <Badge variant="outline" class="text-2xs">{{ t('marketing.colTotalLimit') }} {{ formatLimit(row.total_limit) }}</Badge>
+                      <Badge variant="outline" class="text-2xs">{{ t('marketing.colPerUserLimit') }} {{ formatLimit(row.per_user_limit) }}</Badge>
+                      <Badge variant="outline" class="text-2xs">{{ t('marketing.colClaimed') }} {{ formatNumber(row.claimed_total) }}</Badge>
                     </div>
                   </TableCell>
                   <TableCell :class="COL.badge.cls">
@@ -1258,10 +1311,10 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                   <TableRow v-for="row in claims" :key="row.claim_uid">
                     <TableCell :class="COL.name.cls"><TruncatedText :text="row.username || row.user_id" /></TableCell>
                     <TableCell :class="COL.text.cls">
-                      <TruncatedText :text="`${tKey(`marketing.tab${row.source_kind === 'drop' ? 'Drops' : 'Tasks'}`)}: ${row.source_title || row.source_code || EMPTY_VALUE}`" />
+                      <TruncatedText :text="`${tKey(`marketing.tab${row.source_kind === 'drop' ? 'Drops' : 'Tasks'}`)} / ${row.source_title || row.source_code || EMPTY_VALUE}`" />
                     </TableCell>
                     <TableCell :class="COL.text.cls">
-                      <TruncatedText :text="row.evidence ? JSON.stringify(row.evidence) : EMPTY_VALUE" />
+                      <TruncatedText :text="claimEvidenceText(row.evidence)" />
                     </TableCell>
                     <TableCell :class="COL.datetime.cls">{{ formatDateTime(row.claimed_at) }}</TableCell>
                   </TableRow>
@@ -1563,6 +1616,7 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
           <div class="flex flex-col gap-2">
             <KvRow :label="t('marketing.colTitle')">{{ rowDetail.title || EMPTY_VALUE }}</KvRow>
             <KvRow :label="t('marketing.colCode')">{{ rowDetail.code }}</KvRow>
+            <KvRow :label="t('marketing.colUpdated')">{{ formatDateTime(rowDetail.updated_at) }}</KvRow>
             <KvRow :label="t('marketing.colDescription')">{{ rowDetail.description || EMPTY_VALUE }}</KvRow>
             <KvRow :label="t('marketing.colWindow')">
               {{ windowText(rowDetail.starts_at, rowDetail.ends_at) }}

@@ -94,9 +94,9 @@ export const rewardsApi = {
   },
 
   // ── 管理面:任务 ──
-  async adminTasks(page = 1, pageSize = 20, signal?: AbortSignal): Promise<RewardTaskPageDto> {
+  async adminTasks(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<RewardTaskPageDto> {
     const { data } = await http.get<RewardTaskPageDto>(
-      `${endpoints.adminRewardTasks}${qs({ page, page_size: pageSize })}`,
+      `${endpoints.adminRewardTasks}${qs({ page, page_size: pageSize, q })}`,
       { signal },
     )
     return data
@@ -113,9 +113,9 @@ export const rewardsApi = {
   },
 
   // ── 管理面:奖励项 ──
-  async adminItems(page = 1, pageSize = 50, signal?: AbortSignal): Promise<RewardItemPageDto> {
+  async adminItems(page = 1, pageSize = 50, signal?: AbortSignal, q?: string): Promise<RewardItemPageDto> {
     const { data } = await http.get<RewardItemPageDto>(
-      `${endpoints.adminRewardItems}${qs({ page, page_size: pageSize })}`,
+      `${endpoints.adminRewardItems}${qs({ page, page_size: pageSize, q })}`,
       { signal },
     )
     return data
@@ -132,9 +132,9 @@ export const rewardsApi = {
   },
 
   // ── 管理面:门槛 ──
-  async adminGates(page = 1, pageSize = 50, signal?: AbortSignal): Promise<RewardGatePageDto> {
+  async adminGates(page = 1, pageSize = 50, signal?: AbortSignal, q?: string): Promise<RewardGatePageDto> {
     const { data } = await http.get<RewardGatePageDto>(
-      `${endpoints.adminRewardGates}${qs({ page, page_size: pageSize })}`,
+      `${endpoints.adminRewardGates}${qs({ page, page_size: pageSize, q })}`,
       { signal },
     )
     return data
@@ -151,9 +151,9 @@ export const rewardsApi = {
   },
 
   // ── 管理面:投放 ──
-  async adminDrops(page = 1, pageSize = 20, signal?: AbortSignal): Promise<RewardDropPageDto> {
+  async adminDrops(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<RewardDropPageDto> {
     const { data } = await http.get<RewardDropPageDto>(
-      `${endpoints.adminRewardDrops}${qs({ page, page_size: pageSize })}`,
+      `${endpoints.adminRewardDrops}${qs({ page, page_size: pageSize, q })}`,
       { signal },
     )
     return data

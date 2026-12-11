@@ -2034,6 +2034,7 @@ intro: 'Backoff formula, tolerance window, half-open probes, same-line retry and
     invalid_reward_config: "Invalid reward task configuration",
     invalid_reward_model: "Invalid quota card model",
     oauth_binding_token_invalid: "GitHub binding token is invalid; please rebind",
+    oauth_profile_refresh_failed: "Could not refresh the provider profile. Try again.",
     oauth_binding_token_missing: "GitHub binding token not found; please rebind",
     oauth_binding_token_unreadable: "GitHub binding token cannot be read; please rebind",
     reward_out_of_stock: "Reward inventory is exhausted",

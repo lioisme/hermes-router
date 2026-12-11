@@ -748,7 +748,7 @@ async fn try_insert_once(
     existence: &dyn AttributionExistence,
     log: &CallLog,
 ) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let inserted = insert_row(&mut tx, log, existence).await?;
     // IRIDIUM_V1 D2.3(IR-B07):`INSERT OR IGNORE` 命中重复 request_id 时，
     // 新用量行被静默吞掉且 rollup 触发器不触发 = 「调用成功但账单没有」。
@@ -782,7 +782,7 @@ pub async fn insert_batch(
     if batch.is_empty() {
         return Ok(());
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     for log in batch {
         insert_row(&mut tx, log, existence).await?;
     }
@@ -798,7 +798,7 @@ pub async fn insert_batch(
 /// 并入实体删除事务** —— 旧「提交后另起事务解绑」存在崩溃窗(detail 已并哨兵
 /// 而 rollup 仍带原键),须等 3600s 巡检才显形。
 pub async fn unbind_rollup_user(pool: &sqlx::SqlitePool, user_id: &str) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     unbind_rollup_user_tx(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(())
@@ -931,7 +931,7 @@ pub async fn unbind_rollup_dim(
     dim: UnbindDim,
     id: i64,
 ) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     unbind_rollup_dim_tx(&mut tx, dim, id).await?;
     tx.commit().await?;
     Ok(())
@@ -1325,7 +1325,7 @@ pub async fn count_by_virtual_model(
 /// 同时保留流量三列(旧形态重建会把 upstream/downstream/gz 清零,
 /// 与触发器口径不一致 = 重建即失真)。
 pub async fn rebuild_rollup(pool: &sqlx::SqlitePool) -> Result<i64, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     // COLD_ARCHIVE_V1: archived rows are no longer in call_logs. Only rebuild
     // the hot window; rollups below the watermark are immutable history.
     let watermark: i64 = sqlx::query_scalar(
@@ -1451,7 +1451,7 @@ pub async fn rebuild_rollup(pool: &sqlx::SqlitePool) -> Result<i64, sqlx::Error>
 /// 成本 = 扫一遍 `call_logs` 的终态行(百万级 ≈ 秒级);**只在管理员改识别规则时**
 /// 触发(低频人工动作),不在任何读请求路径上。
 pub async fn rebuild_dim_rollup(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let watermark: i64 = sqlx::query_scalar(
         "SELECT COALESCE((SELECT watermark_created_at FROM archive_state \
                           WHERE table_name = 'call_logs'), 0)",

@@ -442,19 +442,42 @@ pub async fn get_task(pool: &SqlitePool, id: i64) -> Result<Option<RewardTaskRow
         .await?)
 }
 
+/// 管理面模糊搜索：通配符转义后的 `%q%`；空串 = 不过滤。
+fn admin_search_pattern(q: Option<&str>) -> Option<String> {
+    q.map(str::trim).filter(|s| !s.is_empty()).map(|s| {
+        let escaped = s
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        format!("%{escaped}%")
+    })
+}
+
 pub async fn list_tasks_admin(
     pool: &SqlitePool,
     limit: i64,
     offset: i64,
+    q: Option<&str>,
 ) -> Result<(Vec<RewardTaskRow>, i64), RewardError> {
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM reward_tasks WHERE deleted_at IS NULL")
-            .fetch_one(pool)
-            .await?;
+    let pattern = admin_search_pattern(q);
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM reward_tasks WHERE deleted_at IS NULL \
+         AND (? IS NULL OR title LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\')",
+    )
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .fetch_one(pool)
+    .await?;
     let sql = format!(
-        "SELECT {TASK_COLS} FROM reward_tasks WHERE deleted_at IS NULL ORDER BY id LIMIT ? OFFSET ?"
+        "SELECT {TASK_COLS} FROM reward_tasks WHERE deleted_at IS NULL \
+         AND (? IS NULL OR title LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\') \
+         ORDER BY id LIMIT ? OFFSET ?"
     );
     let rows = sqlx::query_as::<_, RewardTaskRow>(&sql)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
         .bind(limit)
         .bind(offset)
         .fetch_all(pool)
@@ -634,15 +657,31 @@ pub async fn list_gates_admin(
     pool: &SqlitePool,
     limit: i64,
     offset: i64,
+    q: Option<&str>,
 ) -> Result<(Vec<RewardGateRow>, i64), RewardError> {
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM reward_gates WHERE deleted_at IS NULL")
-            .fetch_one(pool)
-            .await?;
+    let pattern = admin_search_pattern(q);
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM reward_gates WHERE deleted_at IS NULL \
+         AND (? IS NULL OR title LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\' \
+              OR description LIKE ? ESCAPE '\\')",
+    )
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .fetch_one(pool)
+    .await?;
     let sql = format!(
-        "SELECT {GATE_COLS} FROM reward_gates WHERE deleted_at IS NULL ORDER BY id LIMIT ? OFFSET ?"
+        "SELECT {GATE_COLS} FROM reward_gates WHERE deleted_at IS NULL \
+         AND (? IS NULL OR title LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\' \
+              OR description LIKE ? ESCAPE '\\') \
+         ORDER BY id LIMIT ? OFFSET ?"
     );
     let rows = sqlx::query_as::<_, RewardGateRow>(&sql)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
         .bind(limit)
         .bind(offset)
         .fetch_all(pool)
@@ -751,15 +790,27 @@ pub async fn list_drops_admin(
     pool: &SqlitePool,
     limit: i64,
     offset: i64,
+    q: Option<&str>,
 ) -> Result<(Vec<RewardDropRow>, i64), RewardError> {
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM reward_drops WHERE deleted_at IS NULL")
-            .fetch_one(pool)
-            .await?;
+    let pattern = admin_search_pattern(q);
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM reward_drops WHERE deleted_at IS NULL \
+         AND (? IS NULL OR title LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\')",
+    )
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .fetch_one(pool)
+    .await?;
     let sql = format!(
-        "SELECT {DROP_COLS} FROM reward_drops WHERE deleted_at IS NULL ORDER BY id LIMIT ? OFFSET ?"
+        "SELECT {DROP_COLS} FROM reward_drops WHERE deleted_at IS NULL \
+         AND (? IS NULL OR title LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\') \
+         ORDER BY id LIMIT ? OFFSET ?"
     );
     let rows = sqlx::query_as::<_, RewardDropRow>(&sql)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
         .bind(limit)
         .bind(offset)
         .fetch_all(pool)
@@ -1074,15 +1125,27 @@ pub async fn list_items_admin(
     pool: &SqlitePool,
     limit: i64,
     offset: i64,
+    q: Option<&str>,
 ) -> Result<(Vec<RewardItemRow>, i64), RewardError> {
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM reward_items WHERE deleted_at IS NULL")
-            .fetch_one(pool)
-            .await?;
+    let pattern = admin_search_pattern(q);
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM reward_items WHERE deleted_at IS NULL \
+         AND (? IS NULL OR title LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\')",
+    )
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(&pattern)
+    .fetch_one(pool)
+    .await?;
     let sql = format!(
-        "SELECT {ITEM_COLS} FROM reward_items WHERE deleted_at IS NULL ORDER BY id LIMIT ? OFFSET ?"
+        "SELECT {ITEM_COLS} FROM reward_items WHERE deleted_at IS NULL \
+         AND (? IS NULL OR title LIKE ? ESCAPE '\\' OR code LIKE ? ESCAPE '\\') \
+         ORDER BY id LIMIT ? OFFSET ?"
     );
     let rows = sqlx::query_as::<_, RewardItemRow>(&sql)
+        .bind(&pattern)
+        .bind(&pattern)
+        .bind(&pattern)
         .bind(limit)
         .bind(offset)
         .fetch_all(pool)
@@ -2303,12 +2366,26 @@ mod tests {
         )
         .await
         .unwrap();
-        let (tasks, total) = list_tasks_admin(&pool, 10, 0).await.unwrap();
+        let (tasks, total) = list_tasks_admin(&pool, 10, 0, None).await.unwrap();
         assert_eq!(total, 1);
+        assert_eq!(
+            list_tasks_admin(&pool, 10, 0, Some("标题"))
+                .await
+                .unwrap()
+                .1,
+            1
+        );
+        assert_eq!(
+            list_tasks_admin(&pool, 10, 0, Some("missing"))
+                .await
+                .unwrap()
+                .1,
+            0
+        );
         let gates = gates_for_task(&pool, tasks[0].id).await.unwrap();
         assert_eq!(gates[0].gate_kind, "client_call");
         soft_delete_task(&pool, task, 2000).await.unwrap();
-        assert_eq!(list_tasks_admin(&pool, 10, 0).await.unwrap().1, 0);
+        assert_eq!(list_tasks_admin(&pool, 10, 0, None).await.unwrap().1, 0);
         assert!(list_tasks_for_user(&pool, 1000).await.unwrap().is_empty());
         assert!(matches!(
             soft_delete_task(&pool, task, 2001).await,

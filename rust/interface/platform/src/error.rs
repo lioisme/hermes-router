@@ -588,7 +588,10 @@ pub fn db_error_code(e: &sqlx::Error) -> &'static str {
     match e {
         sqlx::Error::Database(db) => match db.code().as_deref() {
             Some("19" | "275" | "787" | "1299" | "1555" | "2067") => DB_FAULT_CONSTRAINT,
-            Some("5" | "6" | "261" | "262") => DB_FAULT_BUSY,
+            Some("5" | "6" | "261" | "262") => {
+                crate::metrics::record_db_busy();
+                DB_FAULT_BUSY
+            }
             _ => DB_FAULT_UNAVAILABLE,
         },
         sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed => DB_FAULT_UNAVAILABLE,

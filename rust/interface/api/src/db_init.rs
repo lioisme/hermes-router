@@ -392,13 +392,16 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
             .await?;
         info!(from = version, "adopted schema 24 (cold archive manifest)");
     }
-    // TELLURIUM_V1: v25 adds unified credential/model health and marketing limits.
-    let has_physical_model_health: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'physical_model_health'",
+    // TELLURIUM_V1: v25 adds unified health and marketing limits. Gate on a
+    // column that survives later health-table rebuilds (v28 drops the old
+    // physical_model_health table), otherwise a repeated upgrade pass would
+    // re-run the ALTER and fail with duplicate column.
+    let has_marketing_limits: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('reward_tasks') WHERE name = 'total_limit'",
     )
     .fetch_one(&mut *conn)
     .await?;
-    if version < 25 && has_physical_model_health == 0 {
+    if version < 25 && has_marketing_limits == 0 {
         sqlx::raw_sql(UPGRADE_24_TO_25_SQL)
             .execute(&mut *conn)
             .await?;
