@@ -22,10 +22,11 @@ const NAMED = [
 /**
  * ACTINIUM_V1 D12(AC-37):原 `SIDEBAR_IDS` 常量是**死断言**(定义后 `void` 掉),
  * 且比注册表少 3 条(`platform-account` / `payments` / `routing` —— 侧栏实际有)。
- * 现:① 以**真实 DOM 条目集**为准做计数自证;② 把曾漏掉的三条逐枚断言在位。
+ * 现:① 以**真实 DOM 条目集**为准做计数自证;② 把曾漏掉的条目逐枚断言在位。
  * (不跨边界 import `lib/adminNav.ts`:e2e 侧无 vite 别名,真浏览器判据也不该吃源码常量。)
+ * 平台账户页退役后其侧栏条目随功能删除,本清单只剩 payments / routing 两条。
  */
-const PREVIOUSLY_MISSING = ['/console/platform-account', '/console/payments', '/console/routing'] as const
+const PREVIOUSLY_MISSING = ['/console/payments', '/console/routing'] as const
 
 test.describe('NICKEL D1/D7 管理导航', () => {
   test('三枚点名功能常驻侧栏且逐枚直达', async ({ page }) => {
@@ -81,29 +82,17 @@ test.describe('NICKEL D1/D7 管理导航', () => {
   })
 
   /**
-   * UNTRINILIUM_V1 D3 建;UNTRITRIUM 批2(Q2 改判):平台账户页两 Tab =
-   * 资金总览 + 交易流水。真网关判据:① 两 Tab 呈现、默认资金总览
-   * (平台账户卡 + 待办三卡);② 切交易流水 Tab 必然打出
-   * `GET /admin/wallet/transactions` 且 200(空库 = 空态,不 404 不白屏);
-   * ③ 双向切回资金总览仍完好。
+   * 平台账户页退役后:旧书签 `/console/platform-account` 落支付治理「钱包流水」
+   * Tab;流水端点必须 200(空库 = 空态,不 404 不白屏)。
    */
-  test('平台账户两 Tab:资金总览 + 交易流水(Q2 改判,端点真通)', async ({ page }) => {
-    await gotoApp(page, '/console/platform-account')
-    await expect(page.getByRole('tab', { name: '资金总览' })).toBeVisible()
-    await expect(page.getByRole('tab', { name: '交易流水' })).toBeVisible()
-    // 默认资金总览:平台账户卡 + 待办三卡在位
-    await expect(page.getByTestId('platform-wallet-card')).toBeVisible()
-    await expect(page.getByTestId('platform-todo-cards')).toBeVisible()
-    // 切交易流水:端点必须 200(真网关),表格宿主在位
+  test('平台账户书签重定向:钱包流水 Tab 与端点真通', async ({ page }) => {
     const ledgerResp = page.waitForResponse(
       r => r.url().includes('/api/v1/admin/wallet/transactions') && r.request().method() === 'GET',
     )
-    await page.getByRole('tab', { name: '交易流水' }).click()
+    await gotoApp(page, '/console/platform-account')
+    await expect(page).toHaveURL(/\/console\/payments\?view=wallet/)
     const resp = await ledgerResp
-    expect(resp.status(), '交易流水端点必须 200').toBe(200)
+    expect(resp.status(), '钱包流水端点必须 200').toBe(200)
     await expect(page.getByTestId('platform-ledger-search')).toBeVisible()
-    // 切回资金总览:双向往返完好
-    await page.getByRole('tab', { name: '资金总览' }).click()
-    await expect(page.getByTestId('platform-wallet-card')).toBeVisible()
   })
 })

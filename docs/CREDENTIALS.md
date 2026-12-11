@@ -74,7 +74,7 @@ HTTP status can produce different actions depending on the `FailureClass`.
 | 401 / 403 / `invalid_api_key` | Credential | Credential | `retired` (`auth_rejected`) |
 | 402 / `insufficient_quota` / balance exhausted | Billing | Account or credential | `open` (`billing_exhausted`); repeated opens retire |
 | 429 rate limit | Quota | Credential / account | `cooling`; `Retry-After` is honored; repeated cooling escalates to `open` |
-| 404 / 400 model missing or unsupported | ModelUnavailable | Upstream model | `physical_model_health` cooling; the credential and channel are untouched |
+| 404 / 400 model missing or unsupported | ModelUnavailable | Route (platform model ↔ upstream model) | `virtual_model_route_health` cooling; the credential and channel are untouched |
 | 408 / 504 / 524 / transport | Transport | Endpoint | Endpoint-level circuit (process-local) |
 | 500 / 502 / 503 / 529 / overloaded | UpstreamServerError / Capacity | Channel or endpoint | Channel/endpoint-level circuit; the credential is untouched |
 | 400 / 413 / 415 / 422 / unsupported parameter | InvalidPayload / UnsupportedParam | Client request | No health write; the error is returned to the caller |

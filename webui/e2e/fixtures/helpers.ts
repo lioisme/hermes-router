@@ -290,8 +290,8 @@ export function appRoutes(): string[] {
     '/console/routing/policies',
     // FERRUM_V1 D5/D11(ADR-FR-09):计划/订阅域物理退役 —— 路由记录整链注销
     // (`/console/plans` 只余书签 redirect)⇒ 本矩阵不得再留死行(死路径落 404 兜底页)。
-    // AURUM_V2 D7(业主令②):平台账户 = 财务交易对手方(概览/流水/结算/对账)。
-    '/console/platform-account',
+    // 平台账户功能退役:`/console/platform-account` 只余书签 redirect ⇒ 不再入矩阵,
+    // 财务流水面由支付治理「钱包流水」Tab 承接。
     // BISMUTH_V1 批次三:支付治理台三分区(通道 / 充值台账 / 回调尝试)逐分区进矩阵 ——
     // 三张表列面不同,只访裸路径 = 另两屏的窄屏几何与代码形状文本无人路过(V123)
     '/console/commerce/payments/providers',

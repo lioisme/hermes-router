@@ -535,7 +535,7 @@ function badgeOf(log: CallLogDto) {
          **全局生效**（六路取数与 reload 零改动）；Tab 身份 = useTabView（本地先行 +
          `?view=` 镜像,THORIUM D3 形态）。
          UNTRITRIUM 批3U（追加令③/Q8 改判）：两 Tab 总览/记录；日明细降为总览末板块；
-         总览板块间距 = 房法 `flex flex-col gap-4`（PlatformAccountPage 同款）。
+         总览板块间距 = `flex flex-col gap-4`（全站总览页同款）。
          移入 Tab 的区块保持原缩进（vue/html-indent 不启用；零 whitespace churn）。 -->
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap gap-1">
