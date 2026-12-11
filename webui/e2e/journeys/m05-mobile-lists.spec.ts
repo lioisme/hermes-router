@@ -87,16 +87,26 @@ async function assertPage(page: Page, path: string, kind: Kind) {
     return
   }
 
-  const rows = page.locator('[data-stack-table] [data-slot=table-body] [data-slot=table-row]')
-  await expect(rows.first(), `${path} 列表无行`).toBeVisible({ timeout: 10000 })
+  const tableRows = page.locator('[data-stack-table] [data-slot=table-body] [data-slot=table-row]')
+  const mobileRows = page.locator('[data-testid="mobile-card-list"]')
+  const hasMobile = await mobileRows.count() > 0 && await mobileRows.first().isVisible().catch(() => false)
+  if (hasMobile) {
+    // 业主令 2026-12-11 第二批：迁移页面在窄档渲染移动卡片（容器单列、身份全值）。
+    await expect(mobileRows.first(), `${path} 列表无行`).toBeVisible({ timeout: 10000 })
+    const text = (await mobileRows.first().innerText()).trim()
+    expect(text.length, `${path} 移动卡文本为空`).toBeGreaterThan(0)
+    expect(await silentIdentityClips(page), `${path} 身份静默硬切`).toEqual([])
+    return
+  }
+  await expect(tableRows.first(), `${path} 列表无行`).toBeVisible({ timeout: 10000 })
   if (kind === 'table') {
-    const identity = rows.first().locator('[data-col-display="identity"]')
+    const identity = tableRows.first().locator('[data-col-display="identity"]')
     await expect(identity, `${path} 身份列不可见`).toBeVisible()
     expect((await identity.innerText()).trim().length, `${path} 身份文本为空`).toBeGreaterThan(0)
     expect(await silentIdentityClips(page), `${path} 身份静默硬切`).toEqual([])
   }
   else if (kind === 'table-first') {
-    const first = rows.first().locator('[data-col-display]').first()
+    const first = tableRows.first().locator('[data-col-display]').first()
     await expect(first, `${path} 首列不可见`).toBeVisible()
     expect((await first.innerText()).trim().length, `${path} 首列文本为空`).toBeGreaterThan(0)
   }

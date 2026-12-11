@@ -660,7 +660,7 @@ async function scanTableGeometry(page: Page) {
       }))
       .filter(h => h.sw - h.cw > 1)
     return {
-      rowCount: document.querySelectorAll('tbody tr').length,
+      rowCount: document.querySelectorAll('tbody tr').length + document.querySelectorAll('[data-testid^="user-mobile-"]').length,
       overflow: overflow.slice(0, 8),
       overflowCount: overflow.length,
       intersect: intersect.slice(0, 8),

@@ -77,9 +77,12 @@ test.describe('m02 移动列表完整性(THORIUM 令④⑥)', () => {
     // NOBELIUM D5/D6:五段式移动卡退役 —— /models 统一 StackTable 卡片档
     // (容器 <46rem);UptimeBars 仍随行内嵌,判据本体不变。
     const rows = page.locator('[data-stack-table] [data-slot=table-body] [data-slot=table-row]')
-    const rowCount = await rows.count()
-    expect(rowCount, '/models 移动档应渲染 StackTable 卡片档').toBeGreaterThan(0)
-    const first = rows.first()
+    const mobile = page.locator('[data-testid="mobile-card-list"]')
+    const useMobile = await mobile.count() > 0 && await mobile.first().isVisible().catch(() => false)
+    const scope = useMobile ? mobile.first() : rows.first()
+    const rowCount = useMobile ? await mobile.count() : await rows.count()
+    expect(rowCount, '/models 移动档应渲染移动卡片或 StackTable 卡片档').toBeGreaterThan(0)
+    const first = scope
     await expect(first.locator('.uptime-bars, [data-testid="uptime-bars"]').first()).toBeVisible()
     const dots = await first.locator('span.size-2.rounded-full').count()
     expect(dots, '移动卡状态位不应回潮为圆点(uptime 槽在位时圆点退位)').toBe(0)
