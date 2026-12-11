@@ -45,7 +45,13 @@ const INHERENT_SOURCE = String.raw`^[$€¥£]?[\d\s.,:%/+\-|·\u2014\u2013]*$`
  * 白名单:同串二次出现属结构必需,每条必须写理由;空表 = 当前零豁免。
  * (登记制而非阈值:新增重复必须显式写理由,否则门禁红。)
  */
-const ALLOW_DUPES: Array<{ route: string, text: string, reason: string }> = []
+const ALLOW_DUPES: Array<{ route: string, text: string, reason: string }> = [
+  {
+    route: '/console/settings/legal',
+    text: '页脚与法务',
+    reason: '分区 Tab 名（导航）与该分区 SettingsGroup 标题同文：前者定位、后者分组，均为结构必需（要求⑧登记制）',
+  },
+]
 
 interface DupHit { text: string, count: number }
 
