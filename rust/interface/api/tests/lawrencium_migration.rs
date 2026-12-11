@@ -68,7 +68,8 @@ async fn price_book_columns_present_and_purchase_prices_retired() {
     // RETIRE_RECONCILIATION_V1:删除全站守恒基线表 ⇒ 25→26。
     // PLATFORM_ACCOUNT_RETIRE_V1:删除平台钱包/平台账户 ⇒ 26→27。
     // HEALTH_STATES_V2:四态健康 + 平台模型关联路由健康 ⇒ 27→28。
-    assert_eq!(db_init::SCHEMA_GENERATION, 28);
+    // FREE_DELETE_V1:自由删除级联 + 凭证归属一致性触发器 ⇒ 28→29。
+    assert_eq!(db_init::SCHEMA_GENERATION, 29);
 }
 
 #[tokio::test]
