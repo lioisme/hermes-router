@@ -757,7 +757,7 @@ onMounted(() => {
   })
   narrowSide = containerNarrow()
   // jsdom 无布局：clientWidth=0 会误判窄档；仅真实布局下才以容器事实覆写预判。
-  if (host.value.clientWidth > 0) propContainerNarrow.value = narrowSide
+  if (host.value && host.value.clientWidth > 0) propContainerNarrow.value = narrowSide
   if (!host.value) return
   outer = new MutationObserver(() => {
     scopeObserves()
