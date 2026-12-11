@@ -30,15 +30,17 @@ import {
 } from '@/lib/domain/identification'
 import {
   BatchToolbar,
+  FilterBar,
   IdentityIcon,
   LoadingButton,
   LoadingOverlay,
   NumberInput,
   PagerBar,
+  SearchInput,
   TruncatedText,
 } from '@/lib/components'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -72,11 +74,23 @@ const props = defineProps<{ adapter: IdentificationAdapter }>()
 
 const listHandle = useAsyncData<IdentificationRow[]>(signal => props.adapter.list(signal))
 const items = computed(() => listHandle.data.value ?? [])
+// 业主令 2026-12-11 第二批：工具栏同排（搜索 = 板块内筛选，客户端已加载集合过滤）。
+const itemQuery = ref('')
+const filteredItems = computed(() => {
+  const q = itemQuery.value.trim().toLowerCase()
+  const all = items.value
+  if (q === '') return all
+  return all.filter(r =>
+    r.displayName.toLowerCase().includes(q)
+    || r.name.toLowerCase().includes(q)
+    || r.pattern.toLowerCase().includes(q),
+  )
+})
 // WO-123 令⑨:身份表接分页器(人均少量行 = 客户端分页足够)
 const ui = useUiStore()
 const itemPage = ref(1)
 const itemPageSize = computed({ get: () => ui.listPageSize, set: v => { ui.listPageSize = v; itemPage.value = 1 } })
-const itemsPaged = computed(() => items.value.slice((itemPage.value - 1) * itemPageSize.value, itemPage.value * itemPageSize.value))
+const itemsPaged = computed(() => filteredItems.value.slice((itemPage.value - 1) * itemPageSize.value, itemPage.value * itemPageSize.value))
 
 function reload(): void {
   void listHandle.run()
@@ -291,24 +305,24 @@ async function submitForm(): Promise<void> {
     <!-- 页级动作槽：两 domain 同位置/同序（[同步内置] [新建]）。 -->
     <Card>
       <!-- URANIUM D1(令①):同步/新建动作并入卡头 CardAction(UsersPanel PALLADIUM D5 同律),卡外动作行退役 -->
-      <CardHeader>
-        <CardAction class="flex flex-wrap items-center justify-end gap-2">
-          <LoadingButton
-            v-if="props.adapter.sync"
-            size="sm"
-            variant="outline"
-            :loading="syncing"
-            @click="syncBuiltin"
-          >
-            {{ t(props.adapter.labels.sync) }}
-          </LoadingButton>
-          <Button size="sm" @click="openCreate">
-            <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-            {{ t('clientWhitelist.createAction') }}
-          </Button>
-        </CardAction>
-      </CardHeader>
       <CardContent class="flex flex-col gap-4">
+        <FilterBar>
+          <SearchInput v-model="itemQuery" :placeholder="t('common.search')" testid="identification-search" />
+          <template #actions>
+            <LoadingButton
+              v-if="props.adapter.sync"
+              variant="outline"
+              :loading="syncing"
+              @click="syncBuiltin"
+            >
+              {{ t(props.adapter.labels.sync) }}
+            </LoadingButton>
+            <Button @click="openCreate">
+              <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+              {{ t('clientWhitelist.createAction') }}
+            </Button>
+          </template>
+        </FilterBar>
         <BatchToolbar
           v-if="items.length > 0"
           :count="batch.count.value"
@@ -454,7 +468,7 @@ async function submitForm(): Promise<void> {
             class="mt-4"
             :page="itemPage"
             :page-size="itemPageSize"
-            :total="items.length"
+            :total="filteredItems.length"
             @update:page="(p: number) => (itemPage = p)"
             @update:page-size="(s: number) => (itemPageSize = s)"
           />

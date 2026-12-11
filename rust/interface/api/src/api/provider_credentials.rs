@@ -1276,6 +1276,9 @@ struct MyCredentialsQuery {
     /// 用户面按实例筛选(专业 ID;None = 全部)。
     #[serde(default)]
     instance_uid: Option<String>,
+    /// 业主令 2026-12-11 第二批：备注/掩码搜索。
+    #[serde(default)]
+    q: Option<String>,
     #[serde(default)]
     page: Option<i64>,
     #[serde(default)]
@@ -1345,6 +1348,7 @@ async fn list_all_my_credentials(
         &app.pool,
         &auth.user_id,
         instance_row_id,
+        q.q.as_deref(),
         page_size,
         offset,
     )

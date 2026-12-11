@@ -23,13 +23,13 @@ import { providerName } from '@/lib/domain/driverLabels'
 import { COL } from '@/lib/columns'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { newIdempotencyKey } from '@/lib/idempotency'
-import { BatchToolbar, DriverConfigForm, FilterBar, DriverIcon, DriverWebsiteLink, HealthBadge, PageHeader, PagerBar, PasswordInput, RowActions, StackTable, StatusSwitchCell, TablePanelSkeleton, TruncatedText, UpstreamOAuthFlowPanel, VisibilityCell } from '@/lib/components'
+import { BatchToolbar, DriverConfigForm, FilterBar, SearchInput, DriverIcon, DriverWebsiteLink, HealthBadge, PageHeader, PagerBar, PasswordInput, RowActions, StackTable, StatusSwitchCell, TablePanelSkeleton, TruncatedText, UpstreamOAuthFlowPanel, VisibilityCell } from '@/lib/components'
 import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
 import { credentialAcquisitionLabel, credentialAcquisitionVisual } from '@/lib/domain/credentialAcquisition'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardAction, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -51,6 +51,7 @@ function instanceOf(id: string): ProviderInstanceUserView | undefined {
 }
 
 const filterInstance = ref('')
+const credQuery = ref('')
 // WO-123 令⑨:服务端分页(实例筛选随查询下发,筛选变更回页 1;5s 轮询 = 重取当前视图)。
 const ui = useUiStore()
 const credPage = ref(1)
@@ -61,10 +62,12 @@ const credentialsHandle = useAsyncData(
     credPage.value,
     credPageSize.value,
     filterInstance.value === '' ? undefined : filterInstance.value,
+    credQuery.value.trim() === '' ? undefined : credQuery.value.trim(),
   ),
   { queryKey: ['radium-user-credentials'], arrayKey: 'provider_credentials', refetchInterval: 5000 },
 )
 watch(filterInstance, () => { credPage.value = 1 })
+watch(credQuery, () => { credPage.value = 1 })
 const credentials = computed(() => credentialsHandle.data.value?.provider_credentials ?? [])
 
 // ---- FERMIUM_V1 D6(令⑦):批量管理(可见集 = 过滤后行;批量成功后清空 + 重取) ----
@@ -306,14 +309,9 @@ async function submitRename() {
 
     <Card>
       <CardHeader>
-        <CardAction>
-          <Button :disabled="instances.length === 0" data-testid="credential-add" @click="openCreate">
-            <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-            {{ t('provider.addCredential') }}
-          </Button>
-        </CardAction>
+        <CardTitle>{{ t('provider.myCredentials') }}<CardDescription>{{ t('provider.myCredentialsSubtitle') }}</CardDescription></CardTitle>
       </CardHeader>
-      <CardContent class="flex flex-col gap-3 pt-6">
+      <CardContent class="flex flex-col gap-4">
         <!-- 板块内工具栏:筛选只服务本凭证表,不放到页面级。 -->
         <FilterBar>
           <Select
@@ -352,7 +350,14 @@ async function submitRename() {
               </SelectItem>
             </SelectContent>
           </Select>
-        </FilterBar>
+                  <SearchInput v-model="credQuery" :placeholder="t('provider.driverSearch')" testid="credential-search" />
+          <template #actions>
+            <Button :disabled="instances.length === 0" data-testid="credential-add" @click="openCreate">
+              <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+              {{ t('provider.addCredential') }}
+            </Button>
+          </template>
+</FilterBar>
         <!-- FERMIUM_V1 D6(令⑦):批量工具条(ready 态常驻;动作 = 启停/删除) -->
         <BatchToolbar
           v-if="credentialsHandle.phase.value === 'ready' && credentials.length > 0"

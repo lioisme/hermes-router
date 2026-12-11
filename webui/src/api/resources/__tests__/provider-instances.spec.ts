@@ -143,7 +143,7 @@ describe('providerInstancesApi(实例/模型/凭证/上游 OAuth)', () => {
   it('实例模型批面:批量启停/改价 + 编辑扩展 + 平台凭据创建 + admin 验证/指标(CALIFORNIUM D2)', async () => {
     // 批量启停(set-based 单事务;E340)
     expect(await providerInstancesApi.batchInstanceModels({ action: 'set_active', ids: ['mdl_a', 'mdl_b', 'mdl_a'], is_active: false }))
-      .toEqual({ updated: 2, requested: 2, deleted: 1, routes_removed: 0, skipped_referenced: [] })
+      .toEqual({ updated: 2, requested: 2, deleted: 1, routes_removed: 0 })
     // 去重/限幅在服务端(单事务 set-based);客户端原样透传
     expect(httpMock.post).toHaveBeenCalledWith('/api/v1/admin/instance-models/batch', { action: 'set_active', ids: ['mdl_a', 'mdl_b', 'mdl_a'], is_active: false })
     // NOBELIUM D3:上游模型零参数 —— 编辑面只剩启停

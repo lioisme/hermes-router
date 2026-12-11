@@ -270,11 +270,11 @@ pub async fn list_mine_paged(
     pool: &sqlx::SqlitePool,
     submitter_user_id: &str,
     instance_id: Option<i64>,
+    q: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<ProviderCredentialView>, i64), sqlx::Error> {
     // 分页单源 = data crate run_paged(AP16 D6.2;手写两段 LIMIT/OFFSET 禁回潮)。
-    // 谓词闭集只引用 pc 列 ⇒ 计数零 JOIN。
     let mut f = hermes_core_data::Filter::new();
     f.cond(
         "pc.submitter_user_id = ?",
@@ -283,11 +283,23 @@ pub async fn list_mine_paged(
     if let Some(id) = instance_id {
         f.cond("pc.instance_id = ?", Some(hermes_core_data::Bind::I64(id)));
     }
+    // 业主令 2026-12-11 第二批：备注/掩码模糊搜索（分页内）。
+    if let Some(q) = q.filter(|q| !q.trim().is_empty()) {
+        let pat = format!("%{}%", q.trim());
+        f.cond_binds(
+            "(cc.label LIKE ? OR cc.key_hint LIKE ?)",
+            vec![
+                hermes_core_data::Bind::Text(pat.clone()),
+                hermes_core_data::Bind::Text(pat),
+            ],
+        );
+    }
     let page = hermes_core_data::run_paged::<_, ProviderCredentialView>(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!(
-                "SELECT COUNT(*) FROM provider_credentials pc{}",
+                "SELECT COUNT(*) FROM provider_credentials pc \
+                 JOIN channel_credentials cc ON cc.id = pc.channel_credential_id{}",
                 f.where_sql()
             ),
             list_sql: &format!("{VIEW_SELECT}{} ORDER BY pc.id DESC", f.where_sql()),

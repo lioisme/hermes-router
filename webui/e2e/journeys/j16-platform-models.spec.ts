@@ -98,3 +98,32 @@ test.describe('J16c 筛选条排版（UNHEXBIUM W1）', () => {
     expect(overlap, '375px 下搜索框与创建钮不得重叠').toBe(false)
   })
 })
+
+/**
+ * J16d 凭证/营销工具栏同排（业主令 2026-12-11 第二批⑤）。
+ * 判据 = 几何：搜索框与创建钮中心 y 差 <8px；375 宽不重叠。
+ */
+test.describe('J16d 凭证/营销工具栏同排', () => {
+  test('用户凭证：搜索与新建同排', async ({ page }) => {
+    await loginAs(page, 'alice', 'User#12345', '/credentials')
+    const search = page.getByTestId('credential-search')
+    await expect(search).toBeVisible({ timeout: 10_000 })
+    const create = page.getByTestId('credential-add')
+    await expect(create).toBeVisible()
+    const sb = (await search.boundingBox())!
+    const cb = (await create.boundingBox())!
+    expect(Math.abs(sb.y + sb.height / 2 - (cb.y + cb.height / 2)), '凭证搜索与新建必须同排').toBeLessThan(8)
+  })
+
+  test('营销管理：搜索与新建同排', async ({ page }) => {
+    await loginAs(page, 'admin', 'Admin#12345', '/console/marketing')
+    const search = page.getByTestId('marketing-tasks-search')
+    await expect(search).toBeVisible({ timeout: 10_000 })
+    const actions = page.getByTestId('filter-bar-actions').first()
+    const create = actions.getByRole('button').first()
+    await expect(create).toBeVisible()
+    const sb = (await search.boundingBox())!
+    const cb = (await create.boundingBox())!
+    expect(Math.abs(sb.y + sb.height / 2 - (cb.y + cb.height / 2)), '营销搜索与新建必须同排').toBeLessThan(8)
+  })
+})

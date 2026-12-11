@@ -19,7 +19,7 @@ import { COL } from '@/lib/columns'
 import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -49,7 +49,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { PagerBar, StackTable, TablePanelSkeleton } from '@/lib/components'
+import { FilterBar, PagerBar, SearchInput, StackTable, TablePanelSkeleton } from '@/lib/components'
 import { Textarea } from '@/components/ui/textarea'
 import { notifyError, notifyErrorText, notifySuccess } from '@/lib/notify'
 import { DIALOG_WIDTH } from '@/lib/dialog'
@@ -75,10 +75,20 @@ function insertRow(set: MailTemplateSetDto): void {
   listHandle.data.value = insertSorted(listHandle.data.value ?? [], set, s => s.name)
 }
 const sets = computed(() => listHandle.data.value ?? [])
+const setsQuery = ref('')
+const filteredSets = computed(() => {
+  const q = setsQuery.value.trim().toLowerCase()
+  const all = sets.value
+  if (q === '') return all
+  return all.filter(s =>
+    s.name.toLowerCase().includes(q)
+    || (s.description ?? '').toLowerCase().includes(q),
+  )
+})
 // WO-123 令⑨:模板套表接分页器(人工管理套数,个~十位数 = 客户端分页足够)
 const setsPage = ref(1)
 const setsPageSize = computed({ get: () => ui.listPageSize, set: v => { ui.listPageSize = v; setsPage.value = 1 } })
-const setsPaged = computed(() => sets.value.slice((setsPage.value - 1) * setsPageSize.value, setsPage.value * setsPageSize.value))
+const setsPaged = computed(() => filteredSets.value.slice((setsPage.value - 1) * setsPageSize.value, setsPage.value * setsPageSize.value))
 
 const router = useRouter()
 const dialogOpen = ref(false)
@@ -395,17 +405,17 @@ async function restoreBindings() {
     <Card>
       <CardHeader>
         <CardTitle>{{ t('mailTemplates.title') }}</CardTitle>
-        <CardAction>
-          <Button
-            size="sm"
-            @click="openCreate"
-          >
-            <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-            {{ t('common.create') }}
-          </Button>
-        </CardAction>
       </CardHeader>
-      <CardContent>
+      <CardContent class="flex flex-col gap-4">
+        <FilterBar>
+          <SearchInput v-model="setsQuery" :placeholder="t('common.search')" testid="mail-sets-search" />
+          <template #actions>
+            <Button @click="openCreate">
+              <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+              {{ t('common.create') }}
+            </Button>
+          </template>
+        </FilterBar>
         <TablePanelSkeleton
           v-if="listHandle.phase.value === 'loading'"
           bare
@@ -537,7 +547,7 @@ async function restoreBindings() {
           class="mt-4"
           :page="setsPage"
           :page-size="setsPageSize"
-          :total="sets.length"
+          :total="filteredSets.length"
           @update:page="(p: number) => (setsPage = p)"
           @update:page-size="(s: number) => (setsPageSize = s)"
         />

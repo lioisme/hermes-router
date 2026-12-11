@@ -322,9 +322,9 @@ export const providerInstancesApi = {
     return data.provider_instances.map(userInstanceBody)
   },
   /** WO-123 令⑨:用户凭证分页(后端 page/page_size;instance_uid = 按实例筛选) */
-  async myCredentialsPaged(page: number, pageSize: number, instanceUid?: string): Promise<ProviderCredentialsEnvelope> {
+  async myCredentialsPaged(page: number, pageSize: number, instanceUid?: string, q?: string): Promise<ProviderCredentialsEnvelope> {
     const { data } = await http.get<ProviderCredentialsEnvelope>(
-      `/api/v1/provider-credentials${qs({ page, page_size: pageSize, instance_uid: instanceUid })}`,
+      `/api/v1/provider-credentials${qs({ page, page_size: pageSize, instance_uid: instanceUid, q })}`,
     )
     return { provider_credentials: data.provider_credentials.map(credentialBody), total: data.total }
   },

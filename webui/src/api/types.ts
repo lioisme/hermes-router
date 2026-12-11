@@ -2600,14 +2600,14 @@ export interface AdminWalletTransactionsEnvelope {
  *  多标签合法,呈现元数据禁影响行为(令⑦)。 */
 export type DriverTag = 'open' | 'private' | 'anonymous' | 'public_welfare'
 
-/** 驱动类型:本仓公开面只注册标准开放协议 `openapi`;呈现/分域元数据,禁影响行为。 */
-export type DriverType = 'openapi'
+/** 驱动类型三值闭集:openapi(标准开放协议)/web(网页反向)/agent(特定客户端);呈现/分域元数据,禁影响行为。 */
+export type DriverType = 'openapi' | 'web' | 'agent'
 
 export interface ProviderDriver {
   name: string
   display_name: string
   description?: string
-  /** WO-126 令④⑤:类型标记闭集(openapi/web/agent;本仓公开面仅注册 openapi)。 */
+  /** WO-126 令④⑤:类型标记闭集(openapi/web/agent)。 */
   driver_type?: DriverType
   /** COPERNICIUM_V1 S02(G1-T1,令⑥):标签闭集(非空,后端编译器强制逐家声明)。 */
   tags?: DriverTag[]

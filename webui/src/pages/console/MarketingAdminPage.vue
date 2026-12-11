@@ -68,9 +68,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
   Card,
-  CardAction,
   CardContent,
-  CardHeader,
 } from '@/components/ui/card'
 import {
   Dialog,
@@ -807,17 +805,15 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
 
       <TabsContent value="tasks">
         <Card>
-          <CardHeader>
-            <CardAction>
-              <Button @click="openCreateTask">
-                <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-                {{ t('marketing.newTask') }}
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
+          <CardContent class="flex flex-col gap-4">
             <FilterBar>
               <SearchInput v-model="taskQuery" :placeholder="t('common.search')" testid="marketing-tasks-search" />
+              <template #actions>
+                <Button @click="openCreateTask">
+                  <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+                  {{ t('marketing.newTask') }}
+                </Button>
+              </template>
             </FilterBar>
             <BatchToolbar
               :count="taskBatch.count.value"
@@ -950,17 +946,15 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
 
       <TabsContent value="items">
         <Card>
-          <CardHeader>
-            <CardAction>
-              <Button @click="openCreateItem">
-                <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-                {{ t('marketing.newItem') }}
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
+          <CardContent class="flex flex-col gap-4">
             <FilterBar>
               <SearchInput v-model="itemQuery" :placeholder="t('common.search')" testid="marketing-items-search" />
+              <template #actions>
+                <Button @click="openCreateItem">
+                  <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+                  {{ t('marketing.newItem') }}
+                </Button>
+              </template>
             </FilterBar>
             <BatchToolbar
               :count="itemBatch.count.value"
@@ -1055,17 +1049,15 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
 
       <TabsContent value="gates">
         <Card>
-          <CardHeader>
-            <CardAction>
-              <Button @click="openCreateGate">
-                <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-                {{ t('marketing.newGate') }}
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
+          <CardContent class="flex flex-col gap-4">
             <FilterBar>
               <SearchInput v-model="gateQuery" :placeholder="t('common.search')" testid="marketing-gates-search" />
+              <template #actions>
+                <Button @click="openCreateGate">
+                  <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+                  {{ t('marketing.newGate') }}
+                </Button>
+              </template>
             </FilterBar>
             <BatchToolbar
               :count="gateBatch.count.value"
@@ -1154,17 +1146,15 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
 
       <TabsContent value="drops">
         <Card>
-          <CardHeader>
-            <CardAction>
-              <Button @click="openCreateDrop">
-                <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-                {{ t('marketing.newDrop') }}
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
+          <CardContent class="flex flex-col gap-4">
             <FilterBar>
               <SearchInput v-model="dropQuery" :placeholder="t('common.search')" testid="marketing-drops-search" />
+              <template #actions>
+                <Button @click="openCreateDrop">
+                  <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+                  {{ t('marketing.newDrop') }}
+                </Button>
+              </template>
             </FilterBar>
             <BatchToolbar
               :count="dropBatch.count.value"
@@ -1287,9 +1277,7 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
 
       <TabsContent value="claims">
         <Card>
-          <CardHeader>
-          </CardHeader>
-          <CardContent>
+          <CardContent class="flex flex-col gap-4">
             <TablePanelSkeleton
               v-if="claimsHandle.phase.value === 'loading'"
               bare
@@ -1337,9 +1325,7 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
 
       <TabsContent value="cards">
         <Card>
-          <CardHeader>
-          </CardHeader>
-          <CardContent>
+          <CardContent class="flex flex-col gap-4">
             <TablePanelSkeleton
               v-if="adminCardsHandle.phase.value === 'loading'"
               bare

@@ -18,11 +18,10 @@ import { COL } from '@/lib/columns'
 import { CARD_W } from '@/lib/cards'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
-import { BatchToolbar, LoadingButton, RowActions } from '@/lib/components'
+import { BatchToolbar, FilterBar, LoadingButton, RowActions, SearchInput } from '@/lib/components'
 import { Button } from '@/components/ui/button'
 import {
   Card,
-  CardAction,
   CardContent,
   CardHeader,
   CardTitle,
@@ -81,7 +80,17 @@ const senders = ref<MailSenderDto[]>([])
 const ui = useUiStore()
 const senderPage = ref(1)
 const senderPageSize = computed({ get: () => ui.listPageSize, set: v => { ui.listPageSize = v; senderPage.value = 1 } })
-const sendersPaged = computed(() => senders.value.slice((senderPage.value - 1) * senderPageSize.value, senderPage.value * senderPageSize.value))
+const senderQuery = ref('')
+const filteredSenders = computed(() => {
+  const q = senderQuery.value.trim().toLowerCase()
+  if (q === '') return senders.value
+  return senders.value.filter(s =>
+    s.label.toLowerCase().includes(q)
+    || s.host.toLowerCase().includes(q)
+    || s.from_address.toLowerCase().includes(q),
+  )
+})
+const sendersPaged = computed(() => filteredSenders.value.slice((senderPage.value - 1) * senderPageSize.value, senderPage.value * senderPageSize.value))
 const busyId = ref<number | null>(null)
 const testingId = ref<number | null>(null)
 
@@ -297,20 +306,18 @@ async function runBatchDelete(): Promise<void> {
          按钮拉满整卡内容宽),且旧臂只盯单一前缀 ⇒ 复合写法长期逃逸(PALLADIUM D5
          收紧 IR-08a 后本处即天然负控)。 -->
     <CardHeader>
-      <CardTitle>
-        {{ t('consoleSettings.mailTitle') }}
-      </CardTitle>
-      <CardAction>
-        <Button
-          size="sm"
-          @click="openCreate"
-        >
-          <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-          {{ t('consoleSettings.mailAdd') }}
-        </Button>
-      </CardAction>
+      <CardTitle>{{ t('consoleSettings.mailTitle') }}</CardTitle>
     </CardHeader>
-    <CardContent>
+    <CardContent class="flex flex-col gap-4">
+      <FilterBar>
+        <SearchInput v-model="senderQuery" :placeholder="t('common.search')" testid="mail-senders-search" />
+        <template #actions>
+          <Button @click="openCreate">
+            <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+            {{ t('consoleSettings.mailAdd') }}
+          </Button>
+        </template>
+      </FilterBar>
       <Skeleton
         v-if="loading"
         class="h-24"
@@ -410,7 +417,7 @@ async function runBatchDelete(): Promise<void> {
         class="mt-4"
         :page="senderPage"
         :page-size="senderPageSize"
-        :total="senders.length"
+        :total="filteredSenders.length"
         @update:page="(p: number) => (senderPage = p)"
         @update:page-size="(s: number) => (senderPageSize = s)"
       />
