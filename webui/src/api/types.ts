@@ -827,6 +827,16 @@ export interface RouteDtoRaw {
   channel_is_active?: boolean
   /** 关联模型的服役状态(active/cooling/open/retired)。 */
   health?: EntityHealthDto
+  /** 业主令 2026-12-11 第二批：进程内已知余量快照（--instance 维度）。 */
+  capacity?: RouteCapacityDto
+}
+
+export interface RouteCapacityDto {
+  available: boolean
+  busy: boolean
+  inflight: number
+  limit: number
+  instance_free: boolean
 }
 /**
  * CAESIUM_V1 D9:归属三列在类型上**必到**(`list_routes_with_target` 与

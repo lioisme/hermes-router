@@ -204,11 +204,7 @@ impl ModelInvoker {
     /// PRASEODYMIUM_V1 D1:平台模型生效路由策略 kind(注册表判定单点)。
     /// UNQUADPENTIUM_V1 令⑪:旧列兜底随 `routing_strategy` 退役;
     /// NULL 策略行 = 缺省 [`DEFAULT_ROUTE_KIND`]。
-    pub(crate) async fn resolve_route_kind(
-        &self,
-        vm: &virtual_models::VirtualModelRow,
-        _rt: &RoutingRuntime,
-    ) -> String {
+    pub(crate) async fn resolve_route_kind(&self, vm: &virtual_models::VirtualModelRow) -> String {
         match vm.routing_policy_id {
             Some(pid) => {
                 crate::db::routing_policies::resolve_route_kind(
@@ -220,6 +216,125 @@ impl ModelInvoker {
             }
             None => DEFAULT_ROUTE_KIND.to_string(),
         }
+    }
+    /// 业主令（2026-12-11 第二批）：容量感知选路。
+    ///
+    /// 策略序仍由 `order_by_kind` 单源生成（旋转态语义不变）；本件把“已知繁忙”
+    /// 的腿移到队尾：路由/凭据健康、实例/凭据余量、private 可见性、上游容量繁忙
+    /// 标记。全部繁忙时 fail-open 回退策略序，由既有容量队列与重试环处理。
+    pub(crate) fn order_routable_by_kind(
+        &self,
+        kind: &str,
+        vm_id: i64,
+        routes: &[RouteLeg],
+        book: &hermes_router_commerce::billing::PriceBook,
+        targets: &route_targets::InvocationTargets,
+        caller: Option<&str>,
+    ) -> Vec<RouteLeg> {
+        let ordered = self.order_by_kind(kind, vm_id, routes, book);
+        let now = hermes_core_primitives::time::now_epoch();
+        let busy = self.busy_models(now);
+        let mut available = Vec::with_capacity(ordered.len());
+        let mut blocked = Vec::new();
+        for leg in ordered {
+            if Self::leg_has_capacity(&leg, targets, caller, &busy, now, &self.inflight.capacity) {
+                available.push(leg);
+            } else {
+                blocked.push(leg);
+            }
+        }
+        if available.is_empty() {
+            // 全部已知繁忙/冷却：不硬拒绝，按策略序放行并交给容量队列。
+            blocked
+        } else {
+            available.extend(blocked);
+            available
+        }
+    }
+
+    /// One candidate leg's known availability. Read-only: never consumes a
+    /// half-open probe (the candidate loop owns `LegHealth` transitions).
+    fn leg_has_capacity(
+        leg: &RouteLeg,
+        targets: &route_targets::InvocationTargets,
+        caller: Option<&str>,
+        busy_models: &std::collections::HashSet<i64>,
+        now: i64,
+        capacity: &hermes_core_routing::capacity::CapacityState,
+    ) -> bool {
+        if busy_models.contains(&leg.physical_model_id) {
+            return false;
+        }
+        let Some(pm) = targets.models.get(&leg.physical_model_id) else {
+            return false;
+        };
+        if pm.is_active == 0 || !targets.active_models.contains(&pm.id) {
+            return false;
+        }
+        if targets.blocked_models.contains(&pm.id) {
+            return false;
+        }
+        let Some(channel) = targets.channels.get(&pm.channel_id) else {
+            return false;
+        };
+        if !channel.is_active() || !targets.instances.contains_key(&channel.id) {
+            return false;
+        }
+        if targets.endpoints.get(&channel.id).is_some_and(|pool| {
+            !pool.is_empty() && pool.iter().all(|endpoint| !endpoint.is_active())
+        }) {
+            return false;
+        }
+        let all = targets
+            .credentials
+            .get(&channel.id)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let limits = targets
+            .capacity
+            .get(&channel.id)
+            .copied()
+            .unwrap_or_default();
+        if all.is_empty() {
+            // Anonymous channel: only the instance slot applies.
+            return capacity.headroom(channel.id, &[], limits).instance_free;
+        }
+        // 与 `resolve_channel_attempts` 同判据：active/未过期/非 disabled/
+        // private 仅权利人；全冷却时 fail-open 交给既有让位逻辑。
+        let eligible: Vec<i64> = all
+            .iter()
+            .filter(|credential| {
+                credential.is_active()
+                    && !credential.is_expired(now)
+                    && !targets.disabled_credentials.contains(&credential.id)
+                    && targets
+                        .credential_visibility
+                        .get(&credential.id)
+                        .map(|visibility| {
+                            visibility.as_str() != "private"
+                                || caller.is_some_and(|user| {
+                                    Some(user)
+                                        == targets
+                                            .submitters
+                                            .get(&credential.id)
+                                            .map(String::as_str)
+                                })
+                        })
+                        .unwrap_or(true)
+            })
+            .map(|credential| credential.id)
+            .collect();
+        if eligible.is_empty() {
+            return false;
+        }
+        let live: Vec<i64> = eligible
+            .iter()
+            .copied()
+            .filter(|id| !targets.cooling_credentials.contains(id))
+            .collect();
+        let candidates = if live.is_empty() { eligible } else { live };
+        let headroom = capacity.headroom(channel.id, &candidates, limits);
+        headroom.instance_free && headroom.credential_free
     }
     /// PRASEODYMIUM_V1 D1:按 kind 出候选序(注册表单消费点;swrr 族吃旋转态,
     /// least_inflight 吃在途计数,least_cost 吃 PriceBook sale 价观测)。
@@ -361,6 +476,9 @@ impl ModelInvoker {
         credential_id: Option<i64>,
         rate: Option<&ResilienceParams>,
     ) {
+        if let Some(pm) = physical_model_id {
+            self.clear_model_busy(pm);
+        }
         if let Some(p) = rate {
             self.leg_health
                 .note_channel_outcome(channel_id, true, p.error_rate_window_secs);
@@ -484,6 +602,14 @@ impl ModelInvoker {
             }
             _ => {
                 // 上游宕机/传输/解析/信封:接入点或渠道层,与凭证/模型无关。
+                // 业主令（2026-12-11 第二批）：容量类失败额外写短 TTL 繁忙标记，
+                // 使后续请求直接避开该上游模型（不升级退役）。
+                if class == FailureClass::Capacity {
+                    if let Some(pm) = physical_model_id {
+                        let ttl = if secs > 0 { secs } else { 30 };
+                        self.mark_model_busy(pm, now.saturating_add(ttl.min(300)));
+                    }
+                }
                 let key = demote_key_for(class, channel_id, endpoint_id, credential_id);
                 self.leg_health.demote_with(
                     key,

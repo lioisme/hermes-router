@@ -91,6 +91,9 @@ pub struct ModelInvoker {
     /// CADMIUM_V1 R5(V144):候选腿失败域记忆(进程内冷却;时长 = settings 键,
     /// 0 = 关闭)。归属论证见 `hermes_core_routing::health` 模块头。
     pub(crate) leg_health: LegHealth,
+    /// 业主令（2026-12-11 第二批）：上游 `Capacity` 失败后的短 TTL 繁忙标记
+    /// (physical_model_id → until epoch)。进程内、成功即清、不升级退役。
+    pub(crate) busy_models: parking_lot::Mutex<std::collections::HashMap<i64, i64>>,
     /// PRASEODYMIUM_V1 D1:least_inflight 在途计数(ADR-P7 进程内计数器)。
     pub(crate) inflight: Arc<InflightCounters>,
     /// PRASEODYMIUM_V1 D7:决策链写入口(ADR-P6;适配住组合根 decision::DbDecisionSink)。
@@ -356,6 +359,7 @@ impl ModelInvoker {
             channel_secret,
             key_rotation: KeyRotation::default(),
             leg_health: LegHealth::default(),
+            busy_models: parking_lot::Mutex::new(std::collections::HashMap::new()),
             inflight: Arc::new(InflightCounters::default()),
             decisions,
             gateway_settings,
@@ -436,6 +440,18 @@ impl ModelInvoker {
             }
         }
         Ok(None)
+    }
+
+    /// Read-only routing headroom (never admits; candidate ordering only).
+    pub fn headroom(
+        &self,
+        instance_id: i64,
+        credential_ids: &[i64],
+        limits: CapacityLimits,
+    ) -> hermes_core_routing::capacity::CapacityHeadroom {
+        self.inflight
+            .capacity
+            .headroom(instance_id, credential_ids, limits)
     }
 
     pub fn capacity_status(
@@ -530,6 +546,23 @@ impl ModelInvoker {
     /// 腿熔断快照(D1.6 观测面;`GET /admin/channels/health` 数据源)。
     pub fn leg_health_snapshot(&self) -> Vec<hermes_core_routing::LegHealthRow> {
         self.leg_health.snapshot()
+    }
+
+    /// 当前仍处于短 TTL 繁忙的上游模型集合（顺带清理过期项）。
+    pub(crate) fn busy_models(&self, now: i64) -> std::collections::HashSet<i64> {
+        let mut busy = self.busy_models.lock();
+        busy.retain(|_, until| *until > now);
+        busy.keys().copied().collect()
+    }
+
+    pub(crate) fn mark_model_busy(&self, physical_model_id: i64, until_epoch: i64) {
+        self.busy_models
+            .lock()
+            .insert(physical_model_id, until_epoch);
+    }
+
+    pub(crate) fn clear_model_busy(&self, physical_model_id: i64) {
+        self.busy_models.lock().remove(&physical_model_id);
     }
 
     /// PRASEODYMIUM_V1 D5(AC-RG4)+ HYDRARGYUM_V1 D5:账号窗人工解除

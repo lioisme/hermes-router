@@ -42,6 +42,18 @@ An attempt can fail over to the next candidate within the retry budget. A
 failure attributed to the client or to a deterministic request error does not
 trigger failover; transport, rate-limit and upstream failures do.
 
+### Known capacity before ordering
+
+Before the policy order is applied, candidates are partitioned by known,
+process-local availability: instance and credential slots
+(`max_concurrency`, `max_concurrency_per_credential`), credential and route
+health, the private/public visibility for the caller, and a short TTL busy
+marker written after an upstream capacity failure. Known-available legs keep
+policy order and are tried first; known-busy legs move behind them. If every
+leg is known busy, ordering falls back to the policy order and the existing
+capacity queue decides whether to wait. Upstream capacity failures never retire
+a route association, and a route busy marker never becomes health state.
+
 ## Endpoint and credential scheduling
 
 Within a channel, the invoker plans an ordered list of `(endpoint, credential)`
@@ -130,7 +142,8 @@ This is the primary tool for answering "why did this request go there?".
 ## What does not exist
 
 - No subscription plans or plan-level multipliers.
-- No model-level concurrency limit or quota window.
+- No cross-process or persistent concurrency reservation (capacity counters
+  are process-local, matching the one-process-per-database deployment).
 - No user/route “group” entity. `reserved_groups` is a username reservation
   table, not a routing group.
 

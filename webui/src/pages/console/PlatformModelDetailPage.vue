@@ -260,6 +260,14 @@ function healthLabel(h?: EntityHealthDto): string {
   }
 }
 
+function routeCapacityLabel(r: RouteDto): string {
+  const c = r.capacity
+  if (!c) return t('provider.capacityUnavailable')
+  if (c.busy) return t('provider.routeCapacityBusy')
+  if (!c.instance_free) return t('provider.routeCapacityFull')
+  return t('provider.routeCapacityIdle')
+}
+
 function healthDetail(h?: EntityHealthDto): string {
   if (!h) return ''
   const reason = h.reason ? ` · ${h.reason}` : ''
@@ -561,6 +569,15 @@ async function runRouteBatch(kind: 'enable' | 'disable' | 'delete'): Promise<voi
                   :label="healthLabel(r.health)"
                   :detail="healthDetail(r.health)"
                 />
+                <Badge
+                  v-if="r.capacity"
+                  variant="outline"
+                  class="mt-1 w-fit tabular-nums"
+                  data-testid="route-capacity"
+                  :data-capacity-state="r.capacity.busy ? 'busy' : r.capacity.instance_free ? 'idle' : 'full'"
+                >
+                  {{ routeCapacityLabel(r) }} {{ formatNumber(r.capacity.inflight) }}/{{ r.capacity.limit === 0 ? t('provider.capacityUnlimited') : formatNumber(r.capacity.limit) }}
+                </Badge>
               </TableCell>
               <TableCell :class="COL.action.cls">
                 <!-- WO-120 令⑤:行内动作 = 图标菜单(RowActions),覆盖 WO-118 令② 文本风。

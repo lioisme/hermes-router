@@ -296,13 +296,23 @@ impl ModelInvoker {
         .await
         .map_err(|_| GatewayError::provider_capacity_exhausted())?;
         let conversion = self.gateway_settings.load().protocol_conversion_enabled;
+        let route_kind = self.resolve_route_kind(&vm).await;
+        let ordered = self.order_routable_by_kind(
+            &route_kind,
+            vm.id,
+            &routes
+                .iter()
+                .map(super::session::route_leg_of)
+                .collect::<Vec<_>>(),
+            &vm.price_book(),
+            &targets,
+            Some(user_id),
+        );
 
         let mut had_candidate = false;
         let mut last_err: Option<GatewayError> = None;
         let mut last_leg: Option<LegRef> = None;
-        // Routes are already priority/weight ordered by the DB query.
-        let mut pending: VecDeque<hermes_core_routing::RouteLeg> =
-            routes.iter().map(super::session::route_leg_of).collect();
+        let mut pending: VecDeque<hermes_core_routing::RouteLeg> = ordered.into_iter().collect();
         let mut yielded: Vec<i64> = Vec::new();
 
         'media_routes: while let Some(route) = pending.pop_front() {

@@ -108,6 +108,9 @@ admin write):
 
 `credential_cooldown_secs` in a provider instance's JSON config is a separate
 **capacity-saturation** guard; it is not the credential failure cooldown.
+Instance JSON keys `max_concurrency` and `max_concurrency_per_credential` are
+read once per request into the routing snapshot and gate candidate selection
+before ordering; `0` means unlimited.
 Credential/model failure health lives in the database and is managed from the
 console under the credential or instance-model health actions.
 

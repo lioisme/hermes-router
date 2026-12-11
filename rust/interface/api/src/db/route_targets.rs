@@ -43,7 +43,7 @@ pub struct InvocationTargets {
     pub route_ids: HashMap<i64, i64>,
     /// 实例容量上限预解析(config 每请求只解析一次;选路热路径零 JSON 解析)。
     pub capacity: HashMap<i64, CapacityLimits>,
-    active_models: std::collections::HashSet<i64>,
+    pub active_models: std::collections::HashSet<i64>,
 }
 
 impl InvocationTargets {

@@ -3412,13 +3412,47 @@ fn public_route(r: &virtual_models::RouteRow) -> Value {
 async fn route_snapshot(
     pool: &sqlx::SqlitePool,
     row: &virtual_models::RouteRow,
+    invoker: &crate::router::ModelInvoker,
 ) -> Result<Value, GatewayError> {
     let enriched = route_targets::get_route_with_target(pool, row.id)
         .await
         .map_err(GatewayError::from)?;
     Ok(match enriched {
-        Some(r) => public_route_target(pool, &r).await,
+        Some(r) => public_route_target(pool, &r, invoker).await,
         None => public_route(row),
+    })
+}
+
+/// Known route-leg availability for the admin surface: process-local instance
+/// headroom plus the short upstream-busy marker. It is a snapshot, never a probe.
+async fn route_capacity_payload(
+    pool: &sqlx::SqlitePool,
+    r: &route_targets::RouteTargetRow,
+    invoker: &crate::router::ModelInvoker,
+) -> Value {
+    let instance = crate::db::provider_instances::find_by_channel(pool, r.channel_id)
+        .await
+        .ok()
+        .flatten();
+    let limits = match instance.as_ref() {
+        Some(row) => {
+            let config: serde_json::Value =
+                serde_json::from_str(&row.config).unwrap_or(Value::Null);
+            crate::router::capacity::capacity_limits(&config).unwrap_or_default()
+        }
+        None => hermes_core_routing::capacity::CapacityLimits::default(),
+    };
+    let headroom = invoker.headroom(r.channel_id, &[], limits);
+    let now = hermes_core_primitives::time::now_epoch();
+    let busy = invoker.busy_models(now).contains(&r.physical_model_id);
+    let available =
+        !busy && r.pm_is_active != 0 && r.channel_is_active != 0 && headroom.instance_free;
+    json!({
+        "available": available,
+        "busy": busy,
+        "inflight": headroom.instance_inflight,
+        "limit": headroom.instance_limit,
+        "instance_free": headroom.instance_free,
     })
 }
 
@@ -3427,11 +3461,16 @@ async fn route_snapshot(
 /// 一律经 [`route_targets::get_route_with_target`] 取同形富化快照 ——
 /// 「单实体写响应 ⊇ 列表行形」契约自此达成,行级快照不再洗掉增量列。
 /// PINNACLE_V1 D4:桥接 `physical_model_name` 随显示名列退役(前端零消费实证)。
-async fn public_route_target(pool: &sqlx::SqlitePool, r: &route_targets::RouteTargetRow) -> Value {
+async fn public_route_target(
+    pool: &sqlx::SqlitePool,
+    r: &route_targets::RouteTargetRow,
+    invoker: &crate::router::ModelInvoker,
+) -> Value {
     let health = crate::db::virtual_model_route_health::snapshots(pool, &[r.id])
         .await
         .ok()
         .and_then(|m| m.get(&r.id).cloned());
+    let capacity = route_capacity_payload(pool, r, invoker).await;
     json!({
         "id": r.id,
         "virtual_model_id": r.virtual_model_id,
@@ -3450,6 +3489,7 @@ async fn public_route_target(pool: &sqlx::SqlitePool, r: &route_targets::RouteTa
         // 随行自带 ⇒ 管理台可呈现「开着却不会被调用」,不再靠猜(不变量 V52)。
         "physical_model_is_active": r.pm_is_active != 0,
         "channel_is_active": r.channel_is_active != 0,
+        "capacity": capacity,
         "health": {
             "state": health.as_ref().map(|h| h.state.as_str()).unwrap_or("active"),
             "reason": health.as_ref().map(|h| h.reason.as_str()).unwrap_or(""),
@@ -3502,7 +3542,7 @@ async fn list_routes(
     let rows = route_targets::list_routes_with_target(&app.pool, vm_id).await?;
     let mut routes = Vec::with_capacity(rows.len());
     for r in &rows {
-        routes.push(public_route_target(&app.pool, r).await);
+        routes.push(public_route_target(&app.pool, r, &app.invoker).await);
     }
     Ok(Json(json!({
         "virtual_model_id": vm_id,
@@ -3620,7 +3660,7 @@ async fn create_route(
     tx.commit().await?;
     // 响应 = 富化路由快照(APEX_V1 D11,与列表行形一致);自定义输入路径附
     // `physical_model` 快照(前端提示「已自动创建」)
-    let mut payload = route_snapshot(&app.pool, &row).await?;
+    let mut payload = route_snapshot(&app.pool, &row, &app.invoker).await?;
     if let Some(pm) = &created_pm {
         // NOVA_V1 D4:快照附供应商有效集协议集
         match channels::find_by_id(&app.pool, pm.channel_id).await? {
@@ -3790,7 +3830,7 @@ async fn update_route(
     .ok_or_else(GatewayError::admin_not_found)?;
     // APEX_V1 D11:写响应 = 富化快照(⊇ 列表行形),行级启停零丢列
     Ok(Json(
-        json!({ "route": route_snapshot(&app.pool, &row).await? }),
+        json!({ "route": route_snapshot(&app.pool, &row, &app.invoker).await? }),
     ))
 }
 

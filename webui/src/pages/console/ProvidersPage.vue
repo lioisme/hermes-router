@@ -142,7 +142,7 @@ async function remove(row: ProviderInstance) {
   })
   if (!ok) return
   try {
-    const r = await providerInstancesApi.remove(row.id, hasDependents)
+    const r = await providerInstancesApi.remove(row.id)
     notifySuccess('provider.deleteDone', { count: r.routes_removed ?? 0 })
     await listHandle.run()
   }

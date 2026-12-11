@@ -1082,3 +1082,121 @@ async fn first_failure_cools_credential_across_endpoints_and_routes_until_ttl_ex
     .expect("credential cooldown must expire and restore service within the bounded observation");
     assert_eq!(mock.hits.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn full_high_priority_leg_is_skipped_from_the_first_attempt() {
+    // 两腿分属两个实例：pri0 高权实例被上游挡点占满，pri1 低权实例保持空闲。
+    // 业主令 2026-12-11 第二批：已知容量必须在选路阶段生效——请求应直接命中
+    // 空闲腿，不先收到 provider_capacity_exhausted 后再换腿。
+    let busy = ControlledUpstream::spawn(3, false).await;
+    let idle = ControlledUpstream::spawn(0, false).await;
+    let (pool, dir) = setup_db().await;
+    let seed = seed_full(&pool, &busy.base_url, "priority_weight", 1).await;
+    let state = build_state(
+        pool.clone(),
+        test_config(&pool_path(&dir)),
+        busy.base_url.clone(),
+    );
+    let token = access_token(&state, &seed.user_id);
+    let busy_uid: String =
+        sqlx::query_scalar("SELECT instance_uid FROM provider_instances WHERE channel_id = ?")
+            .bind(seed.channel_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    patch_config(
+        &state,
+        &token,
+        &busy_uid,
+        json!({"max_concurrency_per_credential": 1}),
+    )
+    .await;
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        &format!("/api/v1/admin/provider-instances/{busy_uid}/credentials"),
+        &token,
+        Some(json!({"label": "busy-key", "api_key": "sk-busy-1"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // 第二个空闲实例（同驱动 custom，另一渠道/端点）。
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/provider-instances",
+        &token,
+        Some(json!({
+            "display_name": "Idle instance",
+            "driver_name": "custom",
+            "base_url": idle.base_url,
+            "protocols": ["openai-completions"],
+            "config": json!({"max_concurrency_per_credential": 1})
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let idle_instance = unw(&body, "provider_instance");
+    let idle_uid = idle_instance["id"].as_str().unwrap().to_string();
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        &format!("/api/v1/admin/provider-instances/{idle_uid}/credentials"),
+        &token,
+        Some(json!({"label": "idle-key", "api_key": "sk-idle-1"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        &format!("/api/v1/admin/provider-instances/{idle_uid}/models"),
+        &token,
+        Some(json!({"vendor_model_id": "idle-model"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let idle_pm = body["instance_model"]["id"].as_str().unwrap().to_string();
+    // pri1 低权腿指向空闲实例。
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        &format!(
+            "/api/v1/admin/virtual-models/{}/routes",
+            seed.virtual_model_id
+        ),
+        &token,
+        Some(json!({"physical_model_uid": idle_pm, "weight": 100, "priority": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // 第一请求占住高权忙腿（被挡点挂起）。
+    let first = tokio::spawn({
+        let state = state.clone();
+        let token = token.clone();
+        async move { chat(&state, &token).await }
+    });
+    busy.wait_hits(1).await;
+
+    // 第二请求应直接命中空闲腿并成功返回（不先撞满、无容量拒绝账行）。
+    let (status, body, _) = chat(&state, &token).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(idle.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(busy.hits.load(Ordering::SeqCst), 1);
+    busy.release.notify_waiters();
+    assert_eq!(first.await.unwrap().0, StatusCode::OK);
+    state.business.reporter.flush().await.unwrap();
+    let rejected: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM call_logs WHERE user_id = ? AND error_code = 'provider_capacity_exhausted'",
+    )
+    .bind(&seed.user_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rejected, 0,
+        "known-full leg must be skipped before admission"
+    );
+}
