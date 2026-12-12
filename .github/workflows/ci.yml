@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   # QG-01 / Q6 拍板:PR 只跑关键 journey + axe,全矩阵走 nightly(18:00 UTC)与手动能见。
   schedule:
@@ -459,6 +459,10 @@ jobs:
           node scripts/validation/http_responsibility_single_source.mjs .
           node scripts/validation/seo_contract.mjs .
 
+      # 版本单源:根 Cargo.toml ⇄ 内部依赖 pin ⇄ Cargo.lock ⇄ 5 份 README badge。
+      - name: version carriers single-source check
+        run: node scripts/release/bump_version.mjs --check
+
       # OPAL_V1 D1(OP-02):黄金语料 parity 双实现对账 —— TS 镜像与 Rust golden 测试
       # 对同一份 modelvendor_corpus.json 断言全等(语料 = 契约;本步骤真跑,非文件在位)。
       - name: modelvendor corpus parity (OPAL_V1 D1/OP-02)
@@ -636,3 +640,30 @@ jobs:
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/)" = "200" ] || exit 1
           echo COMPOSE_OK
           docker compose down
+
+  # Fan-in check for branch protection: every job above must be successful.
+  # A skipped job (e.g. due to a failed upstream) also fails the gate.
+  gate:
+    name: gate
+    if: always()
+    runs-on: ubuntu-latest
+    needs: [webui, rust, memory, library-kit, e2e-perf, e2e, audit, functional, smoke, docker]
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Require every CI job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          node -e '
+          const needs = JSON.parse(process.env.NEEDS);
+          const bad = Object.entries(needs)
+            .filter(([, job]) => job.result !== "success")
+            .map(([id, job]) => `${id}=${job.result}`);
+          if (bad.length > 0) {
+            console.error(`::error::CI gate failed: ${bad.join(", ")}`);
+            process.exit(1);
+          }
+          console.log("All CI jobs succeeded.");
+          '
