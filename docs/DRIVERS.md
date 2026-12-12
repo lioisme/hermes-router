@@ -60,13 +60,35 @@ operations:
 | `form_schema` | Instance-level driver parameters, in display order |
 | `credential_schema` | Fields that travel with each user credential |
 | `egress_proxy_allowed` | Whether a credential-level egress proxy may be used |
-| `user_agent_policy` | `Driver`, `Locked` or `Passthrough` |
+| `user_agent_policy` | `Driver`, `Locked` or `Passthrough` (see User-Agent) |
 | `transport` | Optional transport profile; `None` uses the shared clients |
 | `client_envelope` / `response_envelope` | Envelope rewrites; `None` means none |
 
 The optional live catalog declaration is returned by the `Driver::catalog()`
 trait method, not stored in `DriverManifest`; `list_models` remains a separate
 capability declaration.
+
+## User-Agent
+
+Provider instances choose one of four strategies; the driver declares which are
+valid:
+
+| Strategy | Meaning |
+|---|---|
+| `gateway_default` | Hermes-Core gateway UA (openapi default) |
+| `built_in` | The driver's own declared UA; offered only when the driver declares one |
+| `custom` | The instance's `user_agent` value |
+| `passthrough` | The caller's inbound UA, only on drivers that declare `Passthrough` |
+
+`Driver` policy uses channel custom UA > built-in UA > gateway UA. `Locked`
+means the driver accepts only its locked UA; the instance selector is disabled
+and the write path rejects every other strategy. An empty `Locked` value locks
+to the gateway UA rather than silently falling back.
+
+The single resolver is `DriverManifest::resolve_instance_user_agent`. Both
+credential validation (catalog `/models`) and inference use it; a validation
+path that writes `user_agent: ""` is a defect (see issue #15). The driver's
+`catalog_user_agent`, when declared, applies only to the catalog leg.
 
 Capabilities are a separate declaration: `list_models` and `query_balance`. A
 driver without a live catalog endpoint must declare `list_models=false` and

@@ -416,7 +416,8 @@ async function submitRename(): Promise<void> {
         <TablePanelSkeleton
           v-if="keysHandle.phase.value === 'loading'"
           bare
-          :rows="4"
+          :gap="0"
+          :rows="keyPageSize"
           :toolbar="false"
         />
         <!-- SPECTRUM D7:错误/空双分 —— 失败态才出重试,此前错误被渲染成纯空误导 -->

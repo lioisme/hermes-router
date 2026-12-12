@@ -67,6 +67,22 @@ transaction and no ledger entry. The row keeps `credential_ownership=own`,
 usage API exposes it as `direction=called`. The caller's wallet balance is never
 consulted for an own-credential leg, so a zero balance does not block it.
 
+## Billing disposition
+
+Billing follows the same responsibility decision as retry:
+
+- **Success**: charge the sale quote and credit the producer.
+- **Failure** (user, upstream or gateway responsibility): zero charge and zero
+  producer income. Failed attempts are never billed.
+- **Client abort after the upstream response is established**: the usage already
+  delivered to the client is billed and credited, even though the call row keeps
+  `status=0` and `error_code=client_disconnected`. Prompt and completion come
+  from the upstream usage slot when available; otherwise the gateway estimates
+  them from the request body and forwarded bytes and sets `usage_estimated=1`.
+  The row moves to `settlement_status=unsettled` and emits a normal
+  `usage_charge` intent. Own-credential calls stay zero; a bare cancel or a
+  gateway shutdown has no delivered usage and stays zero.
+
 ## Top-ups and payment providers
 
 - `wallet_topups` records a top-up intent with `topup_no`, USD amount, provider

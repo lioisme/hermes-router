@@ -13,6 +13,10 @@ use hermes_router_gateway::{build_app, AppState};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+/// GitHub API base 是进程级 env；所有 star mock 测试必须串行，避免互相指向
+/// 对方端口。
+static GITHUB_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn send(
     state: &AppState,
     method: &str,
@@ -682,10 +686,11 @@ async fn github_task_without_bound_token_fails_closed() {
     assert_eq!(st, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["error"]["code"], "oauth_binding_token_missing");
 
-    // 任务页:star 条件进度未知,不误报 claimable
+    // 任务页:领取时校验门槛一律可点(claim 端点做权威校验),按钮不再置灰
     let (_, list) = send(&state, "GET", "/api/v1/rewards/tasks", Some(&user), None).await;
     assert_eq!(list["data"][0]["gates"][0]["progress"]["known"], false);
-    assert_eq!(list["data"][0]["claimable"], false);
+    assert_eq!(list["data"][0]["claimable"], true);
+    assert_eq!(list["data"][0]["verification_required"], true);
 }
 
 /// 有绑定令牌时:视图模式不阻塞领取,claim 模式用 mock GitHub 做最终校验。
@@ -694,6 +699,7 @@ async fn github_task_with_bound_token_verifies_at_claim() {
     use axum::routing::get;
     use tokio::net::TcpListener;
 
+    let _env = GITHUB_ENV_LOCK.lock().await;
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
     let state = build_state(pool.clone(), cfg, String::new());
@@ -744,6 +750,120 @@ async fn github_task_with_bound_token_verifies_at_claim() {
     let (st, body) = claim(&state, &user, task).await;
     assert_eq!(st, StatusCode::OK, "{body}");
     assert!(body["cards"].as_array().is_some_and(|a| !a.is_empty()));
+
+    std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
+    handle.abort();
+}
+
+/// 403（限流/风控/权限不足）不得销毁绑定令牌；领取返回 502 可重试。
+#[tokio::test]
+async fn github_star_rate_limit_keeps_binding_token() {
+    use axum::routing::get;
+    use tokio::net::TcpListener;
+
+    let _env = GITHUB_ENV_LOCK.lock().await;
+    let (pool, dir) = setup_db().await;
+    let cfg = test_config(&pool_path(&dir));
+    let state = build_state(pool.clone(), cfg, String::new());
+    let (admin_id, user_id) = seed_users(&pool).await;
+    let admin = access_token(&state, &admin_id);
+    let user = access_token(&state, &user_id);
+    let vm = seed_model(&pool, "rm-star-403").await;
+    let item = create_item(&state, &admin, "Star 卡", vm).await;
+    let app = axum::Router::new().route(
+        "/user/starred/{*repo}",
+        get(|| async { StatusCode::FORBIDDEN }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    std::env::set_var("HERMES_ROUTER_GITHUB_API_BASE", format!("http://{addr}"));
+
+    let secret = state.master_secret();
+    hermes_router_oauth::binding_token::store(
+        &pool,
+        &user_id,
+        "github",
+        "still-valid-token",
+        &secret,
+        hermes_core_data::epoch::TimeStamp::now().epoch(),
+    )
+    .await
+    .unwrap();
+    let (st, body) = create_task(
+        &state,
+        &admin,
+        json!([{ "driver": "github_star", "params": { "repo": "lioisme/hermes-router" } }]),
+        item,
+        json!({}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let task = body["task"]["id"].as_i64().unwrap();
+    let (st, body) = claim(&state, &user, task).await;
+    assert_eq!(st, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(body["error"]["code"], "reward_star_check_failed");
+    let kept = hermes_router_oauth::binding_token::load(&pool, &user_id, "github", &secret)
+        .await
+        .unwrap();
+    assert_eq!(kept.as_deref(), Some("still-valid-token"));
+
+    std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
+    handle.abort();
+}
+
+/// 401 才是令牌失效：删除坏行并引导重新授权。
+#[tokio::test]
+async fn github_star_401_requires_reauth_and_clears_token() {
+    use axum::routing::get;
+    use tokio::net::TcpListener;
+
+    let _env = GITHUB_ENV_LOCK.lock().await;
+    let (pool, dir) = setup_db().await;
+    let cfg = test_config(&pool_path(&dir));
+    let state = build_state(pool.clone(), cfg, String::new());
+    let (admin_id, user_id) = seed_users(&pool).await;
+    let admin = access_token(&state, &admin_id);
+    let user = access_token(&state, &user_id);
+    let vm = seed_model(&pool, "rm-star-401").await;
+    let item = create_item(&state, &admin, "Star 卡", vm).await;
+    let app = axum::Router::new().route(
+        "/user/starred/{*repo}",
+        get(|| async { StatusCode::UNAUTHORIZED }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    std::env::set_var("HERMES_ROUTER_GITHUB_API_BASE", format!("http://{addr}"));
+
+    let secret = state.master_secret();
+    hermes_router_oauth::binding_token::store(
+        &pool,
+        &user_id,
+        "github",
+        "revoked-token",
+        &secret,
+        hermes_core_data::epoch::TimeStamp::now().epoch(),
+    )
+    .await
+    .unwrap();
+    let (st, body) = create_task(
+        &state,
+        &admin,
+        json!([{ "driver": "github_star", "params": { "repo": "lioisme/hermes-router" } }]),
+        item,
+        json!({}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    let task = body["task"]["id"].as_i64().unwrap();
+    let (st, body) = claim(&state, &user, task).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "oauth_binding_reauth_required");
+    let cleared = hermes_router_oauth::binding_token::load(&pool, &user_id, "github", &secret)
+        .await
+        .unwrap();
+    assert_eq!(cleared, None);
 
     std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
     handle.abort();

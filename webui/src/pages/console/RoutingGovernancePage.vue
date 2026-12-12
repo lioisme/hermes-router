@@ -42,7 +42,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorRegistryCard, ProtocolsCard } from '@/lib/components'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -446,9 +445,12 @@ watch([policiesHandle.error, rulesHandle.error, healthHandle.error, blocksHandle
             {{ t('routing.policyCreate') }}
           </Button>
         </div>
-        <Skeleton
+        <TablePanelSkeleton
           v-if="policiesHandle.phase.value === 'loading'"
-          class="h-32"
+          bare
+          :gap="0"
+          :rows="policyPageSize"
+          :toolbar="false"
         />
         <Empty
           v-else-if="errOf(policiesHandle)"
@@ -543,9 +545,12 @@ watch([policiesHandle.error, rulesHandle.error, healthHandle.error, blocksHandle
             {{ t('routing.ruleCreate') }}
           </Button>
         </div>
-        <Skeleton
+        <TablePanelSkeleton
           v-if="rulesHandle.phase.value === 'loading'"
-          class="h-32"
+          bare
+          :gap="0"
+          :rows="rulePageSize"
+          :toolbar="false"
         />
         <Empty
           v-else-if="errOf(rulesHandle)"
@@ -653,9 +658,12 @@ watch([policiesHandle.error, rulesHandle.error, healthHandle.error, blocksHandle
           </CardTitle>
         </CardHeader>
         <CardContent class="relative">
-          <Skeleton
+          <TablePanelSkeleton
             v-if="healthHandle.phase.value === 'loading'"
-            class="h-24"
+            bare
+            :gap="0"
+            :rows="legPageSize"
+            :toolbar="false"
           />
           <Empty
             v-else-if="errOf(healthHandle)"
@@ -770,9 +778,9 @@ watch([policiesHandle.error, rulesHandle.error, healthHandle.error, blocksHandle
           <TablePanelSkeleton
             v-if="blocksHandle.phase.value === 'loading'"
             bare
-            :rows="3"
+            :gap="0"
+            :rows="blockPageSize"
             :toolbar="false"
-            :pager="false"
           />
           <Empty v-else-if="blocksHandle.phase.value === 'error'">
             <EmptyHeader>

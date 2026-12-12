@@ -85,6 +85,44 @@ export function check(dicts) {
       if (value.includes(word)) out.push({ rule: 'retired-provider-term', key, message: `提供商域退役词回潮「${word}」: ${key} = ${value}` })
     }
   }
+  // 2026-12-12 业主令⑧:同一事物只许一个名。提供商实体不得再出现同义词。
+  for (const [key, value] of Object.entries(zh)) {
+    for (const word of ['供应商', '服务商', '支付通道', '支付渠道', '收款通道', '上游通道']) {
+      if (value.includes(word)) out.push({ rule: 'provider-synonym', key, message: `${key} 仍用同义词「${word}」: ${value}` })
+    }
+  }
+  // 上游凭证五语同词:除 methodApiKey(认证方式名)外不得称 API key/APIキー/API 키。
+  const credentialBanned = {
+    zh: /API Key/,
+    en: /\bAPI key\b/i,
+    ja: /APIキー/,
+    ko: /API\s*키/,
+    pt: /\bchave de API\b/i,
+  }
+  for (const [lang, dict] of Object.entries(flatDicts)) {
+    for (const [key, value] of Object.entries(dict)) {
+      if (!CREDENTIAL_KEY.test(key) || key.endsWith('.methodApiKey')) continue
+      if (credentialBanned[lang]?.test(value)) {
+        out.push({ rule: 'credential-upstream-key', key, message: `${lang} 上游凭证不得称 API key: ${key} = ${value}` })
+      }
+    }
+  }
+  // 支付 provider:五语各一词面;不得再出现 channel/通道/渠道/채널/チャネル/canal。
+  const paymentBanned = {
+    zh: /通道|渠道/,
+    en: /channel/i,
+    ja: /チャネル/,
+    ko: /채널/,
+    pt: /canal|Canal|canais|Canais/,
+  }
+  for (const [lang, dict] of Object.entries(flatDicts)) {
+    for (const [key, value] of Object.entries(dict)) {
+      if (!(key.startsWith('payment.') || key.includes('payment_'))) continue
+      if (paymentBanned[lang]?.test(value)) {
+        out.push({ rule: 'payment-provider-term', key, message: `${lang} 支付域仍用通道词面: ${key} = ${value}` })
+      }
+    }
+  }
   return out
 }
 
@@ -113,6 +151,9 @@ function selfTest() {
   expectRule('退役词回潮', { ...T0, zh: { ...T0.zh, foo: { bar: '接入凭据' } } }, 'retired-term')
   expectRule('退役词回潮(凭据)', { ...T0, zh: { ...T0.zh, foo: { bar: '用户凭据' } } }, 'retired-term')
   expectRule('提供商域旧词回潮', { ...T0, zh: { ...T0.zh, provider: { title: '平台实例' } } }, 'retired-provider-term')
+  expectRule('提供商同义词', { ...T0, zh: { ...T0.zh, foo: { bar: '供应商' } } }, 'provider-synonym')
+  expectRule('上游凭证称 API Key', { ...T0, zh: { ...T0.zh, errCredentialNotSet: '尚未配置 API Key' } }, 'credential-upstream-key')
+  expectRule('支付域称通道', { ...T0, zh: { ...T0.zh, payment: { providerLabel: '支付通道' } } }, 'payment-provider-term')
   if (failures.length) {
     for (const f of failures) console.error(`FAIL ${f}`)
     process.exit(1)
@@ -125,10 +166,36 @@ if (SELF_TEST) {
 } else {
   const dicts = Object.fromEntries(LANGS.map(l => [l, loadDict(l)]))
   const problems = check(dicts)
+  // 2026-12-12 业主令⑧:源码/公开文档中的「供应商」也清零(历史私有台账除外)。
+  const walk = (dir, exts, out) => {
+    if (!fs.existsSync(dir)) return
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name)
+      if (e.isDirectory()) {
+        if (e.name === 'private' || e.name === 'node_modules' || e.name === 'target') continue
+        walk(full, exts, out)
+      } else if (exts.some(x => e.name.endsWith(x))) {
+        out.push(full)
+      }
+    }
+  }
+  const sources = []
+  walk(path.join(ROOT, 'rust'), ['.rs'], sources)
+  walk(path.join(ROOT, 'docs'), ['.md'], sources)
+  const readme = path.join(ROOT, 'README.zh-CN.md')
+  if (fs.existsSync(readme)) sources.push(readme)
+  for (const file of sources) {
+    // 术语表本身必须列出退役词(负控词典),是唯一豁免面。
+    if (file.endsWith(path.join('docs', 'TERMS.md'))) continue
+    const text = fs.readFileSync(file, 'utf8')
+    if (text.includes('供应商')) {
+      problems.push({ rule: 'provider-synonym-source', key: path.relative(ROOT, file), message: `源码/公开文档仍用「供应商」: ${path.relative(ROOT, file)}` })
+    }
+  }
   if (problems.length) {
     for (const p of problems.slice(0, 40)) console.error(`FAIL [${p.rule}] ${p.message}`)
     if (problems.length > 40) console.error(`… 另有 ${problems.length - 40} 条`)
     process.exit(1)
   }
-  console.log('term_drift PASS (credential / memo / note / nav-split / retired-term)')
+  console.log('term_drift PASS (credential / memo / nav / provider / payment / retired-term)')
 }

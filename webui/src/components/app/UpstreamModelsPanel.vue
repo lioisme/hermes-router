@@ -32,6 +32,7 @@ import { PAGE_SIZE_DEFAULT, SEARCH_DEBOUNCE_MS } from '@/lib/list'
 import { copyText } from '@/lib/copy'
 import { groupCatalogModels, type CatalogGroup } from '@/lib/domain/catalog'
 import { BatchToolbar, DriverIcon, FilterBar, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { notifyError, notifySuccess, notifyWarn } from '@/lib/notify'
 import { useUiStore } from '@/stores/ui'
@@ -469,9 +470,13 @@ function instanceLabel(id: string): string {
         @action="runBatch"
         @clear="batch.clear()"
       />
-      <div v-if="!modelsHandle.loadedOnce.value && modelsHandle.phase.value === 'loading'" class="flex flex-col gap-2">
-        <Skeleton v-for="i in PAGE_SIZE_DEFAULT" :key="i" class="h-10" />
-      </div>
+      <TablePanelSkeleton
+        v-if="!modelsHandle.loadedOnce.value && modelsHandle.phase.value === 'loading'"
+        bare
+        :gap="3"
+        :rows="PAGE_SIZE_DEFAULT"
+        :toolbar="false"
+      />
       <!-- BERKELIUM D8(令⑦):错误与空态分因(失败不得伪装成「暂无模型」) -->
       <Empty v-else-if="modelsHandle.phase.value === 'error'">
         <EmptyHeader>
@@ -485,9 +490,14 @@ function instanceLabel(id: string): string {
       </Empty>
       <!-- MENDELEVIUM_V1 D4(令⑦):表就绪 = 模型 ∧ 实例双源合取
            (提供商列/筛选依赖 instancesHandle;旧形先出表头后补实例列)。 -->
-      <div v-else-if="!instancesHandle.loadedOnce.value" class="flex flex-col gap-2 py-4">
-        <Skeleton v-for="i in 5" :key="`inst-${i}`" class="h-9 w-full" />
-      </div>
+      <TablePanelSkeleton
+        v-else-if="!instancesHandle.loadedOnce.value"
+        bare
+        :gap="0"
+        :rows="5"
+        :toolbar="false"
+        :pager="false"
+      />
       <StackTable v-else :caption="t('provider.modelsTitle')">
         <template #mobile>
           <MobileCardList :rows="models">

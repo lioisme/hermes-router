@@ -27,6 +27,7 @@ VALUES
     ('catalog_sync_failed', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('catalog_unsupported', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('channel_id_required', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
+    ('channel_credential_requires_instance', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, '2026-12-12T00:00:00Z'),
     ('client_whitelist_conflict', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('credential_auth_method_unsupported', 422, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 2, '2026-10-28T00:00:00Z'),
     ('credential_batch_rejected', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
@@ -163,7 +164,6 @@ VALUES
     ('invite_expired', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('invite_invalid', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('invite_self', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
-    ('last_routable_leg', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('mail_template_set_conflict', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, '2026-10-28T00:00:00Z'),
     ('model_inactive', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('model_no_embedding_route', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-29T00:00:00Z'),
@@ -250,6 +250,7 @@ VALUES
     ('upstream_oauth_refresh_rejected', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('upstream_oauth_refresh_unsupported', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('upstream_oauth_sms_phone_required', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, '2026-10-28T00:00:00Z'),
+    ('upstream_oauth_sms_password_required', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, '2026-12-12T00:00:00Z'),
     ('upstream_oauth_state_invalid', 403, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 3, '2026-10-28T00:00:00Z'),
     ('upstream_stream_too_large', NULL, NULL, 'upstream', NULL, 0, 0, 1, 'stream', 4, '2026-12-05T00:00:00Z'),
     ('upstream_parse', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
@@ -285,8 +286,8 @@ INSERT INTO error_registry
 VALUES
     ('invalid_reward_config', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
     ('invalid_reward_model', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('oauth_binding_token_invalid', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
     ('oauth_binding_token_missing', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
+    ('oauth_binding_reauth_required', 409, '503', 'platform', NULL, 0, 0, 1, 'ctor', 4, '2026-12-12T00:00:00Z'),
     ('oauth_binding_token_unreadable', 503, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
     ('reward_already_claimed', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
     ('reward_out_of_stock', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
@@ -360,5 +361,7 @@ INSERT INTO _tmp_error_registry_guard (ok)
 -- MAGNESIUM_V1 D5: +invalid_analytics_days(用户分析窗口闭集外;400)⇒ 294→295。
 -- v25(营销 T3): +reward_total_limit_reached / +reward_per_user_limit_reached
 --   (任务/投放全局与单用户终身上限;409)⇒ 295→297。
-SELECT (SELECT COUNT(*) FROM error_registry) = 297;
+-- 2026-12-12: +channel_credential_requires_instance / +upstream_oauth_sms_password_required
+--   / +oauth_binding_reauth_required，−last_routable_leg / −oauth_binding_token_invalid ⇒ 297→298。
+SELECT (SELECT COUNT(*) FROM error_registry) = 298;
 DROP TABLE _tmp_error_registry_guard;

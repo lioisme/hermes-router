@@ -46,6 +46,8 @@ node scripts/validation/marketing_driver_i18n.mjs
 node scripts/i18n_error_codes.mjs .
 node scripts/validation/project_version.mjs .
 node scripts/validation/ui_discipline.mjs .
+node scripts/validation/skeleton_standard.mjs .
+node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/validation/db_write_discipline.mjs .
 node scripts/validation/section_toolbar.mjs .
 node scripts/validation/seo_contract.mjs .

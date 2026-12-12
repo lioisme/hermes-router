@@ -703,8 +703,10 @@ mod fleet_consistency {
 
     /// 派生 UA 策略支持集(声明 = 实现):
     /// * 非标准驱动 ⇒ 恰 `[BuiltIn]`(改写一律无效);
-    /// * `OpenApi` ⇒ 恰 `[Passthrough, GatewayDefault, Custom]`,缺省 = `GatewayDefault`
-    ///   (业主令⑨「openapi 均要求支持切换 UA(三种),默认是 Hermes Core 的 UA」)。
+    /// * `OpenApi` 有内置 UA ⇒ `[GatewayDefault, BuiltIn, Custom, Passthrough]`;
+    /// * `OpenApi` 无内置 UA ⇒ `[GatewayDefault, Custom, Passthrough]`。
+    ///
+    /// 缺省恒 `GatewayDefault`(2026-12-12 业主令③)。
     #[test]
     fn fleet_wide_ua_strategy_support_set() {
         use hermes_core_drivers::{DriverType, UaStrategy};
@@ -724,14 +726,23 @@ mod fleet_consistency {
             let supported = m.supported_ua_strategies();
             // 非标准类型不在公开面注册;扩展驱动自行持有其 UA 契约。
             if m.driver_type == DriverType::OpenApi {
-                assert_eq!(
-                    supported,
-                    [
-                        UaStrategy::Passthrough,
+                let expected: &[UaStrategy] = if m.builtin_user_agent().is_some() {
+                    &[
                         UaStrategy::GatewayDefault,
-                        UaStrategy::Custom
-                    ],
-                    "`{}`(openapi)UA 支持集必须恰三档;实得 {supported:?}",
+                        UaStrategy::BuiltIn,
+                        UaStrategy::Custom,
+                        UaStrategy::Passthrough,
+                    ]
+                } else {
+                    &[
+                        UaStrategy::GatewayDefault,
+                        UaStrategy::Custom,
+                        UaStrategy::Passthrough,
+                    ]
+                };
+                assert_eq!(
+                    supported, expected,
+                    "`{}`(openapi)UA 支持集与内置 UA 声明不符;实得 {supported:?}",
                     m.name
                 );
                 assert_eq!(

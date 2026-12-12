@@ -365,6 +365,8 @@ async fn list_drivers(
             .iter()
             .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
             .collect::<Vec<_>>());
+        // 2026-12-12 业主令③:缺省档随驱动下发(前端不再按数组首项猜)。
+        v["default_ua_strategy"] = json!(manifest.default_ua_strategy().as_str());
         // WO-156 D8:自管 TLS 的驱动(false)⇒ 前端开关置灰,写路径拒 false。
         v["tls_verify_supported"] = json!(manifest
             .transport
@@ -468,6 +470,16 @@ fn instance_json(
     credential_count: i64,
     endpoints: Vec<Value>,
 ) -> Value {
+    let ua_strategy = read_ua_strategy(
+        app.registry.manifest_of(&row.driver_name),
+        &row.user_agent_strategy,
+    );
+    // 渠道 UA 只在 custom 档生效;其它档回显空串(避免展示被忽略的旧值)。
+    let user_agent = if ua_strategy == "custom" {
+        row.user_agent.clone()
+    } else {
+        String::new()
+    };
     json!({
         // DUBNIUM_V1 D4(令④):`id` 值 = 专业 ID(`pi_<uuidv7>`;一次性换轨,
         // 旧自增 int 不再外出 —— Path/Body 同轨)。
@@ -498,16 +510,8 @@ fn instance_json(
         "is_public": row.is_public(),
         // WO-156:实例传输/UA 声明(前端唯一来源)
         "tls_verify": row.tls_verify(),
-        "user_agent_strategy": normalize_legacy_ua(
-            app.registry.manifest_of(&row.driver_name),
-            &row.user_agent_strategy,
-            &row.user_agent,
-        ).0,
-        "user_agent": normalize_legacy_ua(
-            app.registry.manifest_of(&row.driver_name),
-            &row.user_agent_strategy,
-            &row.user_agent,
-        ).1,
+        "user_agent_strategy": ua_strategy,
+        "user_agent": user_agent,
         "model_count": model_count,
         "credential_count": credential_count,
         "endpoints": endpoints,
@@ -619,7 +623,8 @@ fn resolve_tls_verify(
     Ok(verify)
 }
 
-/// WO-156 D9:实例 UA 策略解析(默认 built_in;fail-closed 拒未支持策略)。
+/// 2026-12-12 业主令③:实例 UA 策略解析（缺省 = manifest.default_ua_strategy()；
+/// 未支持档 fail-closed）。四个 wire 值只在 `UaStrategy` 单源解析。
 fn resolve_ua_strategy(
     manifest: &'static hermes_core_drivers::DriverManifest,
     requested: Option<&str>,
@@ -627,30 +632,20 @@ fn resolve_ua_strategy(
 ) -> Result<(String, String), GatewayError> {
     use hermes_core_drivers::UaStrategy;
     let supported = manifest.supported_ua_strategies();
-    // UNHEXBIUM W9(令⑨):缺省档单源 = manifest.default_ua_strategy()
-    // (旧形态取支持集首项 ⇒ openapi 落在 built_in)。
-    let fallback = match manifest.default_ua_strategy() {
-        UaStrategy::BuiltIn => "built_in",
-        UaStrategy::Passthrough => "passthrough",
-        UaStrategy::GatewayDefault => "gateway_default",
-        UaStrategy::Custom => "custom",
-    };
-    let raw = requested.map(str::trim).unwrap_or(fallback);
-    let parsed =
-        match raw {
-            "built_in" => UaStrategy::BuiltIn,
-            "passthrough" => UaStrategy::Passthrough,
-            "gateway_default" => UaStrategy::GatewayDefault,
-            "custom" => UaStrategy::Custom,
-            _ => return Err(GatewayError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                hermes_router_platform::error::ApiError::new(
-                    "user_agent_strategy must be built_in, passthrough, gateway_default or custom",
-                    hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
-                )
-                .with_code("ua_strategy_unsupported"),
-            )),
-        };
+    let fallback = manifest.default_ua_strategy();
+    let raw = requested
+        .map(str::trim)
+        .unwrap_or_else(|| fallback.as_str());
+    let parsed = UaStrategy::parse(raw).ok_or_else(|| {
+        GatewayError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            hermes_router_platform::error::ApiError::new(
+                "user_agent_strategy must be built_in, passthrough, gateway_default or custom",
+                hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
+            )
+            .with_code("ua_strategy_unsupported"),
+        )
+    })?;
     if !supported.contains(&parsed) {
         return Err(GatewayError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -673,28 +668,26 @@ fn resolve_ua_strategy(
     } else {
         String::new()
     };
-    Ok((raw.to_string(), value))
+    Ok((parsed.as_str().to_string(), value))
 }
 
-/// UNHEXBIUM W9(令⑨):存量 `built_in` 的**读期归一** —— openapi 不再提供该档:
-/// 有内置 UA 者等价为 `custom`(= 原字节行为),无内置 UA 者等价为 `gateway_default`;
-/// `Locked`(强制内置 UA)原样保留。返回 `(strategy, user_agent)`。
-/// 落库不重写:路由出站仍按原串执行(行为零变化);编辑保存时按归一值写回。
-fn normalize_legacy_ua(
+/// 读期兼容：旧 openapi 无内置 UA 的行把 `built_in` 视为 `gateway_default`
+/// （行为等价，词面归一）；有内置 UA / Locked 的行原样保留。
+fn read_ua_strategy(
     manifest: Option<&'static hermes_core_drivers::DriverManifest>,
-    strategy: &str,
-    user_agent: &str,
-) -> (String, String) {
+    raw: &str,
+) -> String {
     use hermes_core_drivers::UserAgentPolicy;
     let Some(m) = manifest else {
-        return (strategy.to_string(), user_agent.to_string());
+        return raw.to_string();
     };
-    if strategy != "built_in" || matches!(m.user_agent_policy, UserAgentPolicy::Locked { .. }) {
-        return (strategy.to_string(), user_agent.to_string());
-    }
-    match m.builtin_user_agent() {
-        Some(ua) if !ua.is_empty() => ("custom".to_string(), ua.to_string()),
-        _ => ("gateway_default".to_string(), String::new()),
+    if raw == "built_in"
+        && m.builtin_user_agent().is_none()
+        && !matches!(m.user_agent_policy, UserAgentPolicy::Locked { .. })
+    {
+        "gateway_default".to_string()
+    } else {
+        raw.to_string()
     }
 }
 
@@ -1001,12 +994,10 @@ async fn update_instance(
         Some(v) => Some(resolve_tls_verify(manifest, Some(v))?),
         None => None,
     };
-    // 存量 built_in 先归一再参与校验(令⑨;openapi 不再提供该档)
-    let (cur_strategy, cur_ua) = normalize_legacy_ua(
-        app.registry.manifest_of(&current.driver_name),
-        &current.user_agent_strategy,
-        &current.user_agent,
-    );
+    // 旧 openapi 无内置 UA 的 `built_in` 读期归一为 gateway_default；有内置
+    // UA 的驱动 `built_in` 是合法档，原样保留。
+    let cur_strategy = read_ua_strategy(Some(manifest), &current.user_agent_strategy);
+    let cur_ua = current.user_agent.clone();
     let ua = if body.user_agent_strategy.is_some() || body.user_agent.is_some() {
         Some(resolve_ua_strategy(
             manifest,
@@ -2056,18 +2047,23 @@ mod transport_ua_policy_tests {
         );
         assert!(resolve_ua_strategy(custom, Some("custom"), None).is_err());
         assert!(resolve_ua_strategy(custom, Some("bogus"), None).is_err());
-        // UNHEXBIUM W9(令⑨):openapi 缺省 = 网关默认(Hermes Core UA);内置档退役
+        // openapi 缺省 = 网关默认(Hermes-Core UA);无内置 UA 的驱动不提供 built_in。
         assert_eq!(
             resolve_ua_strategy(custom, None, None).unwrap(),
             ("gateway_default".to_string(), String::new())
         );
         assert!(resolve_ua_strategy(custom, Some("built_in"), None).is_err());
-        // 存量 built_in 读期归一的语义单测(有内置 UA ⇒ custom = 原值;无 ⇒ gateway_default)
-        let m = manifest("openai");
-        let (s1, u1) = normalize_legacy_ua(Some(m), "built_in", "");
-        assert!(
-            (s1 == "custom" && !u1.is_empty()) || (s1 == "gateway_default" && u1.is_empty()),
-            "归一结果非法: {s1}/{u1}"
+        // 有内置 UA 的驱动:built_in 合法,值交由 prepare_credential 填内置。
+        let with_builtin = manifest("openai");
+        assert_eq!(
+            resolve_ua_strategy(with_builtin, Some("built_in"), None).unwrap(),
+            ("built_in".to_string(), String::new())
+        );
+        // 旧行读期:有内置 UA 保留 built_in;无内置 UA 归一为 gateway_default。
+        assert_eq!(read_ua_strategy(Some(with_builtin), "built_in"), "built_in");
+        assert_eq!(
+            read_ua_strategy(Some(custom), "built_in"),
+            "gateway_default"
         );
     }
 }

@@ -9,12 +9,12 @@ not leak into user-facing text in a different form.
 | Identifier | Display term | Meaning |
 |---|---|---|
 | `virtual_model` | Platform model | The model a caller requests; carries prices, modalities and routing policy |
-| `physical_model` | Upstream model | A vendor model id on a specific channel |
-| `channel` | Provider | The upstream connection configured by an operator |
+| `physical_model` | Upstream model | A vendor model id on a specific provider |
+| `channel` | Execution leg (internal) | The persistence row behind one provider; never a user-facing label |
 | `channel_endpoint` | Endpoint | A base URL within a provider |
 | `channel_credential` | Credential | An upstream key or OAuth material used by a provider |
-| `provider_instance` | Provider (user) | A user-created provider instance |
-| `provider_credential` | Submitted credential | A user-submitted upstream credential for an instance |
+| `provider_instance` | Provider | The upstream service configured by an operator; the only user-facing identity |
+| `provider_credential` | Credential | A user-submitted upstream credential for a provider; same display term as `channel_credential` |
 | `virtual_model_route` | Route | A weighted link from a platform model to an upstream model |
 | `routing_policy` | Routing policy | The strategy used to choose a route |
 | `user` | User | A person or service account |
@@ -90,6 +90,20 @@ not leak into user-facing text in a different form.
 | Catalog | A live upstream model list |
 | Capability | A declared boolean such as `list_models` or `query_balance` |
 
+## Naming rules
+
+One object has one user-facing name. The following are not synonyms and must not
+be interchanged:
+
+| Object | Canonical name | Not |
+|---|---|---|
+| Configured upstream service | Provider / 提供商 | vendor, supplier, 供应商, 服务商, 渠道, 通道 |
+| Model publisher (training/release author) | Model vendor / 厂商 | provider |
+| Upstream secret | Credential / 凭证 | API key (reserved for caller keys) |
+| Caller key | API key / API 密钥 | credential |
+| Payment service configuration | Payment provider / 支付提供商 | payment channel, 支付通道, 支付渠道, 收款通道 |
+| Internal provider persistence row | Execution leg (internal only) | provider (user-facing) |
+
 ## Retired terms
 
 The following concepts are not part of the current model. Documentation must not
@@ -104,6 +118,10 @@ present them as features:
   credential concurrency, not a subscription-style model quota.)
 - Routing group, user group multiplier.
 - “Channel” as a user-facing label; the user-facing term is **Provider**.
+- “供应商”, “服务商”, “支付通道”, “支付渠道”, “收款通道”, “上游通道” as
+  user-facing labels. Use **提供商** / **支付提供商** / **上游路由**.
+- “API Key” for an upstream credential; use **凭证**. “API Key” is reserved for
+  caller `sk-…` keys.
 
 If a legacy database still contains a retired table or setting, it exists for
 upgrade compatibility only and has no live behavior.

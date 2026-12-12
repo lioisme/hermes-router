@@ -82,12 +82,14 @@ pub(crate) async fn binding_account_starred(
     interpret_star_status(resp.status().as_u16())
 }
 
-/// 纯映射(可单测):204 = 已 Star;404 = 未 Star;401/403/429 = 令牌失效或限流。
+/// 纯映射(可单测):204 = 已 Star;404 = 未 Star;401 = 令牌失效;
+/// 403/429 = 限流/风控/权限不足（上游暂不可用），**不得**销毁绑定令牌。
 fn interpret_star_status(status: u16) -> Result<bool, StarCheckError> {
     match status {
         204 => Ok(true),
         404 => Ok(false),
-        401 | 403 | 429 => Err(StarCheckError::InvalidToken),
+        401 => Err(StarCheckError::InvalidToken),
+        403 | 429 => Err(StarCheckError::Unavailable),
         _ => Err(StarCheckError::Unavailable),
     }
 }
@@ -124,10 +126,9 @@ mod tests {
             interpret_star_status(401),
             Err(StarCheckError::InvalidToken)
         );
-        assert_eq!(
-            interpret_star_status(403),
-            Err(StarCheckError::InvalidToken)
-        );
+        // 403/429 是限流/风控/权限不足，令牌仍然有效，不得触发删除/重授权。
+        assert_eq!(interpret_star_status(403), Err(StarCheckError::Unavailable));
+        assert_eq!(interpret_star_status(429), Err(StarCheckError::Unavailable));
         assert_eq!(interpret_star_status(500), Err(StarCheckError::Unavailable));
     }
 }

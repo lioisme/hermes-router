@@ -441,12 +441,13 @@ const roleBadge = computed(() => {
           </CardTitle>
         </CardHeader>
         <CardContent class="relative flex flex-col gap-3 text-sm">
-          <div
+          <TablePanelSkeleton
             v-if="eventsHandle.phase.value === 'loading'"
-            class="flex flex-col gap-2"
-          >
-            <TablePanelSkeleton bare :rows="3" :toolbar="false" :pager="false" />
-          </div>
+            bare
+            :gap="3"
+            :rows="eventsPageSize"
+            :toolbar="false"
+          />
           <!-- COPERNICIUM S02 顺带整改:裸 Empty 入卡容器(EX-02a 令⑦卡片化) -->
           <Card v-else-if="events.length === 0">
             <CardContent class="py-8">

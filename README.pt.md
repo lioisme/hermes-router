@@ -66,10 +66,10 @@ incorporada.
   upstream entre fornecedores; estratégias: `priority_weight`,
   `weighted_round_robin`, `failover`, `random`, `least_inflight`, `least_cost`;
   failover por endpoint com rotação de chaves no processo.
-- **Saúde das credenciais** — estados persistentes por credencial (`active`,
-  `cooling`, `disabled`) sobrevivem a reinícios; linhas antigas `retired`
-  passam a `disabled` na migração; cada chamada bem sucedida é também uma
-  verificação de saúde.
+- **Saúde das credenciais** — credenciais e rotas partilham quatro estados
+  (`active`, `cooling`, `open`, `retired`) que sobrevivem a reinícios; cooling e
+  open recuperam automaticamente por TTL, retired nunca; cada chamada bem
+  sucedida é também uma verificação de saúde.
 - **Chaves API por utilizador** — chaves `sk-…` com ativar/desativar/apagar,
   revelação self-service e limite configurável de chaves.
 - **Análise de utilização e faturação** — registos de chamadas, resumos, relatórios

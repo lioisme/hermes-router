@@ -107,7 +107,7 @@ function resetFor(kind: string, params?: Record<string, unknown>) {
   }
 }
 
-/** 选项源未配置时的具体前置提示(供应商/客户端/实例/模型)。 */
+/** 选项源未配置时的具体前置提示(提供商/客户端/实例/模型)。 */
 function prereqHint(field: MarketingFieldDto): string {
   if (!field.options || optionsOf(field).length > 0) return ''
   switch (field.options) {

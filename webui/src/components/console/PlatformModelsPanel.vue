@@ -15,6 +15,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { t, type MessageKey } from '@/locales'
 import { modelTierLabel } from '@/lib/domain/modelTier'
 import { AppTooltip, LoadingOverlay } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { TruncatedText } from '@/lib/components'
 import { ModelIcon } from '@/lib/components'
 import { COL } from '@/lib/columns'
@@ -43,7 +44,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
   TableBody,
@@ -285,16 +285,13 @@ function openTags(): void {
         />
         <!-- VANADIUM_V1 D3(第二十一次后令②,V113):四态吃门面单源 `phase` —— 旧形态骨架与
            空态并列 v-if ⇒ 首帧「还没有平台模型」与骨架同屏;错误/空自此双分。 -->
-        <div
+        <TablePanelSkeleton
           v-if="listHandle.phase.value === 'loading'"
-          class="flex flex-col gap-2"
-        >
-          <Skeleton
-            v-for="i in 4"
-            :key="i"
-            class="h-10"
-          />
-        </div>
+          bare
+          :gap="4"
+          :rows="pageSize"
+          :toolbar="false"
+        />
         <Empty
           v-if="listHandle.phase.value === 'error'"
           class="py-10"

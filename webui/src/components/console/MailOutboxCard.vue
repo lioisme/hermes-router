@@ -20,6 +20,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import { t, type MessageKey } from '@/locales'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import PagerBar from '@/components/app/PagerBar.vue'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import FilterBar from '@/components/app/FilterBar.vue'
 import TruncatedText from '@/components/app/TruncatedText.vue'
 import { Badge } from '@/components/ui/badge'
@@ -28,7 +29,6 @@ import { Card, CardContent } from '@/components/ui/card'
 import { COL } from '@/lib/columns'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import AppTooltip from '@/components/app/AppTooltip.vue'
 import StackTable from '@/components/app/StackTable.vue'
 import {
@@ -142,16 +142,13 @@ async function purge(): Promise<void> {
         </template>
       </FilterBar>
       <div class="relative">
-        <div
+        <TablePanelSkeleton
           v-if="list.phase.value === 'loading'"
-          class="flex flex-col gap-2"
-        >
-          <Skeleton
-            v-for="i in 4"
-            :key="i"
-            class="h-10"
-          />
-        </div>
+          bare
+          :gap="4"
+          :rows="pageSize"
+          :toolbar="false"
+        />
         <!-- SPECTRUM D7:错误/空双分 -->
         <Empty
           v-else-if="list.error.value"

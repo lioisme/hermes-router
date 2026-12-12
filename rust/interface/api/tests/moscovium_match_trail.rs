@@ -119,8 +119,8 @@ async fn moscovium_exhausted_non200_returns_last_upstream_error() {
     let (status, _) = chat(&state, &user).await;
     assert_eq!(
         status,
-        StatusCode::BAD_REQUEST,
-        "候选耗尽 ⇒ 终端错误 = 最后一个上游错误(RFC 9110 语义保持)"
+        StatusCode::SERVICE_UNAVAILABLE,
+        "候选耗尽 ⇒ 终端错误 = 最后一个上游错误;2026-12-12 令② 上游责任映射 503"
     );
     assert_eq!(bad1.hits.load(Ordering::SeqCst), 1);
     assert_eq!(bad2.hits.load(Ordering::SeqCst), 1);

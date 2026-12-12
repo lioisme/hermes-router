@@ -276,12 +276,11 @@ impl GatewayError {
         // 上游故障被读成网关故障(审计 V-007 现网取证)。
         match self.fault.as_deref() {
             Some("buildRequest" | "build_request" | "unsupported") => "driver",
-            // RHENIUM_V1 T3.2:4xx 里的请求面类别(参数/载荷/未收录 4xx)= 客户端,
-            // 与 `map_driver_error` 的网关状态同判(ERROR_TAXONOMY_V1 §2)。
+            // 2026-12-12 业主令②:责任域由 `FailureClass::source()` 单源派生；
+            // 这里只做字符串逆映射，不再按状态码区间二次改判。
             Some(
                 "invalidPayload" | "invalid_payload" | "unsupportedParam" | "unsupported_param",
             ) => "client",
-            Some("upstream_rejected") if (400..500).contains(&self.status.as_u16()) => "client",
             Some(_) => "upstream",
             None => match self.error.code.as_deref() {
                 Some("model_not_found") => "client",
@@ -307,10 +306,8 @@ impl GatewayError {
                     | "upstream_unavailable",
                 ) => "platform",
                 Some(c) if c.starts_with("driver_") => "driver",
-                _ => match self.status.as_u16() {
-                    400..=499 => "client",
-                    _ => "platform",
-                },
+                // 无 fault、无登记码 = 网关自产事实；状态码不再冒充客户端责任。
+                _ => "platform",
             },
         }
     }
@@ -500,7 +497,7 @@ impl IntoResponse for GatewayError {
     fn into_response(self) -> Response {
         // 第一百一十九次业主令⑨:客户端**只**见本网关状态 —— 信封恒由网关重建
         // (`raw_error` 是台账事实位,永不出线)。旧形按 `client_hidden` /
-        // 上游非空 message 两态透传供应商原文与私有成员(TRANSPARENT_V1 A6),
+        // 上游非空 message 两态透传提供商原文与私有成员(TRANSPARENT_V1 A6),
         // 属「上游状态信息外泄」根因,随本令整体退役。
         let mut resp = (self.status, Json(self.error.to_envelope_value())).into_response();
         if let Some(seconds) = self.retry_after_secs {

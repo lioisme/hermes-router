@@ -34,10 +34,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { FilterBar, SearchInput, StackTable } from '@/lib/components'
+import { FilterBar, SearchInput, StackTable, TablePanelSkeleton } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { COL } from '@/lib/columns'
@@ -146,7 +145,13 @@ onMounted(load)
       <CardTitle>{{ t('routing.errorRegistryTitle') }}</CardTitle>
     </CardHeader>
     <CardContent class="relative flex flex-col gap-3">
-      <Skeleton v-if="!loadedOnce && loading" class="h-24 w-full" />
+      <TablePanelSkeleton
+        v-if="!loadedOnce && loading"
+        bare
+        :gap="3"
+        :toolbar="true"
+        :pager="false"
+      />
 
       <template v-else>
         <FilterBar>

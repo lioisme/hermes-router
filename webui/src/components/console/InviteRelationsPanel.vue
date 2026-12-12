@@ -15,6 +15,7 @@ import { t } from '@/locales'
 import { formatDateTime } from '@/lib/format'
 import { useUiStore } from '@/stores/ui'
 import { LoadingOverlay } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { PagerBar } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
 import { COL } from '@/lib/columns'
@@ -30,7 +31,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   TableBody,
   TableCell,
@@ -60,16 +60,13 @@ const total = computed(() => listHandle.data.value?.total ?? 0)
       </CardHeader>
       <CardContent>
         <div class="relative">
-          <div
+          <TablePanelSkeleton
             v-if="listHandle.phase.value === 'loading'"
-            class="flex flex-col gap-2"
-          >
-            <Skeleton
-              v-for="i in 4"
-              :key="i"
-              class="h-10"
-            />
-          </div>
+            bare
+            :gap="0"
+            :rows="pageSize"
+            :toolbar="false"
+          />
           <Empty
             v-if="listHandle.phase.value === 'error'"
             class="py-10"

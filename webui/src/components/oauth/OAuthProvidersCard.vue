@@ -25,6 +25,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { useConfirm } from '@/composables/useConfirm'
 import OAuthProviderIcon from '@/components/oauth/OAuthProviderIcon.vue'
 import StackTable from '@/components/app/StackTable.vue'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import TruncatedText from '@/components/app/TruncatedText.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -36,7 +37,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
   TableBody,
@@ -147,9 +147,13 @@ async function remove(p: OAuthProviderAdminDto) {
       </CardAction>
     </CardHeader>
     <CardContent class="flex flex-col gap-4">
-      <Skeleton
+      <TablePanelSkeleton
         v-if="loadHandle.phase.value === 'loading'"
-        class="h-24"
+        bare
+        :gap="4"
+        :rows="6"
+        :toolbar="false"
+        :pager="false"
       />
       <Empty v-else-if="providers.length === 0">
         <EmptyHeader>

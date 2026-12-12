@@ -361,7 +361,7 @@ async fn native_gate_blocks_cross_protocol_responses_when_disabled() {
     assert_eq!(body["error"]["code"], "protocol_not_supported_by_model");
 }
 
-/// UNBITRIUM_V1 D2 改判:多协议供应商(custom 四协议集)在同一平台模型上
+/// UNBITRIUM_V1 D2 改判:多协议提供商(custom 四协议集)在同一平台模型上
 /// 三入口全通 —— **但 mock 只讲 OpenAI chat 形**,故本用例收窄连接协议集,
 /// 验证「任意入口 → canonical → 唯一出口」的转换面契约。
 /// 原生多协议真值由真网关 E2E 覆盖(responses-only 上游 / MOSS chat+responses,
@@ -490,7 +490,7 @@ async fn models_list_is_official_shape_and_unfiltered() {
         .map(|m| m["id"].as_str().unwrap())
         .collect();
     // VERTEX_V1 D1/D2(REQ-01/05):目录零协议族过滤 —— 订阅内模型恒全列,
-    // 与「供应商有效集是否含 OpenAI 族」无关(网关不感知能力/协议可见性)
+    // 与「提供商有效集是否含 OpenAI 族」无关(网关不感知能力/协议可见性)
     assert!(ids.contains(&"my-gpt"), "{ids:?}");
     assert!(ids.contains(&"vm-anthropic-only"), "{ids:?}");
     for m in resp["data"].as_array().unwrap() {

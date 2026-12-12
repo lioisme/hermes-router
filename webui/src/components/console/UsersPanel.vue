@@ -25,6 +25,7 @@ import { roleBadge } from '@/lib/status'
 import { userProfilePath } from '@/lib/userNav'
 import { useSessionStore } from '@/stores/session'
 import { LoadingOverlay, MobileCard, MobileCardField, MobileCardList } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { KvRow } from '@/lib/components'
 import { EmailVerificationBadge } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
@@ -64,7 +65,6 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { BatchRowCheckbox } from '@/lib/components'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
   TableBody,
@@ -692,16 +692,13 @@ function roleOf(row: AdminUserRow) {
         </FilterBar>
         <!-- CRAFT_V1 D10: 常驻渲染 + 刷新 overlay;骨架仅首载 -->
         <div class="relative">
-        <div
+        <TablePanelSkeleton
           v-if="usersHandle.phase.value === 'loading'"
-          class="flex flex-col gap-2"
-        >
-          <Skeleton
-            v-for="i in 6"
-            :key="i"
-            class="h-10"
-          />
-        </div>
+          bare
+          :gap="4"
+          :rows="pageSize"
+          :toolbar="false"
+        />
         <!-- SPECTRUM D7:错误/空双分 —— 失败态才出重试,此前错误被渲染成纯空误导 -->
         <Empty
           v-else-if="usersHandle.error.value"
@@ -1300,16 +1297,13 @@ function roleOf(row: AdminUserRow) {
           </h4>
         </div>
         <div class="relative">
-          <div
+          <TablePanelSkeleton
             v-if="walletHandle.phase.value === 'loading'"
-            class="flex flex-col gap-2"
-          >
-            <Skeleton
-              v-for="i in 4"
-              :key="i"
-              class="h-9"
-            />
-          </div>
+            bare
+            :gap="0"
+            :rows="walletTxPageSize"
+            :toolbar="false"
+          />
           <p
             v-else-if="walletTx.length === 0"
             class="py-4 text-center text-sm text-muted-foreground"

@@ -60,7 +60,7 @@ export interface ProviderFormState {
   endpoints: EndpointDraft[]
   /** WO-156:上游 TLS 证书校验(缺省 true) */
   tls_verify: boolean
-  /** WO-156:UA 策略(缺省 built_in) */
+  /** WO-156:UA 策略(缺省由驱动 `default_ua_strategy` 单源下发) */
   user_agent_strategy: 'built_in' | 'passthrough' | 'gateway_default' | 'custom'
   /** WO-156:custom 策略值 */
   user_agent: string
@@ -102,8 +102,11 @@ export function initialFormState(driver: ProviderDriver | null): ProviderFormSta
     config,
     endpoints: draftsFromDefaults(defaults, accountKind),
     tls_verify: true,
-    // 缺省 = 驱动支持集首项(custom 无内置 UA 时即 gateway_default)
-    user_agent_strategy: (driver?.supported_ua_strategies?.[0] ?? 'built_in') as ProviderFormState['user_agent_strategy'],
+    // 2026-12-12 业主令③:缺省只吃服务端 `default_ua_strategy`(单源),
+    // 不得再用支持集首项猜(旧形态 openapi 落在 passthrough)。
+    user_agent_strategy: (driver?.default_ua_strategy
+      ?? driver?.supported_ua_strategies?.[0]
+      ?? 'gateway_default') as ProviderFormState['user_agent_strategy'],
     user_agent: '',
   }
 }
@@ -113,7 +116,7 @@ export function formStateFromInstance(instance: ProviderInstance | null): Provid
   if (!instance) {
     return {
       name: '', id: '', is_active: true, is_public: true, protocols: [], config: {}, endpoints: [],
-      tls_verify: true, user_agent_strategy: 'built_in', user_agent: '',
+      tls_verify: true, user_agent_strategy: 'gateway_default', user_agent: '',
     }
   }
   const rows = draftsFromEndpoints(instance.endpoints ?? [])
@@ -131,7 +134,7 @@ export function formStateFromInstance(instance: ProviderInstance | null): Provid
     // 如实呈现(编辑面保存由服务端 guard_endpoints 显式拒绝,禁静默造行)。
     endpoints: rows,
     tls_verify: instance.tls_verify ?? true,
-    user_agent_strategy: instance.user_agent_strategy ?? 'built_in',
+    user_agent_strategy: instance.user_agent_strategy ?? 'gateway_default',
     user_agent: instance.user_agent ?? '',
   }
 }

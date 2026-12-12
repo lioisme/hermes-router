@@ -3548,7 +3548,7 @@ BEGIN
         COALESCE(NEW.credential_id, 0), NEW.status, NEW.record_type, 1,
         NEW.prompt_tokens, NEW.completion_tokens, NEW.total_tokens,
         NEW.cached_tokens, NEW.quote_micros, COALESCE(NEW.list_micros, 0),
-        CASE WHEN NEW.status = 0 AND (NEW.error_source IN ('client','offer','routing','driver') OR (NEW.error_source = 'upstream' AND NEW.http_status BETWEEN 400 AND 499 AND COALESCE(NEW.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END,
+        CASE WHEN NEW.status = 0 AND NEW.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END,
         CASE WHEN NEW.status = 0 AND NEW.error_source = 'platform'
                   AND NEW.error_code IN ('rate_limit_exceeded', 'quota_exceeded',
                       'concurrency_limit_exceeded', 'provider_capacity_exhausted',
@@ -3590,7 +3590,7 @@ BEGIN
         COALESCE(NEW.credential_id, 0), NEW.status, NEW.record_type, 1,
         NEW.prompt_tokens, NEW.completion_tokens, NEW.total_tokens,
         NEW.cached_tokens, NEW.quote_micros,
-        CASE WHEN NEW.status = 0 AND (NEW.error_source IN ('client','offer','routing','driver') OR (NEW.error_source = 'upstream' AND NEW.http_status BETWEEN 400 AND 499 AND COALESCE(NEW.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END,
+        CASE WHEN NEW.status = 0 AND NEW.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END,
         CASE WHEN NEW.status = 0 AND NEW.error_source = 'platform'
                   AND NEW.error_code IN ('rate_limit_exceeded', 'quota_exceeded',
                       'concurrency_limit_exceeded', 'provider_capacity_exhausted',
@@ -3634,7 +3634,7 @@ BEGIN
         COALESCE(NEW.credential_id, 0), NEW.status, NEW.credential_ownership, 1,
         NEW.prompt_tokens, NEW.completion_tokens, NEW.total_tokens,
         NEW.cached_tokens, NEW.quote_micros, COALESCE(NEW.list_micros, 0),
-        CASE WHEN NEW.status = 0 AND (NEW.error_source IN ('client','offer','routing','driver') OR (NEW.error_source = 'upstream' AND NEW.http_status BETWEEN 400 AND 499 AND COALESCE(NEW.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END,
+        CASE WHEN NEW.status = 0 AND NEW.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END,
         CASE WHEN NEW.status = 0 AND NEW.error_source = 'platform'
                   AND NEW.error_code IN ('rate_limit_exceeded', 'quota_exceeded',
                       'concurrency_limit_exceeded', 'provider_capacity_exhausted',
@@ -3677,7 +3677,7 @@ BEGIN
         COALESCE(NEW.credential_id, 0), NEW.status, NEW.credential_ownership, 1,
         NEW.prompt_tokens, NEW.completion_tokens, NEW.total_tokens,
         NEW.cached_tokens, NEW.quote_micros,
-        CASE WHEN NEW.status = 0 AND (NEW.error_source IN ('client','offer','routing','driver') OR (NEW.error_source = 'upstream' AND NEW.http_status BETWEEN 400 AND 499 AND COALESCE(NEW.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END,
+        CASE WHEN NEW.status = 0 AND NEW.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END,
         CASE WHEN NEW.status = 0 AND NEW.error_source = 'platform'
                   AND NEW.error_code IN ('rate_limit_exceeded', 'quota_exceeded',
                       'concurrency_limit_exceeded', 'provider_capacity_exhausted',

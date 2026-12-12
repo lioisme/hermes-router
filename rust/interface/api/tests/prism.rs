@@ -229,7 +229,7 @@ async fn upstream_summary_grouped_by_channel_and_physical_model() {
     assert!(groups[0]["cached_tokens"].is_i64(), "{body}");
 
     // APEX_V1 D4:admin timeseries 新形态 —— channel 筛选 + granularity =
-    // {granularity, points} 信封(供应商 ⑧ 用量趋势数据源;缺省 30 天窗覆盖种子)。
+    // {granularity, points} 信封(提供商 ⑧ 用量趋势数据源;缺省 30 天窗覆盖种子)。
     // APOGEE D2.4:days 兼容形态已物理退役。
     let (_, body) = req(
         &s.state,

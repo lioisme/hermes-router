@@ -23,6 +23,7 @@ import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useConfirm } from '@/composables/useConfirm'
 import { lang as currentLocale, t, type MessageKey } from '@/locales'
 import { LoadingButton, LoadingOverlay, StatCards } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { PagerBar, FilterBar } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
 import { COL } from '@/lib/columns'
@@ -52,7 +53,6 @@ import {
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
   TableBody,
@@ -459,16 +459,13 @@ async function copyAllIssued(): Promise<void> {
           @copy="copySelected"
         />
         <div class="relative">
-          <div
+          <TablePanelSkeleton
             v-if="listHandle.phase.value === 'loading'"
-            class="flex flex-col gap-2"
-          >
-            <Skeleton
-              v-for="i in 4"
-              :key="i"
-              class="h-10"
-            />
-          </div>
+            bare
+            :gap="4"
+            :rows="pageSize"
+            :toolbar="false"
+          />
           <!-- SPECTRUM D7:错误/空双分(UNTRITRIUM 批2 令⑦:错误态零重试钮) -->
           <Empty
             v-else-if="listHandle.error.value"

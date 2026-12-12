@@ -8,7 +8,7 @@
 //! PINNACLE_V1 D8(业主要求⑧):删除无限制 + 下游平台模型级联(029 归因
 //! SET NULL 落定后,守卫整体退役,单实现 = `delete_cascade`)。
 //! CALIBER_V1 D2:三价(input/output/cache,USD/1M)= 只读上游成本参考。
-//! NOVA_V1 D4:`protocol` 单值列退役(025)—— 模型协议集 = 供应商有效集,
+//! NOVA_V1 D4:`protocol` 单值列退役(025)—— 模型协议集 = 提供商有效集,
 //! 运行时派生(`api::protocols::effective_protocols` 单源),零存储。
 //! VERTEX_V1 D1(REQ-01/02,V9 能力无关):模态与长度元数据列(020/026)整体
 //! 退役(031)—— 网关不感知模型能力,上游拒绝即错误透传。
@@ -43,7 +43,7 @@ impl PhysicalModelRow {
     /// RECTIFY_V1 D4 + PINNACLE_V1 D4:name = vendor_model_id —— 发往上游的
     /// model 串(驱动侧实体零「显示名」概念,身份即 wire 锚)。
     /// NOVA_V1 D4:出口协议不再入实体 —— 调用期 `egress` 形参显式传递
-    /// (Driver trait v4;模型协议集 = 供应商有效集运行时派生)。
+    /// (Driver trait v4;模型协议集 = 提供商有效集运行时派生)。
     /// NOBELIUM_V1 D3:上游模型零参数 —— 价格字段随 wire 实体一并退役。
     pub fn to_domain(&self, vendor_name: &str) -> hermes_core_drivers::wire::PhysicalModel {
         hermes_core_drivers::wire::PhysicalModel {
@@ -147,7 +147,7 @@ where
 
 /// 更新(PINNACLE_V1 D4:平台面显示名退役 —— 可写面 = 挂靠渠道/启停/config;
 /// vendor_model_id 不可变(api 层拒改),UPDATE 不含该列。
-/// NOVA_V1 D4:`protocol` 不再可写(列已随 025 退役,协议集 = 供应商有效集)。
+/// NOVA_V1 D4:`protocol` 不再可写(列已随 025 退役,协议集 = 提供商有效集)。
 /// NOBELIUM_V1 D3:上游零参数 —— 展示名/上下文/三价形参全部退役,可写面
 /// 收敛为 `channel_id + config + is_active`。
 pub async fn update(
@@ -446,7 +446,7 @@ pub async fn page_stats(
          SUM(CASE WHEN status = 1 THEN prompt_tokens ELSE 0 END) AS prompt_tokens, \
          SUM(CASE WHEN status = 1 THEN completion_tokens ELSE 0 END) AS completion_tokens, \
          SUM(CASE WHEN status = 1 THEN cached_tokens ELSE 0 END) AS cached_tokens, \
-         SUM(CASE WHEN status = 0 AND (COALESCE(error_source,'') IN ('client','offer','routing','driver') OR (COALESCE(error_source,'') = 'upstream' AND upstream_status BETWEEN 400 AND 499 AND COALESCE(error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END), \
+         SUM(CASE WHEN status = 0 AND COALESCE(error_source,'') IN ('client','offer','routing','driver') THEN 1 ELSE 0 END), \
          SUM(CASE WHEN status = 0 AND error_source = 'platform' AND error_code IN \
              ('rate_limit_exceeded','quota_exceeded','concurrency_limit_exceeded','provider_capacity_exhausted','provider_credential_cooling') \
              THEN 1 ELSE 0 END), \

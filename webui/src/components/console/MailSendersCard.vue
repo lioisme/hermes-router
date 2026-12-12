@@ -51,7 +51,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
   TableBody,
@@ -61,7 +60,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import StackTable from '@/components/app/StackTable.vue'
-import { PagerBar } from '@/lib/components'
+import { PagerBar, TablePanelSkeleton } from '@/lib/components'
 import { useConfirm } from '@/composables/useConfirm'
 import KvRow from '@/components/app/KvRow.vue'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
@@ -318,9 +317,12 @@ async function runBatchDelete(): Promise<void> {
           </Button>
         </template>
       </FilterBar>
-      <Skeleton
+      <TablePanelSkeleton
         v-if="loading"
-        class="h-24"
+        bare
+        :gap="4"
+        :rows="senderPageSize"
+        :toolbar="false"
       />
       <!-- SPECTRUM D7:空态收编统一 Empty 范式(失败已 toast;此为纯空态) -->
       <Empty

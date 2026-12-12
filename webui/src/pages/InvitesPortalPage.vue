@@ -149,9 +149,9 @@ const firstLoad = computed(() => list.phase.value === 'loading')
         <TablePanelSkeleton
           v-if="firstLoad"
           bare
-          :rows="3"
+          :gap="0"
+          :rows="relPageSize"
           :toolbar="false"
-          :pager="false"
         />
         <!-- MOLYBDENUM_V1 D5(V113):错误/空**双分** —— 旧形态两态并判一条
              (`list.error.value || relations.length === 0`),重试钮与空文案挤在同块。 -->

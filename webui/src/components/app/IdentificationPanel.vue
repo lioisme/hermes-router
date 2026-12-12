@@ -39,6 +39,7 @@ import {
   SearchInput,
   TruncatedText,
 } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -58,7 +59,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import {
   TableBody,
@@ -331,9 +331,13 @@ async function submitForm(): Promise<void> {
           @clear="batch.clear()"
         />
         <div class="relative">
-          <div v-if="listHandle.phase.value === 'loading'" class="flex flex-col gap-2">
-            <Skeleton v-for="i in 4" :key="i" class="h-10" />
-          </div>
+          <TablePanelSkeleton
+            v-if="listHandle.phase.value === 'loading'"
+            bare
+            :gap="4"
+            :rows="itemPageSize"
+            :toolbar="false"
+          />
           <Empty v-else-if="listHandle.error.value" class="py-10">
             <EmptyHeader>
               <EmptyMedia variant="icon">

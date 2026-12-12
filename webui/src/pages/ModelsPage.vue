@@ -334,8 +334,11 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         <TablePanelSkeleton
           v-if="catalogHandle.phase.value === 'loading'"
           bare
-          :rows="4"
+          :gap="4"
+          :rows="pageSize"
+          row-height="two-line"
           :toolbar="false"
+          :pager="false"
         />
         <Empty
           v-else-if="catalogHandle.phase.value === 'error'"

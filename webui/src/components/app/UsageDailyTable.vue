@@ -20,8 +20,8 @@ import { COL } from '@/lib/columns'
 import { formatNumber, formatUsd } from '@/lib/money'
 import { formatPercent } from '@/lib/format'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
 import { StackTable, TokenUsageCell, LoadingOverlay } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import {
   TableBody,
   TableCell,
@@ -50,13 +50,14 @@ const props = withDefaults(defineProps<{
 <template>
   <div class="relative">
     <!-- 骨架仅首载（CRAFT_V1 D10 常驻渲染律；窗口天数由宿主数据驱动，骨架行数随之） -->
-    <div v-if="props.loading" class="flex flex-col gap-2">
-      <Skeleton
-        v-for="i in Math.max(props.rows.length, 7)"
-        :key="i"
-        class="h-9"
-      />
-    </div>
+    <TablePanelSkeleton
+      v-if="props.loading"
+      bare
+      :gap="0"
+      :rows="Math.max(props.rows.length, 7)"
+      :toolbar="false"
+      :pager="false"
+    />
     <!-- SPECTRUM D7:错误/空双分(UNTRITRIUM 批2 令⑦:错误态零重试钮;toast 已通知) -->
     <Empty v-else-if="props.error" class="py-10">
       <EmptyHeader>

@@ -58,12 +58,13 @@
 - **模型与路由** —— 平台模型路由到跨厂商的上游模型；策略包括
   `priority_weight`、`weighted_round_robin`、`failover`、`random`、
   `least_inflight`、`least_cost`；按接入点故障转移，进程内密钥轮询。
-- **凭证健康** —— 逐凭证状态（`active`、`cooling`、`disabled`）
-  跨重启保留；旧 `retired` 行在迁移时折叠为 `disabled`；每次成功调用同时是一次健康检查。
+- **凭证健康** —— 凭证与路由健康统一为 `active / cooling / open / retired`
+  四态并跨重启保留；冷却与熔断带 TTL 自动恢复，退役不自动恢复；
+  每次成功调用同时是一次健康检查。
 - **按用户 API 密钥** —— `sk-…` 密钥支持启停/删除、自助 reveal 与可配置数量上限。
 - **用量与计费分析** —— 调用日志、汇总、按日与时间序列报表，时区感知，
   按密钥归因，缓存 token 计量。
-- **钱包经济** —— micro-USD 余额、支付渠道充值、兑换码、提现、邀请与奖励活动。
+- **钱包经济** —— micro-USD 余额、支付提供商充值、兑换码、提现、邀请与奖励活动。
 - **无状态认证** —— JWT access + refresh token；无服务端会话存储；
   强制下线通过递增 `token_version` 使全部会话失效。
 - **Web 控制台** —— Vue 3 + shadcn-vue，亮/暗主题，五种语言，内嵌于二进制。

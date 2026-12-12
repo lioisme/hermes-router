@@ -211,6 +211,21 @@ content block whose card shell is already rendered, or a chart placeholder.
 `TablePanelSkeleton` mirrors the real `Card` + `FilterBar` + table header +
 rows + `PagerBar`; it takes `bare` when the page already renders its own card.
 
+The list skeleton geometry is fixed, not per-page:
+
+| Part | Geometry |
+|---|---|
+| Section gap | `gap` prop, explicit `0` / `3` / `4`, matching the real `CardContent` |
+| Table header | `h-10` (same as `TableHead`) |
+| Row body | `divide-y` with no row gap; `h-9` single-line or `h-12` two-line |
+| Row count | page size (`PAGE_SIZE_DEFAULT`, `ui.listPageSize`, or the page's pager size) |
+| Pager | `mt-4 h-8`, rendered only when the real pager exists |
+
+`TablePanelSkeleton bare` must declare `:gap`; a bare skeleton without an
+explicit gap is a defect. `StackTable` no longer owns a loading skeleton; the
+only list skeleton is `TablePanelSkeleton`. `scripts/validation/skeleton_standard.mjs`
+enforces this.
+
 ## Responsive behavior
 
 Layouts are designed mobile-first but reviewed at desktop widths. Mobile is

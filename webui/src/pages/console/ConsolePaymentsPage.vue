@@ -484,8 +484,11 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
           <TablePanelSkeleton
             v-if="providersHandle.phase.value === 'loading'"
             bare
-            :rows="4"
+            :gap="0"
+            :rows="pageSize"
+            row-height="two-line"
             :toolbar="false"
+            :pager="false"
           />
           <!-- BERKELIUM D8(令⑦):错误与空态分因 —— 失败不得伪装成「暂无」 -->
           <Empty
@@ -613,7 +616,9 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
           <TablePanelSkeleton
             v-if="ordersHandle.phase.value === 'loading'"
             bare
-            :rows="6"
+            :gap="0"
+            :rows="pageSize"
+            row-height="two-line"
             :toolbar="false"
           />
           <Empty
@@ -778,7 +783,9 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
           <TablePanelSkeleton
             v-if="wdHandle.phase.value === 'loading'"
             bare
-            :rows="6"
+            :gap="0"
+            :rows="pageSize"
+            row-height="two-line"
             :toolbar="false"
           />
           <Empty
@@ -923,7 +930,9 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
           <TablePanelSkeleton
             v-if="attemptsHandle.phase.value === 'loading'"
             bare
-            :rows="6"
+            :gap="0"
+            :rows="pageSize"
+            row-height="two-line"
             :toolbar="false"
           />
           <Empty

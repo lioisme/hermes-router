@@ -262,7 +262,7 @@ export const providerInstancesApi = {
     await http.delete(`/api/v1/admin/instance-models/${id}`)
   },
   /** WO-123 令⑨:管理端凭证分页(筛选 + page/page_size;信封带 total) */
-  async allCredentialsPaged(filters: { instance_uid?: string; submitter_user_id?: string; page?: number; page_size?: number } = {}): Promise<ProviderCredentialsEnvelope> {
+  async allCredentialsPaged(filters: { instance_uid?: string; submitter?: string; page?: number; page_size?: number } = {}): Promise<ProviderCredentialsEnvelope> {
     const { data } = await http.get<ProviderCredentialsEnvelope>(
       `/api/v1/admin/provider-credentials${qs(filters)}`,
     )

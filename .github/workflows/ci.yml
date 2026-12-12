@@ -444,6 +444,8 @@ jobs:
       - name: frontend contract gates
         run: |
           node scripts/validation/ui_discipline.mjs --self-test
+          node scripts/validation/skeleton_standard.mjs --self-test
+          node scripts/validation/http_responsibility_single_source.mjs --self-test
           node scripts/validation/seo_contract.mjs --self-test
           node scripts/validation/theme_contract.mjs .
           node scripts/validation/copy_discipline.mjs .
@@ -453,6 +455,8 @@ jobs:
           node scripts/i18n_error_codes.mjs .
           node scripts/validation/project_version.mjs .
           node scripts/validation/ui_discipline.mjs .
+          node scripts/validation/skeleton_standard.mjs .
+          node scripts/validation/http_responsibility_single_source.mjs .
           node scripts/validation/seo_contract.mjs .
 
       # OPAL_V1 D1(OP-02):黄金语料 parity 双实现对账 —— TS 镜像与 Rust golden 测试

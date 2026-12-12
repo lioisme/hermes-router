@@ -1,6 +1,6 @@
 //! 管理端点(BP §9.1 全表)。全部经 `AdminContext` 保护(BP §7.3)。
 //!
-//! **域声明(TERRA_V1 D2/ADR-1)= 业务域**：供应商 / 渠道 / 接入点 / 凭据 / 上游模型 /
+//! **域声明(TERRA_V1 D2/ADR-1)= 业务域**：提供商 / 渠道 / 接入点 / 凭据 / 上游模型 /
 //! 平台模型 / 分流规则 / 计划桥(J-2)/ 调用日志与用量 / vendor_config 校验 —— 即「装配链
 //! 与推理面」的治理呈现。通用域(用户治理 / 系统设置 / 邮件 / 保留名 / 运维 / 经济 /
 //! OAuth / 邀请)一律在 `api/platform/`(单点 merge = `platform::routes()`);二期抽独立
@@ -120,7 +120,7 @@ pub fn routes() -> Router<BusinessState> {
             "/admin/physical-models/{id}/cascade",
             get(preview_physical_model_cascade),
         )
-        // CREST_V1 D2:渠道级联预检(供应商删除确认 Dialog,只读零副作用)
+        // CREST_V1 D2:渠道级联预检(提供商删除确认 Dialog,只读零副作用)
         .route("/admin/channels/{id}/cascade", get(preview_channel_cascade))
         .route(
             "/admin/virtual-models",
@@ -521,7 +521,7 @@ async fn delete_channel(
     _admin: AdminContext,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, GatewayError> {
-    // CREST_V1 D2(业主要求②):供应商无限制级联删除 —— 旧 409
+    // CREST_V1 D2(业主要求②):提供商无限制级联删除 —— 旧 409
     // `channel_has_physical_models` 删除保护退役。级联 = 渠道名下上游模型删除
     // → 其路由腿删除(平台模型保留);接入点/凭据 FK CASCADE;调用日志经
     // 029 SET NULL 归因置空(用量零丢失不变量)。前端删除前经
@@ -1420,7 +1420,7 @@ async fn test_channel(
 }
 
 /// GET /admin/channels/{id}/models:上游模型只读目录(POLISH_V1 D1/R1)。
-/// 供应商自动派生 ID 的选择与校验数据源(管理员不再手填模型 ID);
+/// 提供商自动派生 ID 的选择与校验数据源(管理员不再手填模型 ID);
 /// 渠道停用 409;其余错误**原样透传**(FERMIUM_V1 D2 令②:旧「非 409 一律
 /// 折叠 503」退役 —— 上游 401/403/404 经 map_driver_error 目录分桶如实上行,
 /// 409 `catalog_unsupported` / 503 `catalog_no_endpoint` / 分桶码各自归域,
@@ -1491,7 +1491,7 @@ struct PhysicalModelRequest {
     config: Option<Value>,
     #[serde(default)]
     is_active: Option<bool>,
-    // NOVA_V1 D4:出口协议字段退役 —— 携带即 400(协议集跟随供应商有效集)
+    // NOVA_V1 D4:出口协议字段退役 —— 携带即 400(协议集跟随提供商有效集)
     #[serde(default)]
     protocol: Option<String>,
     // NOBELIUM_V1 D3(第九十九次业主令②):上游模型零参数 —— 展示名/上下文/
@@ -1529,7 +1529,7 @@ async fn list_physical_models(
         offset,
     )
     .await?;
-    // NOVA_V1 D4:协议集 = 供应商有效集 —— 渠道/厂商映射一次装载,行内零 N+1
+    // NOVA_V1 D4:协议集 = 提供商有效集 —— 渠道/厂商映射一次装载,行内零 N+1
     let channel_by_id: std::collections::HashMap<i64, channels::ChannelRow> =
         channels::list(&app.pool)
             .await?
@@ -1615,7 +1615,7 @@ fn reject_physical_pricing(
     Ok(())
 }
 
-/// 出口协议退役(NOVA_V1 D4):模型协议集 = 供应商有效集(运行时派生),
+/// 出口协议退役(NOVA_V1 D4):模型协议集 = 提供商有效集(运行时派生),
 /// 请求携带 protocol 即 400(对仗 physical_model_pricing_readonly,防静默忽略)。
 fn reject_physical_protocol(protocol: &Option<String>) -> Result<(), GatewayError> {
     if protocol.is_some() {
@@ -1680,7 +1680,7 @@ fn reject_physical_name(name: &Option<String>) -> Result<(), GatewayError> {
     Ok(())
 }
 
-/// NOVA_V1 D4:模型协议集出参 = 供应商有效集(manifest ∩ 渠道 vendor_config
+/// NOVA_V1 D4:模型协议集出参 = 提供商有效集(manifest ∩ 渠道 vendor_config
 /// 收窄,`protocol_guard` 单源派生;manifest 经注册表,注册表可达性不在此校验)。
 fn effective_protocols_for(
     app: &BusinessState,
@@ -1724,7 +1724,7 @@ async fn create_physical_model(
         );
     };
     let channel = validate_physical(&app, channel_id).await?;
-    // NOVA_V1 D4:出口协议字段退役 —— 携带即 400;模型协议集 = 供应商有效集
+    // NOVA_V1 D4:出口协议字段退役 —— 携带即 400;模型协议集 = 提供商有效集
     // (运行时派生,出参 `protocols`),不再逐模型选择。
     reject_physical_protocol(&body.protocol)?;
     // NOBELIUM_V1 D3:上游零参数 —— 展示/长度/能力字段携带即 400。
@@ -1803,13 +1803,13 @@ async fn update_physical_model(
     let target_channel_id = body.channel_id.unwrap_or(existing.channel_id);
     // 业主令（2026-12-11 第二批）：停上游模型自由，末腿守卫退役。
     validate_physical(&app, target_channel_id).await?;
-    // 换挂渠道 = 换供应商:目标渠道须存在(VENDOR_V1 D6:目录校验退役,不再 400/503)
+    // 换挂渠道 = 换提供商:目标渠道须存在(VENDOR_V1 D6:目录校验退役,不再 400/503)
     if target_channel_id != existing.channel_id {
         channels::find_by_id(&app.pool, target_channel_id)
             .await?
             .ok_or_else(|| GatewayError::bad_request("channel_id not found"))?;
     }
-    // 出口协议字段退役(NOVA_V1 D4):携带即 400;协议集 = 供应商有效集。
+    // 出口协议字段退役(NOVA_V1 D4):携带即 400;协议集 = 提供商有效集。
     reject_physical_protocol(&body.protocol)?;
     // NOBELIUM_V1 D3:上游零参数 —— 展示/长度/能力字段携带即 400。
     reject_physical_metadata(
@@ -1939,7 +1939,7 @@ async fn public_physical(
         "channel_id": r.channel_id,
         "vendor_model_id": r.vendor_model_id,
         "config": r.config_json(), "is_active": r.is_active != 0,
-        // NOVA_V1 D4:模型协议集 = 供应商有效集(运行时派生;调用期门禁为权威)
+        // NOVA_V1 D4:模型协议集 = 提供商有效集(运行时派生;调用期门禁为权威)
         "protocols": protocols,
         // RUTHENIUM_V1 D3/V91(业主要求④):归属**随行自带**(渠道 slug + 启停位)——
         // 展示位禁再以「截断分页字典」反查(CAESIUM D9 同类回潮的根治面);
@@ -3665,7 +3665,7 @@ async fn create_route(
     // `physical_model` 快照(前端提示「已自动创建」)
     let mut payload = route_snapshot(&app.pool, &row, &app.invoker).await?;
     if let Some(pm) = &created_pm {
-        // NOVA_V1 D4:快照附供应商有效集协议集
+        // NOVA_V1 D4:快照附提供商有效集协议集
         match channels::find_by_id(&app.pool, pm.channel_id).await? {
             Some(ch) => {
                 let protocols = physical_protocols_out(&app, &ch).await;
@@ -3683,7 +3683,7 @@ async fn create_route(
 }
 
 /// 路由自定义输入校验(PRISM_V1 D9,池读阶段):wire 锚形态 + 渠道存在且
-/// 启用。NOVA_V1 D4:协议不再逐模型指定(模型协议集 = 供应商有效集)。
+/// 启用。NOVA_V1 D4:协议不再逐模型指定(模型协议集 = 提供商有效集)。
 async fn validate_custom_route_input(
     app: &BusinessState,
     channel_id: i64,
@@ -3698,7 +3698,7 @@ async fn validate_custom_route_input(
         ));
     }
     // 渠道存在（缺失 400）；启停态不拦截关联建立。
-    // NOVA_V1 D4:协议不再逐模型指定(模型协议集 = 供应商有效集,无需 manifest)
+    // NOVA_V1 D4:协议不再逐模型指定(模型协议集 = 提供商有效集,无需 manifest)
     channels::find_by_id(&app.pool, channel_id)
         .await?
         .ok_or_else(|| GatewayError::bad_request("channel_id not found"))?;
@@ -3990,7 +3990,7 @@ async fn batch_physical_models(
 /// ORION_V1 D4:发现模型批量导入请求项(wire 锚必填;显示名缺省 = 锚点;
 /// SUMMIT_V1 D8(业主要求⑧):条目可选携带模态/context/max-out/上游成本参考;
 /// APEX_V1 D9:「有元数据 = synced」的 source 升格语义随列退役;NOVA_V1 D4:
-/// 协议集 = 供应商有效集,protocol 字段退役携带即 400)。
+/// 协议集 = 提供商有效集,protocol 字段退役携带即 400)。
 #[derive(Debug, Deserialize)]
 struct PhysicalModelBatchItem {
     channel_id: i64,

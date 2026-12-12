@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- HTTP responsibility is now one core decision (`user` / `upstream` / `gateway`):
+  user errors such as context length, max tokens, unsupported reasoning effort
+  or parameters terminate without rematch and are never billed; upstream errors
+  may rematch; a client abort after the upstream response is established bills
+  the delivered usage and credits the producer. Status-code interpretation is
+  banned outside the core classifier.
+- Provider instances accept `gateway_default`, driver `built_in`, `custom` and
+  `passthrough` UA strategies, with a single resolver used by both credential
+  validation and inference; the new-instance default is Hermes-Core UA, and a
+  `Locked` driver disables the selector. Fixes the credential-validation 401
+  reported in issue #15.
+- Rewards: claim-time gates (GitHub Star) stay clickable without a usable
+  binding token and return an actionable 409 at claim; GitHub 403/429 no longer
+  destroy the binding token (only 401 re-authorizes). Drop cards expose the same
+  re-authorization action as task cards.
+- One list skeleton (`TablePanelSkeleton`) with explicit `gap`, `divide-y` rows,
+  `h-9`/`h-12` row heights, `h-10` header and `mt-4` pager; `StackTable` no
+  longer owns a second skeleton. Enforced by `skeleton_standard.mjs`.
+- Credential management filters by username, email or UUID with the same input
+  and placeholder as user management.
+- One user-facing name per object: provider / 提供商, payment provider /
+  支付提供商, credential / 凭证; source comments and public docs no longer use
+  “供应商”, “服务商”, “支付通道” or “上游通道”. Enforced by `term_drift.mjs`.
 - Unified credential and upstream-model lifecycle: one persisted
   `active/cooling/disabled` state per credential and per physical model, linear
   `N/2N/3N` cooling that escalates to a breaker, `Retry-After` awareness, and a

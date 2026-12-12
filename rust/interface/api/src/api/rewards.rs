@@ -466,11 +466,14 @@ struct GateEval {
 }
 
 /// 任务/投放共用:门槛进度行(含停用/软删 fail-closed;未知驱动 = 不通过)。
+///
+/// 2026-12-12 业主令⑥:领取时校验的门槛（`ui_action = binding_token`，如
+/// GitHub Star）在视图模式一律 `deferred`，不再因为用户暂时没有可用绑定令牌
+/// 而把领取按钮置灰。claim 端点保留权威校验并返回可行动的 409。
 async fn evaluate_gates(
     source: &reward_evidence::RewardFactSource<'_>,
     user_id: &str,
     gates: &[RewardGateRow],
-    has_binding_token: bool,
 ) -> Result<GateEval, GatewayError> {
     let mut rows = Vec::with_capacity(gates.len());
     let mut all_known = true;
@@ -515,10 +518,10 @@ async fn evaluate_gates(
             all_known = false;
         }
         let needs_binding = parsed.driver.and_then(|d| d.ui_action()) == Some("binding_token");
-        // 视图模式对外部事实（GitHub Star）不做上站校验：有绑定令牌 = 领取时再校验，
-        // 不得用「未知」永久禁用领取按钮；无令牌 / 配置错误 / 已知未通过 = 阻塞。
-        let deferred =
-            !progress.known && parsed.error.is_none() && needs_binding && has_binding_token;
+        // 视图模式对外部事实（GitHub Star）不做上站校验：领取时校验门槛一律放行
+        // 点击，由 claim 端点做权威校验；只有配置错误 / 未知非绑定门槛 / 已知未通过
+        // 才阻塞。绑定令牌是否存在不再决定按钮可用性。
+        let deferred = !progress.known && parsed.error.is_none() && needs_binding;
         let gate_blocked = if progress.known {
             !progress.passed()
         } else {
@@ -674,24 +677,13 @@ async fn list_tasks(
     all_model_ids.sort_unstable();
     all_model_ids.dedup();
     let model_names = reward_evidence::model_names(&app.pool, &all_model_ids).await?;
-    let secret = app.master_secret.read().clone();
-    let has_binding_token = matches!(
-        hermes_router_oauth::binding_token::status(
-            &app.pool,
-            &auth.user_id,
-            crate::repo_stats::BINDING_PROVIDER,
-            &secret,
-        )
-        .await?,
-        hermes_router_oauth::binding_token::BindingTokenState::Valid
-    );
 
     let mut data = Vec::with_capacity(tasks.len());
     for task in &tasks {
         let gates = hermes_router_reward::gates_for_task(&app.pool, task.id)
             .await
             .reward()?;
-        let gate_eval = evaluate_gates(&source, &auth.user_id, &gates, has_binding_token).await?;
+        let gate_eval = evaluate_gates(&source, &auth.user_id, &gates).await?;
         let aggregate = json!({
             "current": gate_eval.passed_count,
             "target": gates.len() as i64,
@@ -951,24 +943,13 @@ async fn list_drops(
     all_model_ids.sort_unstable();
     all_model_ids.dedup();
     let model_names = reward_evidence::model_names(&app.pool, &all_model_ids).await?;
-    let secret = app.master_secret.read().clone();
-    let has_binding_token = matches!(
-        hermes_router_oauth::binding_token::status(
-            &app.pool,
-            &auth.user_id,
-            crate::repo_stats::BINDING_PROVIDER,
-            &secret,
-        )
-        .await?,
-        hermes_router_oauth::binding_token::BindingTokenState::Valid
-    );
 
     let mut data = Vec::with_capacity(drops.len());
     for drop in &drops {
         let gates = hermes_router_reward::gates_for_drop(&app.pool, drop.id)
             .await
             .reward()?;
-        let gate_eval = evaluate_gates(&source, &auth.user_id, &gates, has_binding_token).await?;
+        let gate_eval = evaluate_gates(&source, &auth.user_id, &gates).await?;
         let drop_items: Vec<Value> = grants
             .get(&drop.id)
             .map(|ids| {

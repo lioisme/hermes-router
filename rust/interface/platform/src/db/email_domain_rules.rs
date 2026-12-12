@@ -578,13 +578,13 @@ mod tests {
         ] {
             let pattern = seed
                 .get(provider)
-                .unwrap_or_else(|| panic!("内置邮箱供应商 {provider} 应在册"));
+                .unwrap_or_else(|| panic!("内置邮箱提供商 {provider} 应在册"));
             assert!(
                 rule_matches(pattern, domain),
                 "{provider} 规则应命中 {domain}: {pattern}"
             );
         }
-        assert!(seed.len() >= 25, "内置邮箱供应商应 ≥25 家: {}", seed.len());
+        assert!(seed.len() >= 25, "内置邮箱提供商应 ≥25 家: {}", seed.len());
     }
 
     /// 存量 top-up 差异基线:v1 十家全部仍在新种子里,且至少一家模式/展示名有升级。
@@ -606,7 +606,7 @@ mod tests {
             .count();
         assert!(upgraded >= 5, "v1→v2 至少五家模式升级: {upgraded}");
         for (name, _, _) in v1 {
-            assert!(new_seed.contains_key(&name), "v1 供应商 {name} 不得丢");
+            assert!(new_seed.contains_key(&name), "v1 提供商 {name} 不得丢");
         }
     }
 }

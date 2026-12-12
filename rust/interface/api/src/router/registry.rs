@@ -1,4 +1,4 @@
-// 供应商驱动注册表(BP 5.3;VENDOR_V1 D2 正名):仅供 ModelInvoker 使用,不对外暴露。
+// 提供商驱动注册表(BP 5.3;VENDOR_V1 D2 正名):仅供 ModelInvoker 使用,不对外暴露。
 //
 // 可见性即不变量:get 为 pub(crate),且仅 router::invoker 调用
 // (宪法审计静态断言);其他 crate 无法取得注册表句柄,更无法绕过计费。

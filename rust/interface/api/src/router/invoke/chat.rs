@@ -21,10 +21,10 @@ use crate::router::invoker::{
     ModelInvoker, ProducerLeg,
 };
 use crate::router::record::{
-    DecisionAction, DecisionLayer, FailCtx, LegRef, RequestFacts, RequestGuard, UsageRecord,
-    UsageSink, UsageStatus,
+    DecisionAction, DecisionLayer, DeliveredUsage, FailCtx, LegRef, RequestFacts, RequestGuard,
+    UsageRecord, UsageSink, UsageStatus,
 };
-use hermes_core_drivers::wire::{StreamHandle, UnifiedRequest, UnifiedResponse};
+use hermes_core_drivers::wire::{StreamHandle, UnifiedRequest, UnifiedResponse, UsageSlot};
 use hermes_core_drivers::{DriverError, EgressOp, Protocol};
 use hermes_core_routing::capacity::{CapacityPermit, ModelCapacityPermit};
 use hermes_core_routing::{LegHealth, RouteLeg};
@@ -37,7 +37,7 @@ impl ModelInvoker {
         Duration::from_secs(self.gateway_settings.load().stream_idle_timeout_secs.max(1) as u64)
     }
     /// 唯一的虚拟模型调用入口(BP §6.2)。
-    /// NOVA_V1 D4:`ingress` = 入口方言;模型协议集 = **供应商有效集**
+    /// NOVA_V1 D4:`ingress` = 入口方言;模型协议集 = **提供商有效集**
     /// (manifest.protocols ∩ channel vendor_config.protocols,运行时派生)。
     /// `protocol_conversion_enabled` 停用(默认)= 原生直连:ingress ∈ 有效集
     /// 才算候选,egress = ingress;启用 = 任意入口经 canonical 转换,egress =
@@ -127,6 +127,17 @@ impl ModelInvoker {
                 // 交替的根因 A1b)。现断连只经「接收端关闭」这一显式事实即时判定,
                 // 且终止符已见后不再中断 —— 账本按协议事实落账。
                 let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+                // 断连径 prompt 上界估算：请求体字节按同一 wire 估算器折算。
+                // 实际 usage 槽有值时以槽为准（见 StreamTeardown::drop）。
+                let prompt_estimate = request
+                    .raw_body
+                    .as_ref()
+                    .and_then(|v| serde_json::to_vec(v).ok())
+                    .map_or(0, |b| {
+                        i64::from(hermes_core_drivers::wire::estimated_completion_tokens(
+                            b.len(),
+                        ))
+                    });
                 let mut body = handle.body;
                 // WO-149 T4(业主令③):流量计数器(泵任务累计,流尾行回填)。
                 let teardown = StreamTeardown {
@@ -134,6 +145,8 @@ impl ModelInvoker {
                     settled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                     reporter: self.reporter.clone(),
                     request_id: request_id.to_string(),
+                    usage: handle.usage.clone(),
+                    prompt_estimate,
                     owner: Some(owner),
                 };
                 let sent = traffic.sent.clone();
@@ -1642,7 +1655,7 @@ impl ModelInvoker {
                         }
                         Err(api_err) => {
                             // 令⑨:流内错误帧只带网关自有码 + 固定文案 —— 上游原始
-                            // error 对象(含供应商私有字段/原文)不出线,完整 JSON 经
+                            // error 对象(含提供商私有字段/原文)不出线,完整 JSON 经
                             // `settle` 落台账(管理端可见)。RHENIUM_V1 T1.2:帧由流尾
                             // 单点按入口方言发,此处只定 settle。
                             terminal_seen.store(true, Ordering::Release);
@@ -1895,23 +1908,43 @@ pub(crate) struct StreamTeardown {
     pub(crate) settled: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) reporter: Arc<dyn UsageSink>,
     pub(crate) request_id: String,
+    /// 上游流结束时写入的最终 usage；断连时优先于字节估算。
+    pub(crate) usage: UsageSlot,
+    /// 请求体折算的 prompt 上界估算（无 usage 槽时使用）。
+    pub(crate) prompt_estimate: i64,
     pub(crate) owner: Option<RequestGuard>,
 }
 
 impl Drop for StreamTeardown {
     fn drop(&mut self) {
         if !self.settled.load(Ordering::Acquire) {
-            let chars = self.sent.load(Ordering::Relaxed) as usize;
-            if chars > 0 {
-                let estimated = i64::from(hermes_core_drivers::wire::estimated_completion_tokens(
+            // 空 usage 槽(0/0)不代表已交付事实，继续走字节估算。
+            let actual = self
+                .usage
+                .take()
+                .filter(|u| u.prompt_tokens > 0 || u.completion_tokens > 0);
+            let delivered = if let Some(usage) = actual {
+                DeliveredUsage {
+                    prompt: i64::from(usage.prompt_tokens),
+                    completion: i64::from(usage.completion_tokens),
+                    estimated: usage.estimated,
+                }
+            } else {
+                let chars = self.sent.load(Ordering::Relaxed) as usize;
+                let completion = i64::from(hermes_core_drivers::wire::estimated_completion_tokens(
                     chars,
                 ));
-                if estimated > 0 {
-                    self.reporter.cancel_with_usage(&self.request_id, estimated);
+                DeliveredUsage {
+                    prompt: self.prompt_estimate,
+                    completion,
+                    estimated: true,
                 }
+            };
+            if delivered.is_billable() {
+                self.reporter.cancel_with_usage(&self.request_id, delivered);
             }
         }
-        // 裸 Cancel 兜底(预留许可,保证终态);估算行若先落,此处幂等零作用。
+        // 裸 Cancel 兜底(预留许可,保证终态);计费行若先落,此处幂等零作用。
         drop(self.owner.take());
     }
 }

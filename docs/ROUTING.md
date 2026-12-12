@@ -38,9 +38,17 @@ The policy for a platform model is stored in `routing_policies` and selected by
 | `least_inflight` | Prefer the route with the fewest in-flight requests |
 | `least_cost` | Prefer the route with the lowest current cost |
 
-An attempt can fail over to the next candidate within the retry budget. A
-failure attributed to the client or to a deterministic request error does not
-trigger failover; transport, rate-limit and upstream failures do.
+An attempt can fail over to the next candidate within the retry budget. The
+single decision is the core HTTP responsibility classifier:
+
+| Responsibility | Examples | Rematch |
+|---|---|---|
+| User | Context length, max tokens, content policy, unsupported parameter/feature, unsupported reasoning effort, 413/415 | Never |
+| Upstream | 401/402/403/408/429, 5xx, transport, parse, envelope, capacity/model-unavailable signals | Allowed |
+| Gateway | Driver cannot build or represent the request; admission/configuration failures | Never |
+
+A generic upstream 4xx without a recognized client signal remains upstream
+responsibility and may rematch; it is never assumed to be the caller's fault.
 
 ### Known capacity before ordering
 
@@ -56,7 +64,9 @@ a route association, and a route busy marker never becomes health state.
 
 Capacity identity is the provider-instance id, not the channel id: instance
 recreation or migration can leave the two id spaces different, and candidate
-headroom must read the same counter that admission writes. The shared model
+headroom must read the same counter that admission writes. A capacity failure
+writes only the short TTL model/leg busy marker; it does not feed the channel
+error-rate window or demote the channel. The shared model
 queue limit only counts credentials every caller can use; `private` credentials
 add capacity at the instance/credential admission layer, not to the shared
 queue. Capacity failures are a model-level fact: they write the busy marker and
@@ -107,9 +117,11 @@ credential; 429 cools the credential; a missing model cools the route
 association; 5xx/transport degrade the endpoint/channel; client errors write no
 health at all.
 
-Cooling is linear by default (`N, 2N, 3N, …`) and escalates to `open` after
-`resilience_max_cooldowns` consecutive episodes; repeated opens retire the
-entity. The values are configurable; see [CONFIGURATION.md](CONFIGURATION.md).
+Persisted credential and route health cools linearly by default
+(`N, 2N, 3N, …`) and escalates to `open` after `resilience_max_cooldowns`
+consecutive episodes; repeated opens retire the entity. The process-local leg
+circuit uses the configurable exponential backoff (`resilience_backoff_*`).
+Both are configurable; see [CONFIGURATION.md](CONFIGURATION.md).
 
 ## Balance gate and holds
 
@@ -133,13 +145,15 @@ amounts are released. An under-estimated call records the difference as
 ## Failover and retries
 
 - The attempt plan is ordered by the routing policy.
-- Whether an attempt advances is decided by the semantic `FailureClass`, not by
-  a single status-code rule. Transport errors, timeouts, rate limits, upstream
-  5xx, capacity signals and model-unavailable signals advance; client-side
-  payload/parameter errors terminate unless the driver explicitly classifies
-  them as retryable.
-- Cooling credentials and cooling/disabled physical models are skipped. A
-  channel whose credential rows exist but are all disabled fails closed with
+- Whether an attempt advances is decided by the semantic `FailureClass` and its
+  `Responsibility`, not by a single status-code rule. Only upstream
+  responsibility advances (401/402/403/408/429, 5xx, transport, parse, capacity
+  and model-unavailable signals). User responsibility (context length, max
+  tokens, content policy, unsupported parameter/feature/reasoning effort) and
+  gateway responsibility (driver build/unsupported) terminate. Unclassified
+  failures stay conservative and do not rematch.
+- Cooling credentials and cooling/open route associations are skipped. A
+  channel whose credential rows exist but are all retired fails closed with
   `credential_unavailable`; it is never treated as an anonymous channel.
 - A channel/endpoint transport circuit opens after repeated failures and
   half-opens after the cooldown (probe count is configurable). This circuit is

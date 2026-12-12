@@ -742,7 +742,7 @@ impl UsageSpecExec for UsageSpec {
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN l.total_tokens ELSE 0 END),0) AS total_tokens, \
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN l.cached_tokens ELSE 0 END),0) AS cached_tokens, \
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN 1 ELSE 0 END),0) AS success_count, \
-                    COALESCE(SUM(CASE WHEN l.status = 0 AND (l.error_source IN ('client','offer','routing','driver') OR (l.error_source = 'upstream' AND l.upstream_status BETWEEN 400 AND 499 AND COALESCE(l.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END),0) AS client_error_calls, \
+                    COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END),0) AS client_error_calls, \
                     COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source = 'platform' AND l.error_code IN ('rate_limit_exceeded', 'quota_exceeded', 'concurrency_limit_exceeded', 'provider_capacity_exhausted', 'provider_credential_cooling') THEN 1 ELSE 0 END),0) AS protection_rejected_calls,
                     COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source = 'upstream' AND l.error_code = 'upstream_billing' THEN 1 ELSE 0 END),0) AS billing_error_calls, \
                     COALESCE(SUM({cost_col}),0) AS cost_micros, \
@@ -836,7 +836,7 @@ impl UsageSpecExec for UsageSpec {
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN l.prompt_tokens ELSE 0 END),0) AS prompt_tokens, \
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN l.completion_tokens ELSE 0 END),0) AS completion_tokens, \
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN 1 ELSE 0 END),0) AS success_count, \
-                    COALESCE(SUM(CASE WHEN l.status = 0 AND (l.error_source IN ('client','offer','routing','driver') OR (l.error_source = 'upstream' AND l.upstream_status BETWEEN 400 AND 499 AND COALESCE(l.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END),0) AS client_error_calls, \
+                    COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END),0) AS client_error_calls, \
                     COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source = 'platform' AND l.error_code IN ('rate_limit_exceeded', 'quota_exceeded', 'concurrency_limit_exceeded', 'provider_capacity_exhausted', 'provider_credential_cooling') THEN 1 ELSE 0 END),0) AS protection_rejected_calls,
                     COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source = 'upstream' AND l.error_code = 'upstream_billing' THEN 1 ELSE 0 END),0) AS billing_error_calls, \
                     COALESCE(SUM({cost_col}),0) AS cost_micros \
@@ -950,7 +950,7 @@ impl UsageSpecExec for UsageSpec {
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN l.total_tokens ELSE 0 END),0) AS total_tokens,
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN l.cached_tokens ELSE 0 END),0) AS cached_tokens,
                     COALESCE(SUM(CASE WHEN l.status = 1 THEN 1 ELSE 0 END),0) AS success_count,
-                    COALESCE(SUM(CASE WHEN l.status = 0 AND (l.error_source IN ('client','offer','routing','driver') OR (l.error_source = 'upstream' AND l.upstream_status BETWEEN 400 AND 499 AND COALESCE(l.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END),0) AS client_error_calls,
+                    COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END),0) AS client_error_calls,
                     COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source = 'platform' AND l.error_code IN ('rate_limit_exceeded', 'quota_exceeded', 'concurrency_limit_exceeded', 'provider_capacity_exhausted', 'provider_credential_cooling') THEN 1 ELSE 0 END),0) AS protection_rejected_calls,
                     COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source = 'upstream' AND l.error_code = 'upstream_billing' THEN 1 ELSE 0 END),0) AS billing_error_calls,
                     COALESCE(SUM({cost_col}),0) AS cost_micros

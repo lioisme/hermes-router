@@ -376,6 +376,7 @@ const usageRows = computed(() => detail.value?.usage ?? [])
             :disabled="claimBusy"
             @claim="claimDrop(drop)"
             @view-gates="openGates(drop.title || drop.code, drop.gates)"
+            @reauth="reauthGithub"
           />
         </div>
         <LoadingOverlay :active="dropsHandle.loadedOnce.value && dropsHandle.loading.value" />
@@ -391,7 +392,9 @@ const usageRows = computed(() => detail.value?.usage ?? [])
           <TablePanelSkeleton
             v-if="cardsHandle.phase.value === 'loading'"
             bare
-            :rows="4"
+            :gap="0"
+            :rows="cardPageSize"
+            row-height="two-line"
             :toolbar="false"
           />
           <Empty v-else-if="cardsHandle.error.value" class="py-10">

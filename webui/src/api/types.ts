@@ -2642,6 +2642,9 @@ export interface ProviderDriver {
   /** UNTRIOCTIUM T1(WO-136 令⑦):UA 策略支持集(四值闭集子集;派生单点 =
    *  DriverManifest::supported_ua_strategies,非标准类型恒 [built_in])。 */
   supported_ua_strategies?: Array<'built_in' | 'passthrough' | 'gateway_default' | 'custom'>
+  /** 2026-12-12 业主令③:驱动缺省 UA 档(openapi = gateway_default,
+   *  Locked = built_in)。新建实例初值只吃本字段,禁止用支持集首项猜。 */
+  default_ua_strategy?: 'built_in' | 'passthrough' | 'gateway_default' | 'custom'
   /** WO-156:该驱动能否关闭证书校验(自管 TLS 的驱动 = false)。 */
   tls_verify_supported?: boolean
   /**
@@ -3249,6 +3252,10 @@ export interface RewardGateProgressDto {
   action?: string | null
   progress: RewardProgressDto
   passed: boolean
+  /** 已知未通过/配置错误 → 阻塞领取；领取时校验门槛为 false。 */
+  blocked?: boolean
+  /** 该门槛只在 claim 端点做权威校验（如 GitHub Star）。 */
+  verification_required?: boolean
   error?: string | null
 }
 

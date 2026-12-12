@@ -305,7 +305,8 @@ onMounted(() => {
           <TablePanelSkeleton
             v-if="txHandle.phase.value === 'loading'"
             bare
-            :rows="6"
+            :gap="0"
+            :rows="pageSize"
             :toolbar="false"
           />
           <!-- SPECTRUM D7:错误/空双分 —— 「重试」仅在失败态出现 -->

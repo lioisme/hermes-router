@@ -301,6 +301,10 @@ impl ModelInvoker {
         );
         let conversion = self.gateway_settings.load().protocol_conversion_enabled;
         let route_kind = self.resolve_route_kind(&vm).await;
+        // 2026-12-12 业主令②:媒体链与 chat/images/embeddings 同尺 —— 重撮合
+        // 尝试上限与失败降级不能缺席。
+        let rt = self.routing_runtime().await;
+        let rematch_max = self.gateway_settings.load().rematch_max_attempts;
         let ordered = self.order_routable_by_kind(
             &route_kind,
             vm.id,
@@ -318,6 +322,7 @@ impl ModelInvoker {
         let mut last_leg: Option<LegRef> = None;
         let mut pending: VecDeque<hermes_core_routing::RouteLeg> = ordered.into_iter().collect();
         let mut yielded: Vec<i64> = Vec::new();
+        let mut attempts_consumed: i64 = 0;
         let capacity_deadline = tokio::time::Instant::now()
             + Duration::from_millis(capacity_snapshot.capacity_queue_wait_ms as u64);
         let mut capacity_changed = self.inflight.capacity.subscribe_availability();
@@ -407,6 +412,10 @@ impl ModelInvoker {
                 let physical = pm.to_domain(driver.name());
 
                 for attempt in attempts {
+                    // 2026-12-12 业主令②:单请求出站尝试总数上限（与 chat 同尺）。
+                    if attempts_consumed >= rematch_max {
+                        break 'media_routes;
+                    }
                     let leg = LegRef {
                         physical_model_id: pm.id,
                         channel_id: channel.id,
@@ -428,6 +437,7 @@ impl ModelInvoker {
                             continue;
                         }
                     };
+                    attempts_consumed += 1;
                     let who = AttemptRef {
                         physical_model_id: pm.id,
                         channel_id: channel.id,
@@ -699,6 +709,30 @@ impl ModelInvoker {
                                 .await?;
                                 return Err(ge);
                             }
+                            // 2026-12-12 业主令②:上游责任失败必须喂健康域，媒体链
+                            // 不再「只换腿不降级」。
+                            self.maybe_demote_with_params(
+                                &ge,
+                                &rt,
+                                vm.id,
+                                channel.id,
+                                Some(pm.id),
+                                attempt.endpoint_id,
+                                attempt.credential_id,
+                                cooldown_secs,
+                            )
+                            .await;
+                            let _ = self
+                                .maybe_demote_account(
+                                    &ge,
+                                    &rt,
+                                    channel.id,
+                                    attempt.account_key.as_deref(),
+                                    attempt.credential_id,
+                                    cooldown_secs,
+                                    driver.manifest().error_signals,
+                                )
+                                .await;
                             tracing::warn!(
                                 physical_model_id = pm.id,
                                 channel_id = channel.id,

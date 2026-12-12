@@ -168,7 +168,7 @@ pub struct CallLog {
     /// HYDRARGYUM_V1 D7b(第七十次业主令③ / 审计 V-016):**上游错误原文**。
     ///
     /// 业主令③「管理员在全局用量界面可以看到上游的错误信息」的唯一载体:
-    /// 完整上游 `error` 对象(含供应商私有字段)或非信封体原文的 JSON 形态
+    /// 完整上游 `error` 对象(含提供商私有字段)或非信封体原文的 JSON 形态
     /// (`{"detail": …}`),序列化后原样落库,**不截断**。
     ///
     /// 与 `error_message` 的分工:`error_message` 是**客户端语义位**(平台渲染后
@@ -471,7 +471,7 @@ async fn upsert_dim_rollup_row(
          SELECT d.dim, d.dim_key, l.created_at / 3600 * 3600, l.{rt_name}, l.status, 1, \
                 l.prompt_tokens, l.completion_tokens, l.total_tokens, l.cached_tokens, \
                 l.quote_micros, COALESCE(l.list_micros, 0), \
-                CASE WHEN l.status = 0 AND (l.error_source IN ('client','offer','routing','driver') OR (l.error_source = 'upstream' AND l.http_status BETWEEN 400 AND 499 AND COALESCE(l.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END, \
+                CASE WHEN l.status = 0 AND l.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END, \
                 CASE WHEN l.status = 0 AND l.error_source = 'platform' \
                           AND l.error_code IN ('rate_limit_exceeded', 'quota_exceeded', \
                                                'concurrency_limit_exceeded', \
@@ -1361,7 +1361,7 @@ pub async fn rebuild_rollup(pool: &sqlx::SqlitePool) -> Result<i64, sqlx::Error>
                 COALESCE(physical_model_id, 0), COALESCE(credential_id, 0), status, record_type, \
                 COUNT(*), SUM(prompt_tokens), SUM(completion_tokens), SUM(total_tokens), \
                 SUM(cached_tokens), SUM(quote_micros), \
-                SUM(CASE WHEN status = 0 AND (error_source IN ('client','offer','routing','driver') OR (error_source = 'upstream' AND http_status BETWEEN 400 AND 499 AND COALESCE(error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END), \
+                SUM(CASE WHEN status = 0 AND error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END), \
                 SUM(CASE WHEN status = 0 AND error_source = 'platform' \
                           AND error_code IN ('rate_limit_exceeded', 'quota_exceeded', \
                                              'concurrency_limit_exceeded', \
@@ -1405,7 +1405,7 @@ pub async fn rebuild_rollup(pool: &sqlx::SqlitePool) -> Result<i64, sqlx::Error>
                 MAX(credential_ownership), \
                 COUNT(*), SUM(prompt_tokens), SUM(completion_tokens), SUM(total_tokens), \
                 SUM(cached_tokens), SUM(quote_micros), \
-                SUM(CASE WHEN status = 0 AND (error_source IN ('client','offer','routing','driver') OR (error_source = 'upstream' AND http_status BETWEEN 400 AND 499 AND COALESCE(error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END), \
+                SUM(CASE WHEN status = 0 AND error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END), \
                 SUM(CASE WHEN status = 0 AND error_source = 'platform' \
                           AND error_code IN ('rate_limit_exceeded', 'quota_exceeded', \
                                              'concurrency_limit_exceeded', \
@@ -1573,7 +1573,7 @@ async fn rebuild_dim_rollup_tx(
                         COALESCE(SUM(l.completion_tokens),0), COALESCE(SUM(l.total_tokens),0), \
                         COALESCE(SUM(l.cached_tokens),0), COALESCE(SUM(l.quote_micros),0), \
                         COALESCE(SUM(l.list_micros),0), \
-                        COALESCE(SUM(CASE WHEN l.status = 0 AND (l.error_source IN ('client','offer','routing','driver') OR (l.error_source = 'upstream' AND l.http_status BETWEEN 400 AND 499 AND COALESCE(l.error_code,'') <> 'upstream_billing')) \
+                        COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source IN ('client','offer','routing','driver') \
                                           THEN 1 ELSE 0 END),0), \
                         COALESCE(SUM(CASE WHEN l.status = 0 AND l.error_source = 'platform' \
                                            AND l.error_code IN ('rate_limit_exceeded', \
@@ -1748,7 +1748,7 @@ pub(crate) const ROLLUP_TRIGGER_DDL: &str = "CREATE TRIGGER trg_call_logs_rollup
                    COALESCE(NEW.credential_id, 0), NEW.status, NEW.record_type, 1, \
                    NEW.prompt_tokens, NEW.completion_tokens, NEW.total_tokens, \
                    NEW.cached_tokens, NEW.quote_micros, COALESCE(NEW.list_micros, 0), \
-                   CASE WHEN NEW.status = 0 AND (NEW.error_source IN ('client','offer','routing','driver') OR (NEW.error_source = 'upstream' AND NEW.http_status BETWEEN 400 AND 499 AND COALESCE(NEW.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END, \
+                   CASE WHEN NEW.status = 0 AND NEW.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END, \
                    CASE WHEN NEW.status = 0 AND NEW.error_source = 'platform' \
                              AND NEW.error_code IN ('rate_limit_exceeded', \
                                                     'quota_exceeded', \
@@ -1838,7 +1838,7 @@ pub(crate) const CALL_ROLLUP_TRIGGER_DDL: &str = "CREATE TRIGGER trg_call_logs_c
                    COALESCE(NEW.credential_id, 0), NEW.status, NEW.credential_ownership, 1, \
                    NEW.prompt_tokens, NEW.completion_tokens, NEW.total_tokens, \
                    NEW.cached_tokens, NEW.quote_micros, COALESCE(NEW.list_micros, 0), \
-                   CASE WHEN NEW.status = 0 AND (NEW.error_source IN ('client','offer','routing','driver') OR (NEW.error_source = 'upstream' AND NEW.http_status BETWEEN 400 AND 499 AND COALESCE(NEW.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END, \
+                   CASE WHEN NEW.status = 0 AND NEW.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END, \
                    CASE WHEN NEW.status = 0 AND NEW.error_source = 'platform' \
                              AND NEW.error_code IN ('rate_limit_exceeded', \
                                                     'quota_exceeded', \

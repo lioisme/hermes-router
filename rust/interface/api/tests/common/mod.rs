@@ -790,7 +790,7 @@ pub async fn seed_full(
     seed_full_with_channel(pool, "custom", upstream_base, _strategy, n_physical).await
 }
 
-/// `vendor_name` 决定渠道供应商;接入点一律走渠道 base_url(CHANNEL_V1 §3.1)。
+/// `vendor_name` 决定渠道提供商;接入点一律走渠道 base_url(CHANNEL_V1 §3.1)。
 pub async fn seed_full_with_channel(
     pool: &SqlitePool,
     vendor_name: &str,

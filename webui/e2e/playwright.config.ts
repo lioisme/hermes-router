@@ -187,5 +187,7 @@ export default defineConfig({
     project('j45', 'admin.json', /j45-.*\.spec\.ts/),
     // WO-162 令①③:奖励中心(管理员建卡/建任务 → 用户面可见;admin 态起,页内 loginAs)
     project('j46', 'admin.json', /j46-.*\.spec\.ts/),
+    // 2026-12-12 业主令①⑨:列表骨架统一几何(admin 态)。
+    project('j47', 'admin.json', /j47-.*\.spec\.ts/),
   ],
 })

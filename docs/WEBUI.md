@@ -52,9 +52,10 @@ paths redirect to the current route.
 - **Status is a control, not a label.** Row-level enable/disable uses the shared
   `StatusSwitchCell`; marketing rows call the batch endpoint with a single id.
   Read-only state is reserved for immutable facts.
-- **Health is explicit.** Credential and upstream-model rows show the effective
-  `active/cooling/disabled` state with a reason/cooldown tooltip. Cooling or
-  disabled entities expose a reset action for administrators.
+- **Health is explicit.** Credential and route rows show the effective
+  `active/cooling/open/retired` state with a reason/cooldown tooltip. Cooling or
+  open entities expose a reset action for administrators; retired requires a
+  validated re-enable.
 - **Lists expose the identity first.** Marketing tables show the human title
   first and the generated code second; gate and reward chips render every
   linked entry, with an expandable/detail view for descriptions, progress and
@@ -141,7 +142,10 @@ npm run build
   `TablePanelSkeleton` and `StatCards :loading`. Do not hand-build a skeleton
   outline from bare `Skeleton` blocks; the primitives mirror the real card,
   toolbar, table header, page-size rows and pager. `TablePanelSkeleton` takes
-  `bare` for pages that already render their own card shell.
+  `bare` plus an explicit `gap` (`0`/`3`/`4`) for pages that already render their
+  own card shell. List skeleton rows are `divide-y` (no row gap), `h-9`/`h-12`,
+  header `h-10`, pager `mt-4`. `StackTable` has no loading skeleton;
+  `skeleton_standard.mjs` enforces the single list skeleton.
 - Dense tables declare `data-col-priority="secondary"` for time, channel,
   protocol, counters and notes. Below the stack breakpoint every column stays
   visible in the card (no `More` expander); identity, status, amount and the

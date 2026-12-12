@@ -1679,3 +1679,93 @@ async fn instance_slug_rename_applies_and_conflicts() {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["error"]["code"], "instance_id_conflict");
 }
+
+/// 2026-12-12 / GitHub issue #15:凭据校验链必须应用实例自定义 UA，不能只让
+/// 调用链生效。mock `/models` 记录出站 UA，提交凭据后断言 UA 已到达。
+#[tokio::test]
+async fn credential_validation_applies_instance_custom_user_agent() {
+    let (state, _pool, _dir, mock, _admin, token) = setup().await;
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/provider-instances",
+        &token,
+        Some(json!({
+            "display_name": "UA Instance",
+            "driver_name": "custom",
+            "base_url": mock.base_url,
+            "protocols": ["openai-completions"],
+            "user_agent_strategy": "custom",
+            "user_agent": "hermes-test-client/1.0"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let instance_id = body["provider_instance"]["id"]
+        .as_str()
+        .expect("instance uid")
+        .to_string();
+
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        &format!("/api/v1/admin/provider-instances/{instance_id}/credentials"),
+        &token,
+        Some(json!({ "label": "ua", "api_key": "sk-ua" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let ua = mock.last_user_agent.lock().unwrap().clone();
+    assert_eq!(
+        ua.as_deref(),
+        Some("hermes-test-client/1.0"),
+        "credential validation must use the instance custom UA (issue #15)"
+    );
+}
+
+/// 2026-12-12 业主令⑦:管理端凭证按提交者筛选支持用户名 / 邮箱 / UUID，
+/// 与用户管理搜索同语义；未知标识 = 空集，不退化为不筛选。
+#[tokio::test]
+async fn admin_credential_submitter_filter_accepts_username_email_and_uuid() {
+    let (state, pool, _dir, mock, _admin, token) = setup().await;
+    let (instance_id, _row, _channel) = create_instance(&state, &token, &mock.base_url).await;
+    // 以 Bob 身份提交：submitter_user_id 是提交时定型的不可变事实。
+    let bob = users::register_auto(&pool, "bob-filter", Some("bob-filter@example.com"), "h")
+        .await
+        .unwrap();
+    let bob_token = access_token(&state, &bob.id);
+    let (status, body, _) = call(
+        &state,
+        "POST",
+        &format!("/api/v1/provider-instances/{instance_id}/credentials"),
+        &bob_token,
+        Some(json!({ "label": "filter-me", "api_key": "sk-filter" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    for raw in ["bob-filter", "bob-filter@example.com", bob.id.as_str()] {
+        let (status, body, _) = call(
+            &state,
+            "GET",
+            &format!("/api/v1/admin/provider-credentials?submitter={raw}"),
+            &token,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["total"], 1, "submitter={raw}: {body}");
+        assert_eq!(body["provider_credentials"][0]["submitter_user_id"], bob.id);
+    }
+
+    let (status, body, _) = call(
+        &state,
+        "GET",
+        "/api/v1/admin/provider-credentials?submitter=no-such-user",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["total"], 0);
+}

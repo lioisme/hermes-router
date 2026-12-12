@@ -743,7 +743,7 @@ fn billing_cost_usd(
 }
 
 // NOVA_V1 D4:`protocol_of`(旧 pm 单值行内解析,含空串兜底)随单值列退役
-// —— 出站协议 = 供应商有效集运行时派生 + egress 形参,协议解析单源收敛于
+// —— 出站协议 = 提供商有效集运行时派生 + egress 形参,协议解析单源收敛于
 // `api::protocols`(effective_protocols + serde Protocol)。
 
 #[cfg(test)]

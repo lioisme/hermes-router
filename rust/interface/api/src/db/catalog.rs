@@ -605,7 +605,7 @@ pub async fn uptime_quarters(
         "SELECT virtual_model_id, (created_at / 900) AS day, \
                 COUNT(*) AS calls, \
                 COALESCE(SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END), 0) AS success, \
-                COALESCE(SUM(CASE WHEN status = 0 AND (COALESCE(error_source,'') IN ('client','offer','routing','driver') OR (COALESCE(error_source,'') = 'upstream' AND upstream_status BETWEEN 400 AND 499 AND COALESCE(error_code,'') <> 'upstream_billing')) \
+                COALESCE(SUM(CASE WHEN status = 0 AND COALESCE(error_source,'') IN ('client','offer','routing','driver') \
                     THEN 1 ELSE 0 END), 0) AS client_error_calls, \
                 COALESCE(SUM(CASE WHEN status = 0 AND error_source = 'platform' \
                     AND error_code IN ('rate_limit_exceeded', 'quota_exceeded', \

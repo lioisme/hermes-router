@@ -1,8 +1,12 @@
 //! Confirmed call lifecycle writes and settlement share one bounded writer.
 use crate::router::inflight::{AttemptRef, InflightBegin, InflightState};
-use crate::router::record::{RequestGuard, UsageRecord, UsageResult, UsageSink, UsageStatus};
+use crate::router::record::{
+    DeliveredUsage, RequestGuard, UsageRecord, UsageResult, UsageSink, UsageStatus,
+};
 use crate::usage::SqliteUsageReporter;
 use hermes_core_data::{Outcome, TimeStamp};
+use hermes_router_commerce::billing::{BillingRates, PriceBook, PricingMode, TokenMetering};
+use hermes_router_commerce::wallet::{settlement_payer, Payer};
 use hermes_router_usage_sqlite::call_logs::{CallLog, CredentialOwnership, RecordType};
 use hermes_router_usage_sqlite::call_matches::CallMatchRow;
 use sqlx::{Acquire, Row, SqlitePool};
@@ -26,9 +30,9 @@ enum Write {
     ),
     Finalize(Box<UsageRecord>),
     Cancel(String),
-    // UNQUADQUADIUM 令④⑤:断连径估算收站(已透传字节 → completion 估算值)。
-    // 尽力而为入队;与裸 Cancel 同幂等律(WHERE status IS NULL),先到先落。
-    CancelUsage(String, i64),
+    // 2026-12-12 业主令②:断连径按已交付上游用量收站（实际 usage 槽优先，
+    // 否则请求体/已透传字节估算）。尽力而为入队；与裸 Cancel 同幂等律。
+    CancelUsage(String, DeliveredUsage),
     Flush,
     Shutdown,
 }
@@ -234,11 +238,11 @@ impl UsageSink for SqliteUsageSink {
     async fn finalize(&self, record: UsageRecord) -> UsageResult {
         self.send(Write::Finalize(Box::new(record))).await
     }
-    fn cancel_with_usage(&self, request_id: &str, completion_tokens: i64) {
+    fn cancel_with_usage(&self, request_id: &str, usage: DeliveredUsage) {
         // 尽力而为(try_send,禁在 Drop 径 await/生成任务);终态更新幂等,
         // 丢失不丢行,不计入 usage_dropped。
         let _ = self.tx.try_send(Message {
-            write: Write::CancelUsage(request_id.into(), completion_tokens),
+            write: Write::CancelUsage(request_id.into(), usage),
             ack: None,
         });
     }
@@ -265,11 +269,93 @@ impl UsageSink for SqliteUsageSink {
     }
 }
 
+/// `price_versions.price_json` → 冻结价格书 + 模型档位。缺字段 = 0（与旧
+/// 台账默认同义）；非法 JSON = None（宁可不收，不凭空造钱）。
+fn price_book_from_snapshot(raw: &str) -> Option<(PriceBook, String)> {
+    #[derive(serde::Deserialize)]
+    struct Snapshot {
+        #[serde(default)]
+        pricing_mode: String,
+        #[serde(default)]
+        input_price: i64,
+        #[serde(default)]
+        output_price: i64,
+        #[serde(default)]
+        cache_price: i64,
+        #[serde(default)]
+        cache_write_price: i64,
+        #[serde(default)]
+        price_per_request_micros: i64,
+        #[serde(default = "one_ppm")]
+        sale_multiplier_ppm: i64,
+        #[serde(default = "one_ppm")]
+        purchase_multiplier_ppm: i64,
+        #[serde(default)]
+        model_tier: String,
+    }
+    fn one_ppm() -> i64 {
+        1_000_000
+    }
+    let s: Snapshot = serde_json::from_str(raw).ok()?;
+    let rates = BillingRates {
+        input_per_mtok: s.input_price,
+        output_per_mtok: s.output_price,
+        cache_per_mtok: s.cache_price,
+        cache_write_per_mtok: s.cache_write_price,
+        pricing_mode: PricingMode::parse(&s.pricing_mode).unwrap_or_default(),
+        price_per_request_micros: s.price_per_request_micros,
+    };
+    Some((
+        PriceBook {
+            base: rates,
+            sale_multiplier_ppm: s.sale_multiplier_ppm,
+            purchase_multiplier_ppm: s.purchase_multiplier_ppm,
+        },
+        s.model_tier,
+    ))
+}
+
+/// 旧行无 `price_version_id` 时的回退价格书（读取平台模型当前价）。
+/// 生产新行始终带冻结快照；回退只服务迁移前/存量行，避免断连计费凭空清零。
+async fn current_price_book(
+    conn: &mut sqlx::SqliteConnection,
+    id: i64,
+) -> Result<Option<(PriceBook, String)>, sqlx::Error> {
+    let Some(row) = sqlx::query(
+        "SELECT pricing_mode, input_price, output_price, cache_price, \
+                cache_write_price, price_per_request_micros, \
+                sale_multiplier_ppm, purchase_multiplier_ppm, model_tier \
+         FROM virtual_models WHERE id=?",
+    )
+    .bind(id)
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let mode: String = row.try_get("pricing_mode")?;
+    Ok(Some((
+        PriceBook {
+            base: BillingRates {
+                input_per_mtok: row.try_get("input_price")?,
+                output_per_mtok: row.try_get("output_price")?,
+                cache_per_mtok: row.try_get("cache_price")?,
+                cache_write_per_mtok: row.try_get("cache_write_price")?,
+                pricing_mode: PricingMode::parse(&mode).unwrap_or_default(),
+                price_per_request_micros: row.try_get("price_per_request_micros")?,
+            },
+            sale_multiplier_ppm: row.try_get("sale_multiplier_ppm")?,
+            purchase_multiplier_ppm: row.try_get("purchase_multiplier_ppm")?,
+        },
+        row.try_get("model_tier")?,
+    )))
+}
+
 async fn interrupt(
     conn: &mut sqlx::SqliteConnection,
     id: Option<&str>,
     code: &str,
-    completion_tokens: Option<i64>,
+    delivered: Option<DeliveredUsage>,
 ) -> Result<(), sqlx::Error> {
     let now = hermes_core_primitives::time::now_epoch();
     sqlx::query("INSERT INTO call_matches(request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,producer_user_id,upstream_status,outcome,failure_class,error_detail,started_at,elapsed_ms,created_at) SELECT request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,user_id,upstream_status,'failed',?,NULL,started_at,MAX(0,?-started_at)*1000,? FROM call_logs WHERE record_type='production' AND status IS NULL AND (? IS NULL OR request_id=?) ON CONFLICT(request_id,attempt_no) DO NOTHING")
@@ -283,10 +369,8 @@ async fn interrupt(
     };
     // UNQUADQUADIUM 令④⑤:终态行必须带明确 HTTP 码 —— 客户端断连 = 200
     // (流式行「200 已建立」的落定码语义,record.rs 流式边界判例);平台关停
-    // 清扫 = 503。断连径另带已透传字节的 completion 估算(尽力而为;prompt
-    // 无事实不估,保持 0 + usage_estimated=1 的诚实位)。
+    // 清扫 = 503。
     let http_status: i64 = if cancelled { 200 } else { 503 };
-    let completion = completion_tokens.unwrap_or(0);
     // WO-150 T1/T2(业主令②③⑦):own 单行化 + 改判先于终态 —— 凭证提交者==
     // 调用者(经 provider_credentials 回查)判 own:消费行改判 `own`,该请求的
     // 生产行(只可能是更早的失败尝试)删除,轨迹已在 call_matches。改判必须
@@ -305,6 +389,176 @@ async fn interrupt(
         .bind(id).bind(id).execute(&mut *conn).await?;
     sqlx::query("DELETE FROM call_logs WHERE record_type='production' AND (? IS NULL OR request_id=?) AND EXISTS (SELECT 1 FROM call_logs c WHERE c.request_id=call_logs.request_id AND c.record_type='consumption' AND EXISTS (SELECT 1 FROM provider_credentials pc WHERE pc.channel_credential_id=c.credential_id AND pc.submitter_user_id=c.caller_user_id))")
         .bind(id).bind(id).execute(&mut *conn).await?;
+
+    // 2026-12-12 业主令②:成功响应已建立、客户端中途断开 ⇒ 已交付的上游用量
+    // 仍产生支出与生产者收入。实际 usage 槽优先；否则 prompt/completion 由网关
+    // 估算并标 `usage_estimated=1`。裸 Cancel/关停/own/无冻结价格书 = 零计费。
+    if cancelled {
+        if let (Some(request_id), Some(usage)) = (id, delivered.filter(DeliveredUsage::is_billable))
+        {
+            let row = sqlx::query(
+                "SELECT user_id, virtual_model_id, price_version_id, credential_ownership \
+                 FROM call_logs WHERE request_id=? AND record_type='consumption' \
+                 AND status IS NULL LIMIT 1",
+            )
+            .bind(request_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+            if let Some(row) = row {
+                let own = row
+                    .try_get::<Option<String>, _>("credential_ownership")?
+                    .as_deref()
+                    == Some("own");
+                let price_version_id = row.try_get::<Option<i64>, _>("price_version_id")?;
+                let virtual_model_id: Option<i64> = row.try_get("virtual_model_id")?;
+                let snapshot: Option<String> = match price_version_id {
+                    Some(vid) => {
+                        sqlx::query_scalar("SELECT price_json FROM price_versions WHERE id=?")
+                            .bind(vid)
+                            .fetch_optional(&mut *conn)
+                            .await?
+                    }
+                    None => None,
+                };
+                let quote = match snapshot.as_deref().and_then(price_book_from_snapshot) {
+                    Some(q) => Some(q),
+                    None => match virtual_model_id {
+                        Some(vm_id) => current_price_book(conn, vm_id).await?,
+                        None => None,
+                    },
+                };
+                if !own {
+                    if let Some((book, tier)) = quote {
+                        let metering = TokenMetering {
+                            prompt: usage.prompt,
+                            completion: usage.completion,
+                            cached: 0,
+                            cache_write: 0,
+                            cache_write_1h: 0,
+                        };
+                        let q = hermes_router_commerce::billing::quote_micros(&metering, &book);
+                        let user_id: String = row
+                            .try_get::<Option<String>, _>("user_id")?
+                            .unwrap_or_default();
+                        let producer = sqlx::query(
+                            "SELECT user_id FROM call_logs WHERE request_id=? \
+                             AND record_type='production' AND status IS NULL \
+                             ORDER BY attempt_no DESC LIMIT 1",
+                        )
+                        .bind(request_id)
+                        .fetch_optional(&mut *conn)
+                        .await?
+                        .and_then(|p| p.try_get::<Option<String>, _>("user_id").ok().flatten())
+                        .filter(|u| !u.is_empty());
+                        let payer = match settlement_payer(&tier) {
+                            Payer::User => "user",
+                            Payer::Platform => "platform",
+                        };
+                        let payee = if producer.is_some() {
+                            "user"
+                        } else {
+                            "platform"
+                        };
+                        let estimated: i64 = i64::from(usage.estimated);
+                        sqlx::query(
+                            "UPDATE call_logs SET phase=NULL,status=0,finished_at=?,created_at=?, \
+                             duration_ms=MAX(0,?-started_at)*1000,error_code=?,error_message=?, \
+                             error_source=?,usage_estimated=?,prompt_tokens=MAX(prompt_tokens,?), \
+                             completion_tokens=MAX(completion_tokens,?), \
+                             total_tokens=MAX(total_tokens,?),http_status=?, \
+                             list_micros=?,quote_micros=?,settlement_status='unsettled', \
+                             payer_kind=?,payee_kind=? \
+                             WHERE request_id=? AND record_type='consumption' AND status IS NULL",
+                        )
+                        .bind(now)
+                        .bind(now)
+                        .bind(now)
+                        .bind(code)
+                        .bind(message)
+                        .bind(source)
+                        .bind(estimated)
+                        .bind(usage.prompt)
+                        .bind(usage.completion)
+                        .bind(usage.prompt + usage.completion)
+                        .bind(http_status)
+                        .bind(q.list_micros)
+                        .bind(q.sale_micros)
+                        .bind(payer)
+                        .bind(payee)
+                        .bind(request_id)
+                        .execute(&mut *conn)
+                        .await?;
+                        sqlx::query(
+                            "UPDATE call_logs SET phase=NULL,status=0,finished_at=?,created_at=?, \
+                             duration_ms=MAX(0,?-started_at)*1000,error_code=?,error_message=?, \
+                             error_source=?,usage_estimated=?,prompt_tokens=MAX(prompt_tokens,?), \
+                             completion_tokens=MAX(completion_tokens,?), \
+                             total_tokens=MAX(total_tokens,?),http_status=?, \
+                             list_micros=?,quote_micros=?,settlement_status='unsettled', \
+                             payer_kind='platform',payee_kind=? \
+                             WHERE request_id=? AND record_type='production' AND status IS NULL",
+                        )
+                        .bind(now)
+                        .bind(now)
+                        .bind(now)
+                        .bind(code)
+                        .bind(message)
+                        .bind(source)
+                        .bind(estimated)
+                        .bind(usage.prompt)
+                        .bind(usage.completion)
+                        .bind(usage.prompt + usage.completion)
+                        .bind(http_status)
+                        .bind(q.list_micros)
+                        .bind(q.purchase_micros)
+                        .bind(payee)
+                        .bind(request_id)
+                        .execute(&mut *conn)
+                        .await?;
+                        let intent = crate::usage::settlement::ChargeIntent {
+                            request_id: request_id.to_string(),
+                            user_id,
+                            virtual_model_id,
+                            total_tokens: usage.prompt + usage.completion,
+                            sale_quote_micros: q.sale_micros,
+                            payer_kind: payer.to_string(),
+                            payee_kind: payee.to_string(),
+                            producer: producer.map(|user_id| {
+                                crate::usage::settlement::ProducerIntent {
+                                    user_id,
+                                    quote_micros: q.purchase_micros,
+                                }
+                            }),
+                            producer_receivable_micros: q.purchase_micros,
+                            billable: true,
+                            created_at: now,
+                        };
+                        let payload = serde_json::to_string(&intent).map_err(|e| {
+                            sqlx::Error::Protocol(format!("charge intent encode failed: {e}"))
+                        })?;
+                        hermes_router_commerce::settlement::enqueue_tx(
+                            &mut *conn,
+                            hermes_router_commerce::settlement::NewIntent {
+                                event_id: request_id,
+                                event_type: "usage_charge",
+                                subject_user_id: &intent.user_id,
+                                amount_micros: q.sale_micros.max(0),
+                                payload: &payload,
+                                now,
+                            },
+                        )
+                        .await?;
+                        return Ok(());
+                    }
+                    tracing::warn!(
+                        request_id,
+                        "client disconnect has delivered usage but no frozen price book; recording zero value"
+                    );
+                }
+            }
+        }
+    }
+
     // CALL_LEDGER_DECOUPLE_V1: interruption releases the hold through the same
     // durable intent lane as normal settlement; the call writer touches no
     // wallet table. `INSERT OR IGNORE` keeps a previously enqueued charge
@@ -314,6 +568,7 @@ async fn interrupt(
         SELECT request_id,'usage_release',json_object('request_id',request_id),'pending',0,?,COALESCE(user_id,''),0,?,? \
         FROM call_logs WHERE record_type='consumption' AND credential_ownership='other' AND status IS NULL AND (? IS NULL OR request_id=?)")
         .bind(now).bind(now).bind(now).bind(id).bind(id).execute(&mut *conn).await?;
+    let completion = delivered.map_or(0, |u| u.completion);
     sqlx::query("UPDATE call_logs SET phase=NULL,status=0,finished_at=?,created_at=?,duration_ms=MAX(0,?-started_at)*1000,error_code=?,error_message=?,error_source=?,usage_estimated=1,completion_tokens=MAX(completion_tokens,?),total_tokens=MAX(total_tokens,?),http_status=?,list_micros=0,quote_micros=0,settlement_status='zero_value',payer_kind=CASE WHEN credential_ownership='own' THEN 'none' ELSE payer_kind END,payee_kind=CASE WHEN credential_ownership='own' THEN 'none' ELSE payee_kind END WHERE status IS NULL AND (? IS NULL OR request_id=?)")
         .bind(now).bind(now).bind(now).bind(code).bind(message).bind(source).bind(completion).bind(completion).bind(http_status).bind(id).bind(id).execute(&mut *conn).await?;
     Ok(())
@@ -500,8 +755,8 @@ async fn write_tx(
         Write::Cancel(id) => {
             interrupt(tx, Some(&id), "client_disconnected", None).await?;
         }
-        Write::CancelUsage(id, completion) => {
-            interrupt(tx, Some(&id), "client_disconnected", Some(completion)).await?;
+        Write::CancelUsage(id, usage) => {
+            interrupt(tx, Some(&id), "client_disconnected", Some(usage)).await?;
         }
         Write::Shutdown => {
             interrupt(tx, None, "interrupted", None).await?;
@@ -1352,7 +1607,14 @@ mod batch_tests {
         let user = crate::tests_support::seed_user(&pool).await;
         let (batch, acks): (Vec<_>, Vec<_>) = [
             begin("disc-est", &user),
-            Write::CancelUsage("disc-est".into(), 512),
+            Write::CancelUsage(
+                "disc-est".into(),
+                DeliveredUsage {
+                    prompt: 0,
+                    completion: 512,
+                    estimated: true,
+                },
+            ),
             Write::Flush,
         ]
         .into_iter()
@@ -1382,6 +1644,93 @@ mod batch_tests {
             row.6, "zero_value",
             "disconnect settles at zero (unchanged)"
         );
+    }
+
+    /// 2026-12-12 业主令②:成功响应已建立后客户端断开 ⇒ 已交付用量仍产生
+    /// 用户支出（charge intent）与台账金额，不再一刀切 zero_value。
+    #[tokio::test]
+    async fn cancel_usage_bills_delivered_usage_with_frozen_price_book() {
+        let (pool, _dir) = crate::tests_support::test_pool().await;
+        let user = crate::tests_support::seed_user(&pool).await;
+        let (batch, acks): (Vec<_>, Vec<_>) = [begin("disc-billed", &user), Write::Flush]
+            .into_iter()
+            .map(message)
+            .unzip();
+        write_batch(&pool, batch).await;
+        for ack in acks {
+            ack.await.unwrap().unwrap();
+        }
+        let price_json = r#"{
+            "pricing_mode":"per_token",
+            "input_price":1000000,
+            "output_price":2000000,
+            "cache_price":0,
+            "cache_write_price":0,
+            "price_per_request_micros":0,
+            "sale_multiplier_ppm":1000000,
+            "purchase_multiplier_ppm":1000000,
+            "model_tier":"standard"
+        }"#;
+        let vid: i64 = sqlx::query_scalar(
+            "INSERT INTO price_versions \
+             (scope,scope_id,version,price_json,effective_at,created_by,reason,created_at) \
+             VALUES ('platform_model',42,1,?,? ,NULL,'test',?) RETURNING id",
+        )
+        .bind(price_json)
+        .bind(0_i64)
+        .bind(0_i64)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE call_logs SET price_version_id=? \
+             WHERE request_id='disc-billed'",
+        )
+        .bind(vid)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (batch, acks): (Vec<_>, Vec<_>) = [
+            Write::CancelUsage(
+                "disc-billed".into(),
+                DeliveredUsage {
+                    prompt: 100,
+                    completion: 200,
+                    estimated: false,
+                },
+            ),
+            Write::Flush,
+        ]
+        .into_iter()
+        .map(message)
+        .unzip();
+        write_batch(&pool, batch).await;
+        for ack in acks {
+            ack.await.unwrap().unwrap();
+        }
+        let row: (i64, i64, i64, String, i64, i64) = sqlx::query_as(
+            "SELECT status,list_micros,quote_micros,settlement_status, \
+                    prompt_tokens,completion_tokens \
+             FROM call_logs WHERE request_id='disc-billed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row.0, 0, "client disconnect remains a failure row");
+        assert!(row.1 > 0, "delivered usage keeps list price");
+        assert!(row.2 > 0, "delivered usage keeps sale quote");
+        assert_eq!(row.3, "unsettled", "charge intent owns settlement");
+        assert_eq!((row.4, row.5), (100, 200));
+        let outbox: (String, i64) = sqlx::query_as(
+            "SELECT event_type,amount_micros FROM settlement_outbox \
+             WHERE event_id='disc-billed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(outbox.0, "usage_charge");
+        assert!(outbox.1 > 0, "charge amount follows the frozen sale quote");
     }
 
     #[tokio::test]

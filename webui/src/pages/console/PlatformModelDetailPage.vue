@@ -45,7 +45,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -65,7 +64,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { BatchToolbar, NumberInput, PagerBar, RowActions, StackTable } from '@/lib/components'
+import { BatchToolbar, NumberInput, PagerBar, RowActions, StackTable, TablePanelSkeleton } from '@/lib/components'
 import { useClientPager } from '@/composables/useClientPager'
 import { batchErrorLabel } from '@/lib/batchErrorLabel'
 import { notifyBatchResult, notifyError, notifyErrorText, notifySuccess } from '@/lib/notify'
@@ -456,16 +455,13 @@ async function runRouteBatch(kind: 'enable' | 'disable' | 'delete'): Promise<voi
             <span class="font-mono tabular-nums" data-testid="model-capacity-limit">{{ model.capacity_limit === 0 ? t('virtualModels.capacityUnlimited') : formatNumber(model.capacity_limit) }}</span>
           </KvRow>
         </template>
-        <div
+        <TablePanelSkeleton
           v-if="routesHandle.phase.value === 'loading'"
-          class="flex flex-col gap-2"
-        >
-          <Skeleton
-            v-for="i in 3"
-            :key="i"
-            class="h-10"
-          />
-        </div>
+          bare
+          :gap="0"
+          :rows="routePageSize"
+          :toolbar="false"
+        />
         <Empty
           v-else-if="routes.length === 0"
           class="py-10"

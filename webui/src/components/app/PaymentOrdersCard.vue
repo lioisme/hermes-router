@@ -14,7 +14,7 @@ import { formatDateTime } from '@/lib/format'
 import { remainingLabel } from '@/lib/domain/payment'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { useCountdown } from '@/composables/useCountdown'
-import { FilterBar, LoadingOverlay, PagerBar, StackTable, TruncatedText } from '@/lib/components'
+import { FilterBar, LoadingOverlay, PagerBar, StackTable, TablePanelSkeleton, TruncatedText } from '@/lib/components'
 import { COL } from '@/lib/columns'
 import { useUiStore } from '@/stores/ui'
 import { Badge } from '@/components/ui/badge'
@@ -22,7 +22,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   TableBody,
   TableCell,
@@ -149,7 +148,13 @@ onMounted(() => void loadOrders())
         </Select>
       </FilterBar>
 
-      <Skeleton v-if="!loadedOnce && loading" class="h-24" />
+      <TablePanelSkeleton
+        v-if="!loadedOnce && loading"
+        bare
+        :gap="4"
+        :rows="pageSize"
+        :toolbar="true"
+      />
       <Empty v-else-if="!orders.length">
         <EmptyHeader>
           <EmptyTitle>{{ t('payment.myOrdersEmpty') }}</EmptyTitle>

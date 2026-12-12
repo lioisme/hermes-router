@@ -100,7 +100,7 @@ pub enum GroupDim {
     /// `vendor_model_id` 事实 —— pm_name_snapshot 快照/JOIN,名称读取时投影)。
     /// **语义 = 训练/发布作者**。FERRUM_V1 D3:
     /// 供给厂商维(旧 `GroupDim::Vendor`,渠道→vendors 名表)随 vendors 表退役 ——
-    /// 「模型厂商 ≠ 供应商」的判断面上只剩本维。
+    /// 「模型厂商 ≠ 提供商」的判断面上只剩本维。
     ModelVendor,
     /// 入口端点(明细轨,request_path)
     Endpoint,
@@ -424,12 +424,13 @@ pub(crate) const IDENTITY_TEMP_TABLE: &str = "wo152_identity_map";
 /// 成功率/指标聚合 SQL 片段单源(D2.6;报表轨 = rollup,calls 为行计数之和;
 /// status 整型化后唯一表达式,1 = success)。
 ///
-/// **UNHEXHEXIUM_V1 W7(令③)口径改判**:「理应失败」的调用**不进入任何统计
-/// 范畴**——`calls` 输出 = 有效调用(calls − client_error_calls −
-/// protection_rejected_calls − billing_error_calls);Token 只计成功行
-/// (`status = 1`)。`client_error_calls` 的写侧判据已扩展为**请求侧预期失败
-/// 全集**(client/offer/routing/driver + 上游 4xx 请求拒绝,见触发器),列名
-/// 沿用历史(兼容存量读面),语义 = `request_error_calls`。
+/// **UNHEXHEXIUM_V1 W7(令③)口径 + 2026-12-12 业主令②改判**:「理应失败」
+/// 的调用**不进入任何统计范畴**——`calls` 输出 = 有效调用(calls −
+/// client_error_calls − protection_rejected_calls − billing_error_calls);
+/// Token 只计成功行(`status = 1`)。`client_error_calls` 判据 = **责任域**
+/// `error_source IN ('client','offer','routing','driver')`，不再按上游 4xx
+/// 状态区间扣除（容量/配额/凭据 4xx 是上游责任，必须进入分母）。列名沿用
+/// 历史（兼容存量读面），语义 = `request_error_calls`。
 /// 成功率分母 = 有效调用;零分母 ⇒ null(无网关责任样本)。
 const AGG_METRICS: &str = "COALESCE(SUM({p}.calls),0) - COALESCE(SUM({p}.client_error_calls),0) \
        - COALESCE(SUM({p}.protection_rejected_calls),0) \
@@ -1049,13 +1050,11 @@ impl UsageSpec {
         if let Some(src) = self.dims.error_source {
             f.cond("l.error_source = ?", Some(Bind::Text(src.to_string())));
         }
-        // UNHEXHEXIUM_V1 W7(令③):有效调用口径 —— 默认排除「理应失败」噪音
-        // (client/offer/routing/driver + 上游 4xx 请求拒绝);失败筛选面自动 All。
+        // UNHEXHEXIUM_V1 W7(令③)+ 2026-12-12 令②:有效调用口径 —— 默认排除
+        // 「理应失败」噪音(client/offer/routing/driver 责任域);失败筛选面自动 All。
         if self.outcome_scope == OutcomeScope::Effective {
             f.cond(
-                "NOT (l.status = 0 AND (COALESCE(l.error_source,'') IN ('client','offer','routing','driver') \
-                 OR (COALESCE(l.error_source,'') = 'upstream' AND l.upstream_status BETWEEN 400 AND 499 \
-                     AND COALESCE(l.error_code,'') <> 'upstream_billing')))",
+                "NOT (l.status = 0 AND COALESCE(l.error_source,'') IN ('client','offer','routing','driver'))",
                 None,
             );
         }
@@ -1551,7 +1550,7 @@ impl UsageSpec {
                  FROM ( \
                    SELECT l.*, l.quote_micros AS cost_micros, 1 AS calls, \
                      (CASE WHEN l.status = 1 THEN 1 ELSE 0 END) AS success_count, \
-                     (CASE WHEN {deduct} = 1 AND l.status = 0 AND (COALESCE(l.error_source,'') IN ('client','offer','routing','driver') OR (COALESCE(l.error_source,'') = 'upstream' AND l.upstream_status BETWEEN 400 AND 499 AND COALESCE(l.error_code,'') <> 'upstream_billing')) THEN 1 ELSE 0 END) \
+                     (CASE WHEN {deduct} = 1 AND l.status = 0 AND COALESCE(l.error_source,'') IN ('client','offer','routing','driver') THEN 1 ELSE 0 END) \
                        AS client_error_calls, \
                      (CASE WHEN {deduct} = 1 AND l.status = 0 AND l.error_source = 'platform' \
                            AND l.error_code IN ({codes}) THEN 1 ELSE 0 END) \

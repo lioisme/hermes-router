@@ -34,7 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { BatchToolbar, KvRow, PagerBar, RowActions, StackTable, LoadingOverlay, TruncatedText } from '@/lib/components'
+import { BatchToolbar, KvRow, PagerBar, RowActions, StackTable, LoadingOverlay, TablePanelSkeleton, TruncatedText } from '@/lib/components'
 import { MorphIcon } from 'morphicons/vue'
 import { BarChart3, EyeOff, Pencil, Plus, Send, Trash2 } from 'lucide'
 import { DIALOG_WIDTH } from '@/lib/dialog'
@@ -259,7 +259,14 @@ async function runBatchDelete(): Promise<void> {
 
     <Card>
       <CardContent class="relative">
-        <Empty v-if="!q.isPending.value && rows.length === 0" class="py-10">
+        <TablePanelSkeleton
+          v-if="q.isPending.value"
+          bare
+          :gap="0"
+          :rows="annPageSize"
+          :toolbar="false"
+        />
+        <Empty v-else-if="rows.length === 0" class="py-10">
           <EmptyHeader>
             <EmptyTitle>{{ t('announcement.adminEmpty') }}</EmptyTitle>
           </EmptyHeader>
@@ -271,7 +278,7 @@ async function runBatchDelete(): Promise<void> {
           @action="(kind) => { if (kind === 'delete') void runBatchDelete() }"
           @clear="batch.clear()"
         />
-        <StackTable :loading="q.isPending.value">
+        <StackTable>
           <TableHeader>
             <TableRow>
               <!-- WO-120 令④:公告 = 可管理表 ⇒ 多选 -->

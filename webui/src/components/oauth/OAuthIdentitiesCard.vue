@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import TruncatedText from '@/components/app/TruncatedText.vue'
 import { FilterBar, StackTable } from '@/lib/components'
 import { COL } from '@/lib/columns'
@@ -47,7 +48,6 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
-import { Skeleton } from '@/components/ui/skeleton'
 import PasswordInput from '@/components/app/PasswordInput.vue'
 import { useZodForm } from '@/composables/useZodForm'
 import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
@@ -148,9 +148,13 @@ async function confirmLink(): Promise<void> {
       </CardTitle>
     </CardHeader>
     <CardContent class="flex flex-col gap-3">
-      <Skeleton
+      <TablePanelSkeleton
         v-if="firstLoad"
-        class="h-16"
+        bare
+        :gap="3"
+        :rows="4"
+        :toolbar="false"
+        :pager="false"
       />
       <Empty
         v-else-if="oauth.error.value && !displayRows.length"

@@ -273,12 +273,18 @@ async fn build_channel_credential(
     let base_url = crate::db::provider_instances::derived_base_url(&app.pool, instance.channel_id)
         .await?
         .unwrap_or_default();
+    // issue #15 根因：校验链必须与调用链共用实例 UA 解析，不能写死空串。
+    let user_agent = manifest.map_or_else(String::new, |m| {
+        let strategy = hermes_core_drivers::UaStrategy::parse(&instance.user_agent_strategy)
+            .unwrap_or_else(|| m.default_ua_strategy());
+        m.resolve_instance_user_agent(strategy, &instance.user_agent, "")
+    });
     let mut cred = hermes_core_drivers::ChannelCredential {
         proxy_url: None,
         // CALIFORNIUM_V1 D7:快照列退役 —— 验证基址 = 首个启用接入点派生
         base_url,
         api_key: secret.to_string(),
-        user_agent: String::new(),
+        user_agent,
         vendor_config,
         signing: None,
         envelope: None,
@@ -1292,8 +1298,10 @@ struct AdminCredentialsQuery {
     /// DUBNIUM_V1 D4:实例专业 ID(Query 同轨换 TEXT)。
     #[serde(default)]
     instance_uid: Option<String>,
+    /// 2026-12-12 业主令⑦:提交者筛选 = 用户名 / 邮箱 / UUID(单一输入框,
+    /// 与用户管理搜索同语义;解析单源 = 身份域 `resolve_identifier`)。
     #[serde(default)]
-    submitter_user_id: Option<String>,
+    submitter: Option<String>,
     /// WO-123 令⑨:分页(用户/管理端列表同轨;缺省 page=1、page_size=20)。
     #[serde(default)]
     page: Option<i64>,
@@ -1340,11 +1348,31 @@ async fn list_all_credentials(
         ),
         None => None,
     };
+    let submitter_id = match q
+        .submitter
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(raw) => {
+            match hermes_router_account::store::resolve_identifier(&app.pool, raw).await? {
+                Some(id) => Some(id),
+                // 未知用户 = 空集，不退化为「不筛选」。
+                None => {
+                    return Ok(Json(json!({
+                        "provider_credentials": [],
+                        "total": 0,
+                    })))
+                }
+            }
+        }
+        None => None,
+    };
     let (page_size, offset) = cred_page_window(&app.pool, q.page, q.page_size).await?;
     let (rows, total) = provider_credentials::list_admin_filtered_paged(
         &app.pool,
         instance_row_id,
-        q.submitter_user_id.as_deref(),
+        submitter_id.as_deref(),
         page_size,
         offset,
     )

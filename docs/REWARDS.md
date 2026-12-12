@@ -77,16 +77,20 @@ their id, code, title, kind, params, progress and `known` flag. Clients should
 render the specific unmet condition rather than a generic "not eligible".
 
 Some facts can only be checked against an external service at claim time (for
-example GitHub Star). The task/drop list marks such a gate with
-`verification_required: true` when the user has a **usable** binding token
-(present and decryptable); the claim button stays available and the claim
-endpoint performs the authoritative check. Without a usable token the gate is
-blocked and the UI points the user to `action: "binding_token"`, which now means
-"re-authorize with the provider" rather than "inspect a token". A missing,
-expired, revoked or unreadable token is treated as stale binding material: the
-bad row is cleared and the user is sent through the provider login again. The
-claim response never surfaces a raw token/decryption error. A known failed gate
-always blocks; `claimable` is never true in that case.
+example GitHub Star). Such a gate is marked `verification_required: true` and
+stays **clickable** in the task/drop list regardless of whether a binding token
+is currently usable; the claim endpoint performs the authoritative check. A
+missing or unreadable token returns the actionable 409
+`oauth_binding_reauth_required`, and the client offers
+`action: "binding_token"` ("re-authorize with the provider"). Only a known
+failed gate, a disabled/unknown gate, or an invalid configuration blocks
+`claimable`.
+
+GitHub API status is interpreted conservatively: 401 invalidates the stored
+token (clear it and re-authorize); 403/429 are rate-limit/risk/permission
+responses and leave the token intact, returning the retryable 502
+`reward_star_check_failed`; 404 means "not starred"; 204 means "starred". The
+claim response never surfaces a raw token/decryption error.
 
 ## Validation
 

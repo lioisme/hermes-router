@@ -315,7 +315,7 @@ async fn apogee_vendor_group_no_longer_500() {
     );
     assert_eq!(body["group_by"], "channel");
 
-    // 有数据态:归因到渠道两桶(渠道维 = 供应商维退役后的代表维)
+    // 有数据态:归因到渠道两桶(渠道维 = 提供商维退役后的代表维)
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     sqlx::query(
         "WITH wo121_fixture(f0,f1,f2,f3,f4,f5,f6,f7,f8) AS (VALUES ('v-1', ?, ?, ?, ?, 1234, 1234, 1, ?)) INSERT INTO call_logs (request_id,user_id,virtual_model_id,channel_id,physical_model_id,quote_micros,list_micros,status,created_at,record_type,attempt_no,started_at,started_at_source,finished_at,settlement_ref) SELECT f0,f1,f2,f3,f4,f5,f6,f7,f8,'consumption',0,f8,'unknown',f8,NULL FROM wo121_fixture",

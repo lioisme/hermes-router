@@ -21,6 +21,7 @@ import { providerName } from '@/lib/domain/driverLabels'
 import { COL } from '@/lib/columns'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { BatchToolbar, CapacityStatus, DriverIcon, DriverWebsiteLink, FilterBar, HealthBadge, KeyPlaintextDialog, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, PagerBar, RowActions, SearchInput, StackTable, TruncatedText, UpstreamOAuthFlowPanel } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import PasswordInput from '@/components/app/PasswordInput.vue'
 import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
 import { PAGE_SIZE_DEFAULT } from '@/lib/list'
@@ -85,7 +86,7 @@ const credTotal = computed(() => credentialsHandle.data.value?.total ?? 0)
 const credentialsHandle = useAsyncData(
   () => providerInstancesApi.allCredentialsPaged({
     instance_uid: effectiveInstance.value ?? undefined,
-    submitter_user_id: filterSubmitter.value.trim() || undefined,
+    submitter: filterSubmitter.value.trim() || undefined,
     page: credPage.value,
     page_size: credPageSize.value,
   }),
@@ -522,7 +523,7 @@ async function runBatch(op: BatchOp) {
         </Select>
         <SearchInput
           v-model="filterSubmitter"
-          :placeholder="t('provider.filterSubmitter')"
+          :placeholder="t('users.searchPlaceholder')"
           width="w-full sm:w-56"
         />
         <!-- SEABORGIUM_V1 D10(令⑩):独立刷新按钮移除(筛选/批量提交后自动 reload) -->
@@ -542,9 +543,13 @@ async function runBatch(op: BatchOp) {
         @action="runBatch"
         @clear="batch.clear()"
       />
-      <div v-if="!credentialsHandle.loadedOnce.value && credentialsHandle.phase.value === 'loading'" class="flex flex-col gap-2">
-        <Skeleton v-for="i in PAGE_SIZE_DEFAULT" :key="i" class="h-10" />
-      </div>
+      <TablePanelSkeleton
+        v-if="!credentialsHandle.loadedOnce.value && credentialsHandle.phase.value === 'loading'"
+        bare
+        :gap="3"
+        :rows="PAGE_SIZE_DEFAULT"
+        :toolbar="false"
+      />
       <Empty v-else-if="credentialsHandle.phase.value === 'error'">
         <EmptyHeader>
           <EmptyMedia variant="icon">

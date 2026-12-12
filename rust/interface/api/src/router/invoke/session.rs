@@ -813,41 +813,27 @@ impl ModelInvoker {
             created_at: hermes_core_primitives::time::now_epoch(),
         }
     }
-    /// WO-156 D9:实例 UA 策略 → 凭据初值(built_in = 空,交由 prepare 链;
-    /// gateway_default = RC 网关 UA;custom = 渠道值;passthrough = 空,由预填注入)。
-    fn channel_user_agent(channel: &channels::ChannelRow) -> String {
-        match channel.ua_strategy() {
-            "gateway_default" => hermes_core_drivers::proxy::gateway_user_agent().to_string(),
-            "custom" => channel.user_agent.clone(),
-            _ => String::new(),
-        }
-    }
-
-    pub(crate) fn prefill_passthrough_ua(
+    /// 2026-12-12 业主令③:实例 UA 策略 → 凭据初值(单源 =
+    /// `DriverManifest::resolve_instance_user_agent`)。凭据校验链与调用链
+    /// 共用同一函数，禁止各自实现（issue #15 根因）。
+    fn channel_user_agent(
         manifest: Option<&hermes_core_drivers::DriverManifest>,
         channel: &channels::ChannelRow,
-        cred: &mut ChannelCredential,
         client_ua: &str,
-    ) {
-        if channel.ua_strategy() != "passthrough" {
-            return;
-        }
-        if let Some(m) = manifest {
-            if matches!(
-                m.user_agent_policy,
-                hermes_core_drivers::UserAgentPolicy::Passthrough
-            ) && !client_ua.trim().is_empty()
-            {
-                cred.user_agent = client_ua.trim().to_string();
-            }
-        }
+    ) -> String {
+        let Some(m) = manifest else {
+            return String::new();
+        };
+        let strategy = hermes_core_drivers::UaStrategy::parse(channel.ua_strategy())
+            .unwrap_or_else(|| m.default_ua_strategy());
+        m.resolve_instance_user_agent(strategy, &channel.user_agent, client_ua)
     }
     /// 凭据尝试序列(RECTIFY_V1 D3):接入点(priority ASC, id ASC)× Key
     /// (进程内每请求轮询)。笛卡尔序:每个接入点取用「下一个」轮询 Key,
     /// 同一请求内多个接入点错开取 Key,避免同一 Key 绑定同一故障接入点。
     ///
     /// CRAFT_V1 D2 协议作用域:仅服务本次出站协议(NOVA_V1 D4:`egress` 形参,
-    /// 调用期按「入口方言 ∈ 供应商有效集」解析)的接入点参与转移;
+    /// 调用期按「入口方言 ∈ 提供商有效集」解析)的接入点参与转移;
     /// `protocols` 为 NULL 的行不限协议(存量/custom)。
     ///
     /// CRAFT_V1 D1 内置 UA 兜底:凭据组装期应用 —— 渠道 `user_agent` 列 >
@@ -1025,7 +1011,7 @@ impl ModelInvoker {
                     proxy_url: None,
                     base_url: String::new(),
                     api_key: String::new(),
-                    user_agent: Self::channel_user_agent(channel),
+                    user_agent: Self::channel_user_agent(manifest, channel, client_ua),
                     vendor_config: vendor_config.clone(),
                     // CERASUS_V1 D2:invoker 不设签名;FORGE_V1 D2 后签名由
                     // prepare_credential 按内嵌凭据声明装配
@@ -1090,7 +1076,7 @@ impl ModelInvoker {
                     proxy_url: None,
                     base_url: String::new(),
                     api_key,
-                    user_agent: Self::channel_user_agent(channel),
+                    user_agent: Self::channel_user_agent(manifest, channel, client_ua),
                     vendor_config: key.map_or_else(
                         || vendor_config.clone(),
                         |key| with_oauth_meta(&vendor_config, &key.oauth_meta, &credential_keys),
@@ -1099,7 +1085,6 @@ impl ModelInvoker {
                     envelope: None,
                     response_envelope: None,
                 };
-                Self::prefill_passthrough_ua(manifest, channel, &mut credential, client_ua);
                 if let Some(manifest) = manifest {
                     manifest.prepare_credential(&mut credential);
                 }
@@ -1215,7 +1200,7 @@ impl ModelInvoker {
                     raw_base
                 },
                 api_key,
-                user_agent: Self::channel_user_agent(channel),
+                user_agent: Self::channel_user_agent(manifest, channel, client_ua),
                 // OAuth 元数据随 Key 行走(FOUNDRY_V1:token 落同一 key_cipher 列)
                 vendor_config: oauth_meta,
                 signing: None,
@@ -1223,7 +1208,6 @@ impl ModelInvoker {
                 // FOUNDRY_V1 D3:响应信封声明位(invoker 不置;prepare_credential 装配)
                 response_envelope: None,
             };
-            Self::prefill_passthrough_ua(manifest, channel, &mut cred, client_ua);
             if let Some(m) = manifest {
                 m.prepare_credential(&mut cred);
             }
@@ -1870,33 +1854,14 @@ pub(crate) fn gateway_client_error(class: FailureClass) -> ApiError {
     }
 }
 
-/// UNBITRIUM_V1 D4(业主令⑥):失败类别 → **网关自有** HTTP 状态。
+/// 2026-12-12 业主令②:失败类别 → **网关自有** HTTP 状态。
 ///
-/// 客户端面与上游状态解耦:上游 401/402/429/5xx 不再透传(A10 根因);
-/// 网关按「谁的责任」给状态 —— 上游不可用 503 / 上游响应不可读 502 /
-/// 请求本身不合法 400。真实上游状态只进 `GatewayError::upstream_status`
-/// (管理端台账位)。
-pub(crate) fn gateway_status_for(
-    class: FailureClass,
-    upstream_status: u16,
-) -> axum::http::StatusCode {
-    use hermes_core_drivers::fault::FailureClass;
-    match class {
-        FailureClass::Parse | FailureClass::EnvelopeUnrecognized => {
-            axum::http::StatusCode::BAD_GATEWAY
-        }
-        // UNTRIHEXIUM_V1 令⑬:配额耗尽 = 可恢复服务态(503;显式臂防回退默认臂漂移)
-        FailureClass::Quota => axum::http::StatusCode::SERVICE_UNAVAILABLE,
-        // 请求面问题(参数/载荷)与「上游 4xx 明确拒绝且无可归类语义」⇒ 网关 400
-        // (客户端可据此修请求;文案恒网关自有,上游码只进台账)。
-        FailureClass::InvalidPayload | FailureClass::UnsupportedParam => {
-            axum::http::StatusCode::BAD_REQUEST
-        }
-        FailureClass::UpstreamRejected if (400..500).contains(&upstream_status) => {
-            axum::http::StatusCode::BAD_REQUEST
-        }
-        _ => axum::http::StatusCode::SERVICE_UNAVAILABLE,
-    }
+/// 客户端面与上游状态彻底解耦：状态只由 `FailureClass::client_status()` 单源
+/// 派生，不再按上游码区间二次改判。真实上游状态只进
+/// `GatewayError::upstream_status`（管理端台账位）。
+pub(crate) fn gateway_status_for(class: FailureClass) -> axum::http::StatusCode {
+    axum::http::StatusCode::from_u16(class.client_status())
+        .unwrap_or(axum::http::StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 /// UNBITRIUM_V1 D4(业主令⑤⑥):候选耗尽的客户端终态 = **最后一个错误本体**。
@@ -1940,7 +1905,9 @@ pub(crate) fn map_driver_error(
                             .then_some(FailureClass::Quota)
                             .or_else(|| spec.classify(status, code.as_deref(), &message))
                     })
-                    .unwrap_or_else(|| fault::classify(status, code.as_deref(), &message)),
+                    .unwrap_or_else(|| {
+                        fault::classify_full(status, code.as_deref(), param.as_deref(), &message)
+                    }),
             };
             // 第一百一十九次业主令⑨:**只有状态码透传**。上游 message/type/param/code
             // 一律不出线(它们经 `raw_error` 全量留作台账 `upstream_detail` 事实位,
@@ -1955,12 +1922,11 @@ pub(crate) fn map_driver_error(
             // RHENIUM_V1 T3.2:4xx 里客户端可自修的细信号(上下文/输出超限/
             // 内容策略/功能不支持)给具体码与可行动文案;401/402/403/404/429
             // 与运营方域仍走网关通用码(上游身份/余额问题不外泄)。
+            // 细信号只在“用户责任”类别下提供可行动码；类别本身已由责任官
+            // 判定，不再按 401/402/403/404/429 白名单二次过滤。
             let client_sig =
                 fault::client_signal(status, code.as_deref(), param.as_deref(), &message).filter(
-                    |_| {
-                        (400..500).contains(&status)
-                            && !matches!(status, 401 | 402 | 403 | 404 | 429)
-                    },
+                    |_| class.responsibility() == hermes_core_drivers::fault::Responsibility::User,
                 );
             let (client_status, err) = match client_sig {
                 Some(sig) => (
@@ -1971,10 +1937,7 @@ pub(crate) fn map_driver_error(
                     )
                     .with_code(sig.code()),
                 ),
-                None => (
-                    gateway_status_for(class, status),
-                    gateway_client_error(class),
-                ),
+                None => (gateway_status_for(class), gateway_client_error(class)),
             };
             let ge = GatewayError::new(client_status, err).with_upstream_status_raw(status);
             let mut ge = ge.with_fault(class.as_str());
@@ -2046,23 +2009,19 @@ pub(crate) fn map_driver_error(
 
 /// CADMIUM_V1 R6(V138):是否换下一条候选腿。
 ///
-/// MOSCOVIUM_V1 D3(WO-114 令③):裁决单源迁核心 [`hermes_core_routing::rematch::
-/// rematch_after`] —— 已分类腿沿用类别裁决;未分类腿的旧状态码白名单
-/// (5xx/429/408)按令③退役:**上游有应答 ⇒ 非 200 一律重匹配**(换下一候选,
-/// 降低故障率;终端错误 = 候选耗尽后的最后一个上游错误)。断连/已建流/耗尽
-/// 三例外由编排环结构性保证(见 rematch 模块头)。
+/// 2026-12-12 业主令②:裁决单源 `hermes_core_routing::rematch::rematch_after`。
+/// 只有上游责任(`FailureClass::responsibility() == Upstream`)才换腿；用户
+/// 责任(上下文/参数/内容策略)与网关责任(驱动构建失败)终止。未分类 = 保守
+/// 不重匹配，状态码本身不再能证明责任在上游。断连/已建流/耗尽三例外由编排环
+/// 结构性保证(见 rematch 模块头)。
 pub(crate) fn should_advance(e: &GatewayError) -> bool {
     // UNBITRIUM_V1 D4(业主令⑪):空回复重撮合开关关闭 ⇒ 该失败不再换腿
     // (仍按失败记账 + 客户端收网关终态)。
     if e.no_rematch {
         return false;
     }
-    let classified = e
-        .fault
-        .as_deref()
-        .and_then(fault_class_from_str)
-        .map(|c| c.advance());
-    hermes_core_routing::rematch::rematch_after(classified, e.upstream_status_column())
+    let classified = e.fault.as_deref().and_then(fault_class_from_str);
+    hermes_core_routing::rematch::rematch_after(classified)
 }
 
 /// PRASEODYMIUM_V1 D6(ADR-P3):声明式归因规则表一线匹配。
@@ -2084,7 +2043,12 @@ pub(crate) fn match_error_rule<'r>(
     if !rt.rules_enabled {
         return None;
     }
-    let status = e.status.as_u16() as i64;
+    // 2026-12-12 业主令②:规则表里的 match_status 语义是**上游真实状态**；
+    // 优先 upstream_status（管理台账保真位），无上游应答时才回落到网关状态。
+    let status = e
+        .upstream_status
+        .map(i64::from)
+        .unwrap_or_else(|| e.status.as_u16() as i64);
     let code = e
         .upstream_failure
         .as_deref()

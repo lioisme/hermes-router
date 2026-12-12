@@ -9,7 +9,7 @@
  * 减弱动效 = 淡入淡出 + 结果文字,零信息损失。
  */
 import { computed } from 'vue'
-import { Check, Gift } from 'lucide'
+import { Check, Gift, KeyRound } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { t } from '@/locales'
 import { Button } from '@/components/ui/button'
@@ -33,6 +33,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (e: 'claim'): void
   (e: 'view-gates'): void
+  (e: 'reauth'): void
 }>()
 
 const title = computed(() => {
@@ -45,6 +46,8 @@ const serial = computed(() => props.drop.code.replace(/^dp_/, '').slice(-8).toUp
 const busy = computed(() => props.state !== 'idle')
 const claimable = computed(() => props.drop.claimable && !props.drop.claimed)
 const unmetGates = computed(() => props.drop.gates.filter(g => !g.passed))
+/** 领取时校验门槛（GitHub Star 等）：投放卡也要给出重新授权入口。 */
+const needsBindingToken = computed(() => props.drop.gates.some(g => g.action === 'binding_token'))
 
 /** 徽标只表达真实状态:未达成门槛绝不显示「可领取」。 */
 const statusText = computed(() => {
@@ -145,6 +148,17 @@ function activate() {
       @click="emit('view-gates')"
     >
       {{ t('rewards.viewGates', { n: String(drop.gates.length) }) }}
+    </Button>
+    <Button
+      v-if="variant === 'tile' && needsBindingToken && !drop.claimed"
+      variant="ghost"
+      size="sm"
+      class="mt-2"
+      data-testid="reward-drop-reauth"
+      @click="emit('reauth')"
+    >
+      <MorphIcon :icon="KeyRound" reducedMotion="user" data-icon="inline-start" />
+      {{ t('rewards.reauthGithub') }}
     </Button>
   </div>
 </template>

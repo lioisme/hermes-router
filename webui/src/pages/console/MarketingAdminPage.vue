@@ -824,9 +824,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             <TablePanelSkeleton
               v-if="tasksHandle.phase.value === 'loading'"
               bare
-              :rows="6"
+              :gap="4"
+              :rows="ui.listPageSize"
               :toolbar="false"
-              :pager="false"
             />
             <Empty v-else-if="tasksHandle.error.value" class="py-10">
               <EmptyHeader>
@@ -965,9 +965,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             <TablePanelSkeleton
               v-if="itemsHandle.phase.value === 'loading'"
               bare
-              :rows="6"
+              :gap="4"
+              :rows="ui.listPageSize"
               :toolbar="false"
-              :pager="false"
             />
             <StackTable v-else-if="items.length" :caption="t('marketing.itemsTitle')">
               <TableHeader>
@@ -1068,9 +1068,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             <TablePanelSkeleton
               v-if="gatesHandle.phase.value === 'loading'"
               bare
-              :rows="6"
+              :gap="4"
+              :rows="ui.listPageSize"
               :toolbar="false"
-              :pager="false"
             />
             <StackTable v-else-if="gates.length" :caption="t('marketing.gatesTitle')">
               <TableHeader>
@@ -1165,9 +1165,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             <TablePanelSkeleton
               v-if="dropsHandle.phase.value === 'loading'"
               bare
-              :rows="6"
+              :gap="4"
+              :rows="ui.listPageSize"
               :toolbar="false"
-              :pager="false"
             />
             <StackTable v-else-if="drops.length" :caption="t('marketing.dropsTitle')">
               <TableHeader>
@@ -1281,9 +1281,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             <TablePanelSkeleton
               v-if="claimsHandle.phase.value === 'loading'"
               bare
-              :rows="6"
+              :gap="4"
+              :rows="ui.listPageSize"
               :toolbar="false"
-              :pager="false"
             />
             <template v-else-if="claims.length">
               <StackTable :caption="t('marketing.claimsTitle')">
@@ -1329,9 +1329,9 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             <TablePanelSkeleton
               v-if="adminCardsHandle.phase.value === 'loading'"
               bare
-              :rows="6"
+              :gap="4"
+              :rows="ui.listPageSize"
               :toolbar="false"
-              :pager="false"
             />
             <template v-else-if="adminCards.length">
               <QuotaCardsTable :rows="adminCards" show-user @select="openCard" />

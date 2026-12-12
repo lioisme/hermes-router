@@ -177,6 +177,16 @@ leaves public credentials in place with a null submitter.
 - **Errors**: a JSON envelope with a stable `code`, an HTTP status, a message
   and optional details. Upstream errors are attributed through the error
   registry before reaching the client.
+- **Failure responsibility**: every upstream failure resolves to exactly one of
+  `user`, `upstream` or `gateway`. User responsibility (context length, max
+  tokens, content policy, unsupported parameter/feature, unsupported reasoning
+  effort, 413/415) terminates without rematch and is never billed. Upstream
+  responsibility (401/402/403/408/429, 5xx, transport, parse, envelope,
+  capacity/model-unavailable) may rematch; failed attempts are never billed.
+  Gateway responsibility (driver build/unsupported, admission/configuration)
+  terminates. A successful response bills; a client abort after the upstream
+  response is established bills the delivered usage. The core classifier is the
+  only place that interprets status codes.
 - **Request IDs**: every request gets an `x-request-id` response header; usage
   logs and admin decision views can be joined on it.
 - **Call state**: usage rows expose a four-state `phase`: `requesting`,
@@ -201,6 +211,8 @@ leaves public credentials in place with a null submitter.
 | `driver_unsupported` | 502 | The driver cannot represent the request |
 | `idempotency_key_conflict` | 409 | Same key with a different request fingerprint |
 | `upstream_*` | varies | Upstream failure attributed to the driver or upstream |
+| `oauth_binding_reauth_required` | 409 | The bound third-party token is missing/invalid; sign in again |
+| `reward_star_check_failed` | 502 | GitHub star check is temporarily unavailable (rate limit/network); retry later |
 | `db_busy` | 500 | SQLite write lock contention |
 
 Some HTTP-level failures (for example 403 and 404) carry no stable `code`; treat

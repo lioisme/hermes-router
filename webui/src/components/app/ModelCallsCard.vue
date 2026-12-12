@@ -50,8 +50,8 @@ import {
   TruncatedText,
   UserKeyCell,
 } from '@/lib/components'
+import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   StackTable,
 } from '@/lib/components'
@@ -134,17 +134,14 @@ const rows = computed(() => props.logs.map(log => ({ key: `l:${log.id}`, log }))
       </Empty>
     </div>
     <!-- URANIUM D10(令⑪):首载相骨架(旧形态:loadedOnce=false 时表体全白) -->
-    <div
+    <TablePanelSkeleton
       v-else-if="props.loading && !props.loadedOnce"
-      class="flex flex-col gap-2 py-4"
-      data-slot="model-calls-first-load"
-    >
-      <Skeleton
-        v-for="i in 6"
-        :key="i"
-        class="h-10"
-      />
-    </div>
+      bare
+      :gap="0"
+      :rows="6"
+      :toolbar="false"
+      :pager="false"
+    />
     <Empty
       v-else-if="!loading && props.logs.length === 0"
       class="py-10"

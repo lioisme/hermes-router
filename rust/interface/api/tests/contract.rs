@@ -853,7 +853,7 @@ async fn channel_endpoints_crud_and_priority_ordering() {
 async fn physical_models_crud_and_validation() {
     let upstream = spawn_mock_upstream(MockMode::Ok).await;
     let (state, pool, _dir, token) = admin_state().await;
-    // 预置渠道指向 mock 上游:创建/更新须经供应商目录强校验(POLISH_V1 D1)
+    // 预置渠道指向 mock 上游:创建/更新须经提供商目录强校验(POLISH_V1 D1)
     let channel = channels::list(&pool).await.unwrap()[0].clone();
     // RECTIFY_V1:接入点驻子表(008),对齐 mock 上游
     let eps = channel_endpoints::list_for_channel(&pool, channel.id)
@@ -2159,7 +2159,7 @@ async fn stream_usage_chunk_passed_when_requested() {
 }
 
 #[tokio::test]
-async fn stream_client_disconnect_is_free() {
+async fn stream_client_disconnect_bills_delivered_usage() {
     let (pool, _dir) = setup_db().await;
     // WO-149 T2:断连判据 = 接收端关闭时终止符未见的**真中断**。Ok 档整流
     // 单块速达(首帧即含 [DONE]),读一帧再弃 = 客户端已收全量 ⇒ 按协议事实记
@@ -2235,8 +2235,9 @@ async fn stream_client_disconnect_is_free() {
     .unwrap();
     assert_eq!(rows.len(), 2, "消费和实际出站生产各一行");
     assert!(
-        rows.iter().all(|row| *row == (0, 0)),
-        "取消双方金额为零: {rows:?}"
+        rows.iter()
+            .all(|(status, quote)| *status == 0 && *quote > 0),
+        "2026-12-12 令②:断连已交付用量双方金额非零: {rows:?}"
     );
     let charged: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM wallet_transactions WHERE kind IN ('usage', 'producer_income')",
@@ -2244,7 +2245,7 @@ async fn stream_client_disconnect_is_free() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(charged, 0, "取消不产生扣款或生产收入");
+    assert!(charged >= 1, "断连已交付用量必须产生扣款");
 }
 
 // ─── openai-responses 驱动网关级集成(FULL_V1 T3.5)───────────────────────────
@@ -4886,7 +4887,7 @@ async fn route_put_rebind_conflict_and_guards() {
     assert_eq!(body["route"]["weight"], 42);
 }
 
-// ─── MERIDIAN_V1:供应商单 ID / 创建态多接入点 / 模型级门禁 / 计划限额 ───────
+// ─── MERIDIAN_V1:提供商单 ID / 创建态多接入点 / 模型级门禁 / 计划限额 ───────
 
 #[tokio::test]
 async fn channel_create_accepts_endpoint_array_with_conflict_codes() {

@@ -233,6 +233,21 @@ impl Drop for RequestGuard {
 
 pub type UsageResult<T = ()> = Result<T, String>;
 
+/// 客户端断连时**已经交付给客户端**的上游用量。`prompt`/`completion` 为 0
+/// 表示没有可计费交付（裸断连/关停）。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DeliveredUsage {
+    pub prompt: i64,
+    pub completion: i64,
+    pub estimated: bool,
+}
+
+impl DeliveredUsage {
+    pub fn is_billable(&self) -> bool {
+        self.prompt > 0 || self.completion > 0
+    }
+}
+
 #[async_trait]
 pub trait UsageSink: Send + Sync {
     async fn begin(&self, begin: super::inflight::InflightBegin) -> UsageResult<RequestGuard>;
@@ -263,11 +278,11 @@ pub trait UsageSink: Send + Sync {
         elapsed_ms: i64,
     ) -> UsageResult;
     async fn finalize(&self, record: UsageRecord) -> UsageResult;
-    /// UNQUADQUADIUM 令④⑤:客户端断连的估算收站(流式 Drop 径)。尽力而为的
-    /// 同步入队;不保证送达 —— 保证级终态 = `begin()` 预留许可的裸 Cancel 兜底,
-    /// 两写同幂等律(先到先落)。缺省零作用(非持久化 sink)。
-    fn cancel_with_usage(&self, request_id: &str, completion_tokens: i64) {
-        let _ = (request_id, completion_tokens);
+    /// 客户端断连的已交付用量收站（流式 Drop 径）。`estimated = true` 表示
+    /// prompt/completion 由请求体/已透传字节估算；实际 usage 槽有值时为 false。
+    /// 尽力而为的同步入队；保证级终态 = `begin()` 预留许可的裸 Cancel 兜底。
+    fn cancel_with_usage(&self, request_id: &str, usage: DeliveredUsage) {
+        let _ = (request_id, usage);
     }
     async fn shutdown(&self) -> UsageResult;
     async fn flush(&self) -> UsageResult;
@@ -290,7 +305,7 @@ pub trait UsageSink: Send + Sync {
 pub enum DecisionLayer {
     /// 路由层(候选腿级)。
     Route,
-    /// 渠道层(供应商内部)。
+    /// 渠道层(提供商内部)。
     Channel,
     /// 尝试层(凭据 × 接入点)。
     Attempt,

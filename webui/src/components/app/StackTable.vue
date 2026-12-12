@@ -53,7 +53,6 @@ import { computed, onBeforeUnmount, onMounted, ref, useSlots } from 'vue'
 import { Table, TableCaption } from '@/components/ui/table'
 // URANIUM_V1 D10(令⑪):统一空态/骨架槽的官方默认载体
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   COL_WIDTH_EPSILON_PX,
   declaredWidthPx,
@@ -90,8 +89,6 @@ const props = defineProps<{
   caption?: string
   /** URANIUM_V1 D10(令⑪):空态显隐(宿主声明式;默认 = 官方 `Empty` 习语) */
   empty?: boolean
-  /** URANIUM_V1 D10(令⑪):首载骨架显隐(默认 = 官方 `Skeleton` 习语) */
-  loading?: boolean
   /* **`align-end` 已物理退役（FERRUM_V1 D1 / ADR-FR-02，改判 ZIRCONIUM_V1 D7）**：
      旧 opt-in 归位带把余量放在末列 ink **左侧**，直接打断与前一列的内容墨距
      （业主反例之二「Token↔费用」的组成之一）。末列右缘锚定现由**尾带吸收**承担
@@ -807,23 +804,9 @@ onBeforeUnmount(() => {
       </TableCaption>
       <slot />
     </Table>
-    <!-- URANIUM_V1 D10(令⑪):统一空态/骨架槽(宿主声明式;默认渲染官方习语——
-         旧形态空态/骨架全靠调用方自觉 = 漂移根因) -->
-    <template v-if="props.loading && !(hasMobileSlot && isNarrow)">
-      <slot name="loading">
-        <div
-          class="flex flex-col gap-2 py-4"
-          data-slot="stack-table-loading"
-        >
-          <Skeleton
-            v-for="i in 4"
-            :key="i"
-            class="h-10"
-          />
-        </div>
-      </slot>
-    </template>
-    <template v-else-if="props.empty && !(hasMobileSlot && isNarrow)">
+    <!-- URANIUM_V1 D10(令⑪):统一空态槽(宿主声明式;默认渲染官方 Empty 习语)。
+         2026-12-12:首载骨架统一由 `TablePanelSkeleton` 承担，列表骨架只有一套。 -->
+    <template v-if="props.empty && !(hasMobileSlot && isNarrow)">
       <slot name="empty">
         <Empty
           class="py-10"

@@ -319,10 +319,8 @@ async fn gallium_failure_row_carries_attempt_duration() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     state.business.reporter.flush().await.unwrap();
-    // MOSCOVIUM_V1 D3(令③)改判留痕:旧形态非换腿 4xx inline 落账(latency =
-    // 尝试实测);令③「上游有应答 ⇒ 非 200 一律重匹配」后,单候选 400 同样走
-    // 耗尽终臂(终臂行 latency NULL,宁缺毋造)—— 尝试实测耗时迁
-    // `call_matches.elapsed_ms`(轨迹单源),终臂行仍带 duration 与上游单号。
+    // 2026-12-12 业主令②:上下文超限 = 用户责任 ⇒ 不换腿，inline 落账；
+    // latency = 本次尝试实测（旧令③「非 200 一律重匹配」已改判）。
     let row: (Option<i64>, Option<i64>, Option<String>) = sqlx::query_as(
         "SELECT latency_ms, duration_ms, upstream_request_id FROM call_logs \
          WHERE user_id = ? ORDER BY id DESC LIMIT 1",
@@ -332,8 +330,8 @@ async fn gallium_failure_row_carries_attempt_duration() {
     .await
     .unwrap();
     assert!(
-        row.0.is_none(),
-        "令③:上游非 200 走耗尽终臂,latency 不再内联"
+        row.0.is_some_and(|ms| ms >= 250),
+        "用户责任 4xx 不换腿，latency = 尝试实测"
     );
     let duration = row.1.expect("终臂行 duration = 受理→终态实测,不得恒 NULL");
     assert!(
@@ -431,11 +429,11 @@ async fn gallium_migration_048_estimated_column() {
     assert_eq!(nonzero, 0, "存量行默认 0(宁缺毋造)");
 }
 
-/// 客户端断连保留失败归域；按已透传字符**估算 completion**(142 批令⑤:
-/// StreamTeardown 兜底)但不计费(零额),存量行不改写。
-/// UNQUADPENTIUM_V1:旧「不估字符」断言随 142 批估算兜底改判。
+/// 客户端断连保留失败归域；按已透传字符**估算 completion**，并按 2026-12-12
+/// 业主令②对已交付用量计费（失败行仍 `status=0` / `usage_estimated=1`）。
+/// 存量行不改写。
 #[tokio::test]
-async fn gallium_disconnect_does_not_estimate_or_bill_sent_chars() {
+async fn gallium_disconnect_bills_delivered_usage() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::StreamHang).await;
     let cfg = test_config(&pool_path(&dir));
@@ -476,19 +474,23 @@ async fn gallium_disconnect_does_not_estimate_or_bill_sent_chars() {
     .unwrap();
     let (status, code, source, prompt, completion, cost, estimated) = row;
     assert_eq!(
-        (status, code.as_str(), source.as_str(), prompt),
-        (0, "client_disconnected", "client", 0)
+        (status, code.as_str(), source.as_str()),
+        (0, "client_disconnected", "client")
     );
+    assert!(prompt > 0, "断连 prompt 由请求体估算");
     assert!(completion > 0, "断连按已透传字符估算 completion(142 批令⑤)");
     assert_eq!(estimated, 1, "断连缺 usage，保留不可靠计量标志");
-    assert_eq!(cost, 0, "断连失败不收费");
+    assert!(
+        cost > 0,
+        "2026-12-12 令②:成功响应已建立后断连，已交付用量仍产生支出"
+    );
     let charged: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM wallet_transactions WHERE kind IN ('usage', 'producer_income')",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(charged, 0, "取消不产生扣款或生产收入");
+    assert!(charged >= 1, "断连已交付用量必须产生扣款");
 
     // 存量行零改写
     let legacy: (i64, i64) = sqlx::query_as(

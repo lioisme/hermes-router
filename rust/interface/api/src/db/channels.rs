@@ -20,7 +20,7 @@ const CHANNEL_SELECT: &str = "SELECT c.*, pi.driver_name AS driver_name, \
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct ChannelRow {
     pub id: i64,
-    /// 供应商唯一 ID(MERIDIAN_V1 D2,023 列 NOT NULL;展示命名空间,可改)
+    /// 提供商唯一 ID(MERIDIAN_V1 D2,023 列 NOT NULL;展示命名空间,可改)
     pub slug: String,
     /// 渠道自定义 User-Agent(HARDEN_V1 T1.1);空串 = 网关默认 UA
     pub user_agent: String,
@@ -307,7 +307,7 @@ pub async fn delete(pool: &sqlx::SqlitePool, id: i64) -> Result<u64, sqlx::Error
         .rows_affected())
 }
 
-/// CREST_V1 D2:供应商无限制级联删除(单事务链)。
+/// CREST_V1 D2:提供商无限制级联删除(单事务链)。
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ChannelCascadeReport {
     pub deleted_physical_models: i64,

@@ -419,7 +419,8 @@ async function restoreBindings() {
         <TablePanelSkeleton
           v-if="listHandle.phase.value === 'loading'"
           bare
-          :rows="4"
+          :gap="4"
+          :rows="setsPageSize"
           :toolbar="false"
         />
         <Empty

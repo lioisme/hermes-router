@@ -5,7 +5,7 @@
 //! CALIBER_V1 D2/D3:计价口径 USD/1M 三价(input/output/cache;按张计价列退役 = 020);
 //! D4 模态显式声明经 VERTEX_V1 D1 整体退役(031)—— 网关不感知模型能力(V9)。
 
-//! NOVA_V1 D4:`protocol` 单值列退役(025)—— 协议集 = 供应商有效集运行时派生。
+//! NOVA_V1 D4:`protocol` 单值列退役(025)—— 协议集 = 提供商有效集运行时派生。
 //! APOGEE_V1 D3.2(整数轨道,不变量 V3):三价列 = **micro-USD / 1M tokens**
 //! 整数(030);**COBALT_V1 D12(V352) 起计价单轨化** —— 倍率与「原价」第二轨已物理退役;
 //! USD 十进制仅存在于 API 边界(端点层 `money::usd_to_micros` /

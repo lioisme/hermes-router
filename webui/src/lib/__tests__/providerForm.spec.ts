@@ -28,6 +28,8 @@ const DRIVER: ProviderDriver = {
       options: [['zen', 'Zen'], ['go', 'Go']],
     },
   ],
+  supported_ua_strategies: ['gateway_default', 'passthrough', 'custom'],
+  default_ua_strategy: 'gateway_default',
   defaults: {
     display_name: 'OpenCode',
     enabled: false,
@@ -146,10 +148,10 @@ describe('providerForm(ACTINIUM D5)', () => {
     expect(setProviderCapacity(config, key, -1)[key]).toBe(-1)
   })
 
-  it('传输/UA:缺省校验开 + built_in;显式值随水合与提交体往返', () => {
+  it('传输/UA:缺省校验开 + gateway_default;显式值随水合与提交体往返', () => {
     const base = formStateFromInstance(INSTANCE)
     expect(base.tls_verify).toBe(true)
-    expect(base.user_agent_strategy).toBe('built_in')
+    expect(base.user_agent_strategy).toBe('gateway_default')
     const state = formStateFromInstance({
       ...INSTANCE,
       tls_verify: false,

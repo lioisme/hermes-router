@@ -419,7 +419,7 @@ async fn d2_rankings_three_boards_share_and_pii_free() {
 
     let boards = body["boards"].as_array().unwrap();
     let dims: Vec<&str> = boards.iter().map(|b| b["dim"].as_str().unwrap()).collect();
-    // YTTRIUM_V1 D2:厂商维重锚为模型厂商(model_vendor;业主令⑧「模型厂商 ≠ 供应商」)
+    // YTTRIUM_V1 D2:厂商维重锚为模型厂商(model_vendor;业主令⑧「模型厂商 ≠ 提供商」)
     assert_eq!(
         dims,
         ["model", "model_vendor", "client"],

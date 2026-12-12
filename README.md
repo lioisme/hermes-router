@@ -65,9 +65,10 @@ Rust binary** with the console embedded.
   providers; strategies: `priority_weight`, `weighted_round_robin`, `failover`,
   `random`, `least_inflight`, `least_cost`; per-endpoint failover with
   in-process key round-robin.
-- **Credential health** — persistent per-credential states (`active`,
-  `cooling`, `disabled`) survive restarts; legacy `retired` rows fold into
-  `disabled`; every successful call is also a health check.
+- **Credential health** — credential and route health share four states
+  (`active`, `cooling`, `open`, `retired`) and survive restarts; cooling and
+  open recover automatically by TTL, retired never does; every successful call
+  is also a health check.
 - **Per-user API keys** — `sk-…` keys with enable/disable/delete, self-service
   reveal and a configurable key-count limit.
 - **Usage & billing analytics** — call logs, summaries, daily and timeseries

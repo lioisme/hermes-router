@@ -369,7 +369,8 @@ async function submitRename() {
         <TablePanelSkeleton
           v-if="credentialsHandle.phase.value === 'loading'"
           bare
-          :rows="4"
+          :gap="4"
+          :rows="credPageSize"
           :toolbar="false"
         />
         <Empty v-else-if="credentials.length === 0" class="py-10">

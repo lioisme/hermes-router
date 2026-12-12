@@ -8,7 +8,6 @@
 
 pub mod framework;
 pub mod gates;
-pub mod tasks;
 
 pub use framework::{
     condition_driver, condition_drivers, facts, CatalogSource, ConditionDriver, ConditionProgress,
