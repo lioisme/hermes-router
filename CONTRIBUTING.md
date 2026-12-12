@@ -57,12 +57,14 @@ node tools/boundary/check.mjs
 
 ## Pull request process
 
-1. Fork the repository and create a feature branch from `main`.
-2. Keep PRs focused; one logical change per PR.
+1. Fork the repository and create a feature branch from `dev`.
+2. Keep PRs focused; one logical change per PR, targeted at `dev`.
 3. Ensure all quality gates pass locally before pushing.
 4. Write clear commit messages (imperative mood, e.g. `fix: guard empty route
    list in invoker`).
 5. Fill out the pull request template and link related issues.
+6. `dev` is merged to `main` only after its CI run is green, and the merge
+   raises the workspace version.
 
 ## Reporting bugs
 

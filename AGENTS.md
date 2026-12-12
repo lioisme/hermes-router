@@ -93,7 +93,10 @@ threshold, delete a test, or invent a baseline to make a gate green.
 
 ## Git and commits
 
-- Work on `main` unless a change explicitly needs isolation.
+- Work on `dev` by default. `main` is the release branch and receives merges
+  from `dev` only after the `dev` CI run is fully green.
+- A merge to `main` must raise `[workspace.package].version`; `main` pushes
+  create the release tag automatically. See `docs/DEVELOPMENT.md`.
 - Stage files by name; do not use `git add -A`.
 - Do not bypass hooks with `--no-verify`, rewrite pushed history with
   `--force`, or run `git reset --hard`.
