@@ -1377,8 +1377,8 @@ pub async fn batch_claim_count(pool: &SqlitePool, batch_id: i64) -> Result<i64, 
     .await?)
 }
 
-/// Unredeemed escrow for a batch, in micros. Non-balance gifts return 0.
-pub async fn code_batch_outstanding(pool: &SqlitePool, batch_id: i64) -> Result<i64, RewardError> {
+/// Unredeemed escrow for a batch, in micros, regardless of the batch active flag.
+pub async fn code_batch_unredeemed(pool: &SqlitePool, batch_id: i64) -> Result<i64, RewardError> {
     let outstanding: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM((c.max_uses - \
              (SELECT COUNT(*) FROM gift_code_claims cl WHERE cl.code_id = c.id)) * g.amount_micros), 0) \

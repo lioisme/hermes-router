@@ -1846,7 +1846,7 @@ fn seal_codes(master: &str, quantity: i64) -> Result<Vec<(String, SealedGiftCode
 
 async fn admin_create_code_batch(
     State(app): State<BusinessState>,
-    _admin: AdminContext,
+    admin: AdminContext,
     Json(body): Json<CodeBatchBody>,
 ) -> Result<Json<Value>, GatewayError> {
     if body.quantity <= 0 {
@@ -1886,7 +1886,7 @@ async fn admin_create_code_batch(
                 title: &body.title,
                 memo: &body.memo,
                 expires_at: body.expires_at,
-                created_by: None,
+                created_by: Some(&admin.0.user_id),
                 now,
             },
             &codes,
@@ -1972,7 +1972,7 @@ async fn set_batch_active(app: &BusinessState, id: i64, active: bool) -> Result<
         .promotion()?
         .ok_or_else(|| invalid_config("code batch not found"))?;
     if batch.is_active != 0 && !active {
-        let outstanding = hermes_router_reward::code_batch_outstanding(&app.pool, id)
+        let outstanding = hermes_router_reward::code_batch_unredeemed(&app.pool, id)
             .await
             .promotion()?;
         if outstanding > 0 {
@@ -1996,7 +1996,7 @@ async fn set_batch_active(app: &BusinessState, id: i64, active: bool) -> Result<
         }
     }
     if batch.is_active == 0 && active {
-        let outstanding = hermes_router_reward::code_batch_outstanding(&app.pool, id)
+        let outstanding = hermes_router_reward::code_batch_unredeemed(&app.pool, id)
             .await
             .promotion()?;
         if outstanding > 0 {
@@ -2045,9 +2045,17 @@ async fn admin_delete_code_batch(
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, GatewayError> {
     let now = hermes_core_primitives::time::now_epoch();
-    let outstanding = hermes_router_reward::code_batch_outstanding(&app.pool, id)
+    let batch = hermes_router_reward::get_code_batch(&app.pool, id)
         .await
-        .promotion()?;
+        .promotion()?
+        .ok_or_else(|| invalid_config("code batch not found"))?;
+    let outstanding = if batch.is_active != 0 {
+        hermes_router_reward::code_batch_unredeemed(&app.pool, id)
+            .await
+            .promotion()?
+    } else {
+        0
+    };
     let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     if outstanding > 0 {
         hermes_router_commerce::redeem_escrow::release_escrow_tx(
@@ -2106,7 +2114,7 @@ async fn admin_list_batch_codes(
 
 async fn admin_reveal_code(
     State(app): State<BusinessState>,
-    _admin: AdminContext,
+    admin: AdminContext,
     ip: crate::client_ip::ClientIp,
     Path(id): Path<i64>,
 ) -> Result<Response, GatewayError> {
@@ -2119,14 +2127,17 @@ async fn admin_reveal_code(
     let plain =
         hermes_router_platform::crypto::redeem_secret::decrypt(&master, &code.code_hash, &cipher)
             .map_err(|_| token_unreadable())?;
-    let _ = hermes_router_account::admin_events::record(
+    if let Err(error) = hermes_router_account::admin_events::record(
         &app.pool,
-        &ip.0,
+        &admin.0.user_id,
         "GET",
         "/admin/marketing/code-items/reveal",
         &ip.0,
     )
-    .await;
+    .await
+    {
+        tracing::warn!(error = %error, "gift code reveal audit failed");
+    }
     Ok((
         [(CACHE_CONTROL, HeaderValue::from_static("no-store"))],
         Json(json!({ "code": plain, "hint": code.code_hint })),

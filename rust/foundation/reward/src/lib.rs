@@ -18,7 +18,7 @@ pub use model::{card_status, RewardError, CARD_STATUSES};
 pub use store::{
     activity_task_ids, all_activity_tasks, all_gift_models, batch_claim_count, batch_gift_kind,
     business_day_window, card_models, card_usage_paged, claim_activity_tx, claimed_activity_ids,
-    code_batch_outstanding, consume_tx, count_claims_of_activity, create_activity,
+    code_batch_unredeemed, consume_tx, count_claims_of_activity, create_activity,
     create_code_batch_tx, create_gift, create_task, delete_code_batch, delete_code_batch_tx,
     eligible_card, eligible_card_tx, get_activity, get_card_user, get_code, get_code_batch,
     get_gift, get_task, gift_in_use, gift_models, gift_models_tx, issue_token_card_tx,
