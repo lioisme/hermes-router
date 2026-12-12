@@ -69,11 +69,7 @@ async fn error_rule_outputs_normalize_code_and_control_client_face() {
     let cfg = test_config(&pool_path(&dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
-    let admin = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let admin = access_token(&state, &seed.user_id);
 
     // ① 基线:未配规则 ⇒ 上游原码落账;**客户端只见网关固定文案**
     // (第一百一十九次业主令⑨:上游 message/type/param/code 一律不出线,

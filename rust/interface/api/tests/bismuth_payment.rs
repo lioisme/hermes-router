@@ -159,8 +159,8 @@ async fn rig(public_base: &str, psp_check_status: i64) -> (Rig, String) {
     .unwrap();
     let admin_id = admin_row.id.clone();
     let user_id = user_row.id.clone();
-    let admin = state.platform.jwt.issue_access(&admin_id, 0, 900).unwrap();
-    let user = state.platform.jwt.issue_access(&user_id, 0, 900).unwrap();
+    let admin = access_token(&state, &admin_id);
+    let user = access_token(&state, &user_id);
     let psp = spawn_gmpay_mock(psp_check_status).await;
     (
         Rig {
@@ -335,7 +335,7 @@ async fn payment_disabled_by_default() {
     let user = hermes_router_gateway::db::users::register_auto(&pool, "u", Some("u@x.com"), "h")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     let (status, body) = req(
         &state,
         "POST",

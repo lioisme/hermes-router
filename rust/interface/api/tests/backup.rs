@@ -79,7 +79,7 @@ async fn setup() -> (AppState, tempfile::TempDir, String) {
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     (state, dir, token)
 }
 
@@ -195,7 +195,7 @@ async fn restore_rejects_garbage_and_accepts_valid_snapshot() {
     let plain = users::register_auto(&state.platform.pool, "mallory", Some("m@x.com"), "hash")
         .await
         .unwrap();
-    let plain_token = state.platform.jwt.issue_access(&plain.id, 0, 900).unwrap();
+    let plain_token = access_token(&state, &plain.id);
     let (status, _) = raw_req(
         &state,
         "POST",

@@ -13,7 +13,7 @@ use sqlx::SqlitePool;
 use tower::ServiceExt;
 
 mod common;
-use common::{pool_path, setup_db, test_config};
+use common::{access_token, pool_path, setup_db, test_config};
 
 async fn app() -> (AppState, SqlitePool, tempfile::TempDir) {
     let (pool, dir) = setup_db().await;
@@ -62,7 +62,7 @@ async fn seed_admin(state: &AppState, pool: &SqlitePool) -> String {
         .execute(pool)
         .await
         .unwrap();
-    state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap()
+    access_token(&state, &admin.id)
 }
 
 /// 取正文里「验证码：<digits>」的位数(判据要精确到**位数**,不能只数全文数字 ——

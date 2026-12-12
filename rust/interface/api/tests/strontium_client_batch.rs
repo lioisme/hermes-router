@@ -58,7 +58,7 @@ async fn setup() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String) {
         .execute(&pool)
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     (state, pool, dir, token)
 }
 

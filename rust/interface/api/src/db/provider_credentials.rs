@@ -757,6 +757,24 @@ pub async fn mark_validated(pool: &sqlx::SqlitePool, id: i64) -> Result<(), sqlx
     Ok(())
 }
 
+/// Same write keyed by the channel credential id (enable/batch-enable paths
+/// validate before switching `is_active`).
+pub async fn mark_validated_by_channel(
+    pool: &sqlx::SqlitePool,
+    channel_credential_id: i64,
+) -> Result<(), sqlx::Error> {
+    let now = crate::db::now_epoch();
+    sqlx::query(
+        "UPDATE provider_credentials SET validated_at = ?, updated_at = ? WHERE channel_credential_id = ?",
+    )
+    .bind(now)
+    .bind(now)
+    .bind(channel_credential_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 pub async fn delete_mine(
     pool: &sqlx::SqlitePool,
     id: i64,

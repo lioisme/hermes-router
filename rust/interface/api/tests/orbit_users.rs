@@ -14,7 +14,7 @@ use sqlx::SqlitePool;
 use tower::ServiceExt;
 
 mod common;
-use common::{pool_path, setup_db, test_config};
+use common::{access_token, pool_path, setup_db, test_config};
 
 const MASTER_SECRET: &str = "abababababababababababababababababababababababababababababababab";
 
@@ -76,12 +76,8 @@ async fn seed(state: &AppState, pool: &SqlitePool) -> (String, String, String) {
         .await
         .unwrap();
     assert_eq!(plain.is_initial_admin, 0);
-    let initial_token = state
-        .platform
-        .jwt
-        .issue_access(&initial.id, 0, 900)
-        .unwrap();
-    let admin2_token = state.platform.jwt.issue_access(&admin2.id, 0, 900).unwrap();
+    let initial_token = access_token(&state, &initial.id);
+    let admin2_token = access_token(&state, &admin2.id);
     (initial_token, admin2_token, plain.id)
 }
 
@@ -238,7 +234,7 @@ async fn delete_user_physical_cascade_and_logs_retained() {
         &state,
         "GET",
         "/api/v1/usage/summary",
-        Some(&state.platform.jwt.issue_access(&user_id, 0, 900).unwrap()),
+        Some(&access_token(&state, &user_id)),
         None,
     )
     .await;
@@ -399,7 +395,7 @@ async fn user_status_guard_matrix() {
     assert_eq!(body["user"]["is_initial_admin"], false);
 
     // 停用后旧令牌全 API 401
-    let admin2_token = state.platform.jwt.issue_access(&admin2_id, 0, 900).unwrap();
+    let admin2_token = access_token(&state, &admin2_id);
     let (st, _) = req(
         &state,
         "GET",
@@ -420,7 +416,7 @@ async fn user_status_guard_matrix() {
         .execute(&pool)
         .await
         .unwrap();
-    let admin3_token = state.platform.jwt.issue_access(&admin3.id, 0, 900).unwrap();
+    let admin3_token = access_token(&state, &admin3.id);
     let (st, body) = req(
         &state,
         "PATCH",
@@ -545,7 +541,7 @@ async fn get_user_by_username_resolves_detail_shape_and_guards() {
 
     // 非管理员:403(AdminContext;/id/{username} 页面普通用户本人走会话快照,
     // 不需要该端点 —— 解析面仅管理域)。
-    let plain_token = state.platform.jwt.issue_access(&plain_id, 0, 900).unwrap();
+    let plain_token = access_token(&state, &plain_id);
     let (st, body) = req(
         &state,
         "GET",

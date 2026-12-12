@@ -70,11 +70,7 @@ async fn usage_is_scoped_to_current_user() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let alice = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let alice = access_token(&state, &seed.user_id);
 
     // alice 调 2 次
     chat(&state, &alice).await;
@@ -86,7 +82,7 @@ async fn usage_is_scoped_to_current_user() {
         .await
         .unwrap();
     // IRIDIUM_V1 令⑬：订阅/计划已删除 —— 用户隔离不再需要订阅前提。
-    let bob_token = state.platform.jwt.issue_access(&bob.id, 0, 900).unwrap();
+    let bob_token = access_token(&state, &bob.id);
 
     // alice 看到 2 条
     let logs = get(&state, "/api/v1/usage/logs", &alice).await;
@@ -113,11 +109,7 @@ async fn usage_logs_filter_by_model() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let alice = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let alice = access_token(&state, &seed.user_id);
     chat(&state, &alice).await;
     state.business.reporter.flush().await.unwrap();
     // 命中虚拟模型名 → 1 条
@@ -147,11 +139,7 @@ async fn client_request_id_cannot_suppress_billing() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     for _ in 0..2 {
         let mut builder = Request::builder()

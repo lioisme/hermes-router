@@ -15,7 +15,7 @@ use sqlx::SqlitePool;
 use tower::ServiceExt;
 
 mod common;
-use common::{pool_path, setup_db, test_config};
+use common::{access_token, pool_path, setup_db, test_config};
 
 async fn app() -> (AppState, SqlitePool, tempfile::TempDir) {
     let (pool, dir) = setup_db().await;
@@ -86,8 +86,8 @@ async fn seed_admin_and_user(state: &AppState, pool: &SqlitePool) -> (String, St
     let user = users::register_auto(pool, "alice", Some("alice@x.com"), &hash)
         .await
         .unwrap();
-    let admin_token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
-    let user_token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let admin_token = access_token(&state, &admin.id);
+    let user_token = access_token(&state, &user.id);
     (admin_token, user_token, user.id)
 }
 

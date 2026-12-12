@@ -131,11 +131,7 @@ async fn revoke_sessions_invalidates_refresh() {
     let user = users::register_auto(&pool, "carol", Some("carol@x.com"), "hash")
         .await
         .unwrap();
-    let refresh = state
-        .platform
-        .jwt
-        .issue_refresh(&user.id, user.token_version, 604_800)
-        .unwrap();
+    let (_, refresh) = session_tokens(&state, &user.id, user.token_version).await;
     // bump token_version(强制登出)
     users::bump_token_version(&pool, &user.id).await.unwrap();
     let (status, _) = post_json(

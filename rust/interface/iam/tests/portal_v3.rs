@@ -145,9 +145,13 @@ async fn harness() -> Harness {
          UNIQUE (provider, provider_account_id))",
         "CREATE TABLE IF NOT EXISTS system_settings (\
          key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)",
-        // TUNGSTEN_V1 批次一:身份域持久化裁决面三表(镜像迁移 1014 最小形态)
-        "CREATE TABLE IF NOT EXISTS used_refresh_jti (\
-         jti TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)",
+        // 2026-12-13: per-session entity (access/refresh carry sid).
+        "CREATE TABLE IF NOT EXISTS user_sessions (\
+         id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, \
+         refresh_jti TEXT NOT NULL, user_agent TEXT NOT NULL DEFAULT '', \
+         ip TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, \
+         last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, \
+         revoked_at INTEGER, revoked_reason TEXT NOT NULL DEFAULT '')",
         "CREATE TABLE IF NOT EXISTS oauth_states (\
          state_hash TEXT PRIMARY KEY, provider TEXT NOT NULL, \
          mode TEXT NOT NULL CHECK (mode IN ('login','link')), user_id TEXT, \
@@ -173,7 +177,10 @@ async fn harness() -> Harness {
     // (UNQUADBIUM 令③:迁移体系退役,基线为唯一 schema 事实源;漂移由基线
     // 对账门禁兜底)。缺表的失败形态是 500 `no such table`。
     sqlx::raw_sql(
-        "CREATE TABLE IF NOT EXISTS used_refresh_jti (jti TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);\
+        "CREATE TABLE IF NOT EXISTS user_sessions (id TEXT PRIMARY KEY, \
+           user_id TEXT NOT NULL, refresh_jti TEXT NOT NULL, user_agent TEXT NOT NULL DEFAULT '', \
+           ip TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, \
+           expires_at INTEGER NOT NULL, revoked_at INTEGER, revoked_reason TEXT NOT NULL DEFAULT '');\
          CREATE TABLE IF NOT EXISTS oauth_states (state_hash TEXT PRIMARY KEY, provider TEXT NOT NULL,\
            mode TEXT NOT NULL CHECK (mode IN ('login','link')), user_id TEXT, verifier TEXT NOT NULL,\
            expires_at INTEGER NOT NULL);\
@@ -297,6 +304,33 @@ async fn harness() -> Harness {
 }
 
 impl Harness {
+    /// Seed a session row and return `(access, refresh)`.
+    async fn session_tokens(&self, user_id: &str) -> (String, String) {
+        let sid = format!("test-session-{user_id}");
+        let jti = format!("test-jti-{user_id}");
+        let now = hermes_core_primitives::time::now_epoch();
+        sqlx::query(
+            "INSERT OR REPLACE INTO user_sessions \
+             (id, user_id, refresh_jti, user_agent, ip, created_at, last_seen_at, expires_at) \
+             VALUES (?, ?, ?, 'test', '127.0.0.1', ?, ?, ?)",
+        )
+        .bind(&sid)
+        .bind(user_id)
+        .bind(&jti)
+        .bind(now)
+        .bind(now)
+        .bind(now + 604_800)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        (
+            self.jwt.issue_access(user_id, 0, &sid, 900).unwrap(),
+            self.jwt
+                .issue_refresh(user_id, 0, &sid, &jti, 604_800)
+                .unwrap(),
+        )
+    }
+
     async fn req(&self, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
         self.req_authed(method, uri, body, None).await
     }
@@ -334,7 +368,35 @@ impl Harness {
     }
 
     fn access(&self, user_id: &str) -> String {
-        self.jwt.issue_access(user_id, 0, 900).unwrap()
+        let sid = format!("test-session-{user_id}");
+        let pool = self.pool.clone();
+        let uid = user_id.to_string();
+        let sid_db = sid.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let now = hermes_core_primitives::time::now_epoch();
+                sqlx::query(
+                    "INSERT OR IGNORE INTO user_sessions \
+                     (id, user_id, refresh_jti, user_agent, ip, created_at, last_seen_at, expires_at) \
+                     VALUES (?, ?, 'test', 'test', '127.0.0.1', ?, ?, ?)",
+                )
+                .bind(&sid_db)
+                .bind(&uid)
+                .bind(now)
+                .bind(now)
+                .bind(now + 604_800)
+                .execute(&pool)
+                .await
+                .unwrap();
+            });
+        })
+        .join()
+        .unwrap();
+        self.jwt.issue_access(user_id, 0, &sid, 900).unwrap()
     }
 
     /// 直接种子一个非管理员用户(首个用户会自动晋升 admin,此处显式回置;
@@ -867,7 +929,7 @@ async fn password_reset_202_no_enumeration_then_confirm_revokes_sessions() {
         .wait_for("henry@x.com", CodePurpose::PasswordReset)
         .await;
     // 旧 refresh token(模拟其他会话)
-    let old_refresh = h.jwt.issue_refresh(&uid, 0, 604_800).unwrap();
+    let (_, old_refresh) = h.session_tokens(&uid).await;
     // 新密码格式非法 → invalid_password(码不被烧)
     let (status, _) = h
         .req(
@@ -1033,7 +1095,7 @@ async fn password_change_requires_old_and_bumps_token_version() {
     let h = harness().await;
     let uid = h.seed_user("jack", "jack@x.com", PW).await;
     let token = h.access(&uid);
-    let refresh = h.jwt.issue_refresh(&uid, 0, 604_800).unwrap();
+    let (_, refresh) = h.session_tokens(&uid).await;
     // 旧密码错 → 401
     let (status, _) = h
         .req_authed(
@@ -1337,4 +1399,56 @@ async fn email_otp_login_is_disabled_by_default_and_logs_in_when_enabled() {
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(body["error"]["code"], json!("invalid_credentials"));
+}
+
+#[tokio::test]
+async fn sessions_list_revoke_and_logout() {
+    let h = harness().await;
+    let uid = h.seed_user("sess", "sess@x.com", PW).await;
+    let (token, refresh) = h.session_tokens(&uid).await;
+
+    let (status, body) = h
+        .req_authed(
+            "GET",
+            "/api/v1/auth/sessions",
+            serde_json::Value::Null,
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["total"], json!(1), "{body}");
+    assert_eq!(body["data"][0]["current"], json!(true));
+    let sid = body["data"][0]["id"].as_str().unwrap().to_string();
+
+    // Revoking the current session must block the token immediately
+    // (auth epoch drops the cached row).
+    let (status, body) = h
+        .req_authed(
+            "POST",
+            "/api/v1/auth/sessions/batch",
+            json!({"ids": [sid], "op": "revoke"}),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["succeeded"], json!(1));
+    let (status, _) = h
+        .req_authed(
+            "GET",
+            "/api/v1/auth/oauth/identities",
+            serde_json::Value::Null,
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Refresh token of the revoked session is rejected as well.
+    let (status, _) = h
+        .req(
+            "POST",
+            "/api/v1/auth/refresh",
+            json!({"refresh_token": refresh}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

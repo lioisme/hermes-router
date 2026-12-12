@@ -85,7 +85,7 @@ async fn admin_state() -> (AppState, SqlitePool, tempfile::TempDir, String) {
     channels::create(&pool, "openai-test", &user.id, "", true, "[]")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     (state, pool, dir, token)
 }
 

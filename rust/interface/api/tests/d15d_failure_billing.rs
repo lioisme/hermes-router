@@ -54,14 +54,14 @@ async fn setup() -> (
     let root = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let alice = db::users::register_auto(&pool, "alice", None, "hash")
         .await
         .unwrap();
     // LUTETIUM_V2 D3(令①⑨):推理前有预授权冻结 ⇒ 用例用户须有余额
     // (断言的是「成本/计费」,不是余额;注资额见 `FIXTURE_FUNDING_MICROS`)
     fund_wallet(&pool, &alice.id, FIXTURE_FUNDING_MICROS).await;
-    let user = state.platform.jwt.issue_access(&alice.id, 0, 900).unwrap();
+    let user = access_token(&state, &alice.id);
     (state, pool, dir, admin, user)
 }
 

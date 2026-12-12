@@ -51,7 +51,7 @@ async fn admin_state() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String
         hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
             .await
             .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     (state, pool, dir, token)
 }
 
@@ -65,7 +65,7 @@ async fn reveal_returns_plaintext_and_enforces_ownership() {
     let u = hermes_router_gateway::db::users::register_auto(&pool, "keyer", Some("k@x.com"), "h")
         .await
         .unwrap();
-    let jwt = state.platform.jwt.issue_access(&u.id, 0, 900).unwrap();
+    let jwt = access_token(&state, &u.id);
 
     let (status, created) = req(
         &state,
@@ -98,7 +98,7 @@ async fn reveal_returns_plaintext_and_enforces_ownership() {
         hermes_router_gateway::db::users::register_auto(&pool, "mallory", Some("m@x.com"), "h")
             .await
             .unwrap();
-    let other_jwt = state.platform.jwt.issue_access(&other.id, 0, 900).unwrap();
+    let other_jwt = access_token(&state, &other.id);
     let (status, body) = req(
         &state,
         "GET",
@@ -131,7 +131,7 @@ async fn key_creation_and_reveal_without_master_secret_are_fail_closed() {
     let u = hermes_router_gateway::db::users::register_auto(&pool, "keyer", Some("k@x.com"), "h")
         .await
         .unwrap();
-    let jwt = state.platform.jwt.issue_access(&u.id, 0, 900).unwrap();
+    let jwt = access_token(&state, &u.id);
     let (status, body) = req(
         &state,
         "POST",
@@ -190,7 +190,7 @@ async fn key_update_legs_return_enveloped_snapshot() {
     let u = hermes_router_gateway::db::users::register_auto(&pool, "updater", Some("u@x.com"), "h")
         .await
         .unwrap();
-    let jwt = state.platform.jwt.issue_access(&u.id, 0, 900).unwrap();
+    let jwt = access_token(&state, &u.id);
     let (status, created) = req(
         &state,
         "POST",
@@ -401,7 +401,7 @@ async fn settings_validation_and_admin_only() {
         hermes_router_gateway::db::users::register_auto(&pool, "mallory", Some("m@x.com"), "h")
             .await
             .unwrap();
-    let plain_jwt = state.platform.jwt.issue_access(&plain.id, 0, 900).unwrap();
+    let plain_jwt = access_token(&state, &plain.id);
     let (status, _) = req(&state, "GET", "/api/v1/admin/settings", &plain_jwt, None).await;
     assert_eq!(status, 403);
 }
@@ -415,11 +415,7 @@ async fn images_generations_end_to_end_bills_by_tokens() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let jwt = access_token(&state, &seed.user_id);
     // CALIBER_V1 D6:按张计价退役,计费 = 统一 token 公式(基准价 10/30/2 USD/1M)
     let _ = &seed;
 
@@ -498,11 +494,7 @@ async fn zero_priced_model_allows_images_and_bills_zero() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let jwt = access_token(&state, &seed.user_id);
     // RECTIFY_V2 D1:三价全零(免费)→ images 放行,cost 记 0
     let vm_row =
         hermes_router_gateway::db::virtual_models::find_by_id(&pool, seed.virtual_model_id)
@@ -557,12 +549,8 @@ async fn usage_logs_upstream_endpoint_visible_on_both_surfaces() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let admin_jwt = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
-    let jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let admin_jwt = access_token(&state, &root.id);
+    let jwt = access_token(&state, &seed.user_id);
     let (status, body) = req(
         &state,
         "POST",
@@ -603,11 +591,7 @@ async fn usage_reports_daily_summary_timeseries() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let jwt = access_token(&state, &seed.user_id);
     // 2 次 chat + 1 次 images(GRANITE_V1 D1:均按 token 计费计量)
     for _ in 0..2 {
         let (status, body) = req(
@@ -748,7 +732,7 @@ async fn usage_reports_daily_summary_timeseries() {
     let bob = hermes_router_gateway::db::users::register_auto(&pool, "bob", Some("bob@x.com"), "h")
         .await
         .unwrap();
-    let bob_jwt = state.platform.jwt.issue_access(&bob.id, 0, 900).unwrap();
+    let bob_jwt = access_token(&state, &bob.id);
     let (status, daily) = req(&state, "GET", "/api/v1/usage/daily", &bob_jwt, None).await;
     assert_eq!(status, 200);
     assert_eq!(
@@ -832,7 +816,7 @@ async fn usage_reports_daily_summary_timeseries() {
     assert_eq!(status, 200);
     assert_eq!(logs["total"], 3, "明细轨同样全期: {logs}");
     // 非 admin(bob)→ 403
-    let bob_jwt = state.platform.jwt.issue_access(&bob.id, 0, 900).unwrap();
+    let bob_jwt = access_token(&state, &bob.id);
     let (status, _) = req(&state, "GET", "/api/v1/admin/usage/daily", &bob_jwt, None).await;
     assert_eq!(status, 403);
 }
@@ -847,11 +831,7 @@ async fn channel_key_reveal_admin_only() {
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
     // alice 首注册即 admin
-    let admin_jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let admin_jwt = access_token(&state, &seed.user_id);
 
     // 渠道创建时带凭据
     let (status, ch) =retired_channel_create(&pool, json!({"name": "prov-1", "vendor":"custom","user_agent":"test-runner/1.0","vendor_config":{"protocols":["openai-completions"]}, "base_url": mock.base_url, "credentials": [{"api_key": "sk-upstream-secret-9f2"}]})).await;
@@ -905,7 +885,7 @@ async fn channel_key_reveal_admin_only() {
         hermes_router_gateway::db::users::register_auto(&pool, "mallory", Some("m@x.com"), "h")
             .await
             .unwrap();
-    let plain_jwt = state.platform.jwt.issue_access(&plain.id, 0, 900).unwrap();
+    let plain_jwt = access_token(&state, &plain.id);
     let (status, _) = req(
         &state,
         "GET",
@@ -937,7 +917,7 @@ async fn provider_drivers_catalog_only() {
     let u = hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "h")
         .await
         .unwrap();
-    let jwt = state.platform.jwt.issue_access(&u.id, 0, 900).unwrap();
+    let jwt = access_token(&state, &u.id);
     // RADON_V1 D3:驱动目录单源 = `/admin/provider-drivers`(manifest 全量)。
     let (status, body) = req(&state, "GET", "/api/v1/admin/provider-drivers", &jwt, None).await;
     assert_eq!(status, 200);

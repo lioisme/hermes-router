@@ -67,7 +67,7 @@ async fn fixture() -> WithdrawFixture {
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let consumer = users::register_auto(&pool, "consumer", Some("c@x.com"), "hash")
         .await
         .unwrap();

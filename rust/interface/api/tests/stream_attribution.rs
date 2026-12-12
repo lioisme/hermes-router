@@ -54,11 +54,7 @@ async fn idle_timeout_is_attributed_to_platform_not_upstream() {
     let cfg = test_config(&pool_path(&dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
-    let admin = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let admin = access_token(&state, &seed.user_id);
 
     // 空闲超时压到**域下限 10s**(出厂 120s):判据要跑得动,且**走管理面**改(顺带证可管)。
     // 代价 = 本用例真等一个超时窗(~10s);这是「平台超时」唯一可复现的真实路径。

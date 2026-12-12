@@ -279,8 +279,8 @@ async fn app_with_mock() -> (
     let alice = users::register_auto(&pool, "alice", Some("alice@x.com"), "h")
         .await
         .unwrap();
-    let admin_token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
-    let user_token = state.platform.jwt.issue_access(&alice.id, 0, 900).unwrap();
+    let admin_token = access_token(&state, &admin.id);
+    let user_token = access_token(&state, &alice.id);
 
     let (mock_state, registry) = mock_registry(&cfg);
     (
@@ -1454,7 +1454,7 @@ async fn oauth_unbind_blocked_for_passwordless_account() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let fresh = state.platform.jwt.issue_access(&uid, tv, 900).unwrap();
+    let fresh = access_token_with_version(&state, &uid, tv);
     let (status, body, _) = req(
         &state,
         "DELETE",

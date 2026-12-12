@@ -320,6 +320,61 @@ pub async fn adjust_tx(
 /// 复式补腿使用的账本交易类型(经 commerce 转导出,避免平台层直依赖 ledger crate)。
 pub use hermes_router_ledger::types::TxnType as LedgerTxnType;
 
+/// 礼品余额入账:平台发放(`kind='redeem'`),与礼品发放单同事务。
+///
+/// `contra_code` 由资金来源决定:活动 = `PLATFORM_EQUITY`,兑换码 =
+/// `PLATFORM_REDEEM_ESCROW`(铸造时已冻结的备付)。`issue_id` 是幂等锚:
+/// 重复调用返回同一 `ref_id`,不重复加钱、不重复记账。
+pub async fn grant_gift_tx(
+    conn: &mut SqliteConnection,
+    user_id: &str,
+    amount_micros: i64,
+    contra_code: &str,
+    issue_id: i64,
+    memo: &str,
+    now: TimeStamp,
+) -> Result<Option<String>, sqlx::Error> {
+    if amount_micros <= 0 {
+        return Ok(None);
+    }
+    let ref_id = format!("gift:{issue_id}");
+    let seen: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM wallet_transactions WHERE kind = 'redeem' AND ref_id = ? LIMIT 1",
+    )
+    .bind(&ref_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if seen.is_some() {
+        return Ok(Some(ref_id));
+    }
+    let Some(_) = adjust_tx(
+        conn,
+        user_id,
+        amount_micros,
+        "redeem",
+        memo,
+        Some(&ref_id),
+        now,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    post_ledger_delta_tx(
+        conn,
+        user_id,
+        amount_micros,
+        LedgerTxnType::Adjustment,
+        "gift_issue",
+        &issue_id.to_string(),
+        contra_code,
+        Some(format!("gift:{issue_id}")),
+    )
+    .await
+    .map_err(ledger_sqlx)?;
+    Ok(Some(ref_id))
+}
+
 /// PLUTONIUM_V1 压力冒烟整改(P0-01):旧钱包单边写的**复式补腿**。
 ///
 /// PLUTONIUM 把「消费扣款 / 充值」接进复式账本后,**所有**旧钱包写路径都必须

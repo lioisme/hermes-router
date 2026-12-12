@@ -247,5 +247,5 @@ async fn users_seed_admin(state: &AppState, pool: &sqlx::SqlitePool) -> String {
         hermes_router_gateway::db::users::register_auto(pool, "root", Some("root@x.com"), "hash")
             .await
             .unwrap();
-    state.platform.jwt.issue_access(&user.id, 0, 900).unwrap()
+    access_token(&state, &user.id)
 }

@@ -25,11 +25,7 @@ async fn setup() -> (AppState, SqlitePool, tempfile::TempDir, String, String) {
     let admin_row = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state
-        .platform
-        .jwt
-        .issue_access(&admin_row.id, 0, 900)
-        .unwrap();
+    let admin = access_token(&state, &admin_row.id);
     (state, pool, dir, admin, admin_row.id)
 }
 

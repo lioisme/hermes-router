@@ -7,14 +7,13 @@
 //! 契约（零变更面）：
 //! * `GET /v1/wallet` — 余额（USD 十进制；惰性行缺省 0）；
 //! * `GET /v1/wallet/transactions` — 本人流水分页（倒序；amount 带符号）；
-//! * `POST /v1/wallet/redeem` — 兑换码核销（per-user 节流；Idempotency-Key）；
 //! * `POST /v1/wallet/withdrawals` — 提现申请（余额扣减 + 单活动单；Idempotency-Key）；
 //! * `GET /v1/wallet/withdrawals[/{id}]` — 本人提现单（越权 = 404）。
 
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::get;
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -29,8 +28,6 @@ pub fn routes() -> Router<PlatformState> {
         // AURUM_V1 D3:用户侧钱包(仅 JWT,同 /v1/keys 口径拒 API 密钥)
         .route("/wallet", get(get_wallet))
         .route("/wallet/transactions", get(list_wallet_transactions))
-        // PRISM_V1 D6:兑换码核销(仅 JWT;per-user 节流防爆破)
-        .route("/wallet/redeem", post(redeem_code))
         // FERRUM_V1 D7:提现申请与本人单查询(人工打款 MVP;Q-2 裁定)
         .route(
             "/wallet/withdrawals",
@@ -102,123 +99,6 @@ async fn list_wallet_transactions(
         "page": page,
         "page_size": page_size,
     })))
-}
-
-#[derive(Debug, Deserialize)]
-struct RedeemRequest {
-    code: String,
-}
-
-/// POST /v1/wallet/redeem:兑换码核销(PRISM_V1 D6;单事务 = 条件核销 →
-/// 条件入账 → kind='redeem' 流水 ref_id=码 id;无效/已用/停用稳定 code)。
-///
-/// GERMANIUM_V1 V-019(AGENTS 声明与实现对齐):资金类写接口接受
-/// `Idempotency-Key`,预留与核销**同一事务**(沿 `subscribe_plan` 形态)。
-/// 三种失败态不入缓存(回滚 ⇒ 预留消失)⇒ 同键重试可安全重执行。
-async fn redeem_code(
-    State(app): State<PlatformState>,
-    auth: AuthContext,
-    headers: HeaderMap,
-    Json(body): Json<RedeemRequest>,
-) -> Result<Response, GatewayError> {
-    // 归一化(Crockford 译码规则)+ 形态校验(长度);形态非法与不存在
-    // 同码 `redeem_invalid`(404,不泄漏码空间信息)
-    let code = hermes_router_commerce::redeem_code::normalize_redeem_code(&body.code);
-    if code.len() != hermes_router_commerce::redeem_code::REDEEM_CODE_LEN {
-        return Err(GatewayError::new(
-            axum::http::StatusCode::NOT_FOUND,
-            crate::error::ApiError::new(
-                "redeem code is invalid",
-                crate::error::ERROR_TYPE_INVALID_REQUEST,
-            )
-            .with_code("redeem_invalid"),
-        ));
-    }
-    let now = db::now_epoch();
-    let guard = idempotency::IdempotencyKey::from_parts(
-        headers.get("idempotency-key").and_then(|v| v.to_str().ok()),
-        "POST",
-        "wallet/redeem",
-        // 指纹吃**归一后**的码:同一码的两种排版(大小写 / 分组横线)必须回放同一结果
-        &json!({ "code": code }).to_string(),
-    )
-    .map_err(|code| {
-        GatewayError::bad_request("idempotency key must be at most 200 chars").with_code(code)
-    })?;
-    // DID-V-002:核销-入账读-改-写事务,BEGIN IMMEDIATE 串行化防 SQLITE_BUSY
-    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
-    if let Some(g) = &guard {
-        match idempotency::begin(
-            &mut tx,
-            &auth.user_id,
-            idempotency::SCOPE_REDEEM,
-            g.key(),
-            g.request_fingerprint(),
-            now,
-        )
-        .await?
-        {
-            idempotency::BeginOutcome::Replay { status, body } => {
-                tx.commit().await?;
-                tracing::info!(user_id = %auth.user_id, "redeem replayed (idempotent)");
-                return Ok(crate::utils::idempotency_replayed(status, body));
-            }
-            idempotency::BeginOutcome::Conflict => {
-                return Err(GatewayError::conflict(
-                    "this Idempotency-Key was already used with a different request",
-                )
-                .with_code("idempotency_key_conflict"));
-            }
-            idempotency::BeginOutcome::Fresh => {}
-        }
-    }
-    let outcome = wallet::redeem_tx(&mut tx, &auth.user_id, &code, now).await?;
-    let snapshot = match outcome {
-        wallet::RedeemOutcome::Success {
-            value_micros,
-            balance_micros,
-            ..
-        } => json!({
-            "balance": db::money::micros_to_usd(balance_micros),
-            "value": db::money::micros_to_usd(value_micros),
-        }),
-        // 失败三态:显式回滚(预留行随之消失)⇒ 同键重试安全重执行,不入缓存
-        wallet::RedeemOutcome::Invalid => {
-            tx.rollback().await?;
-            return Err(GatewayError::new(
-                axum::http::StatusCode::NOT_FOUND,
-                crate::error::ApiError::new(
-                    "redeem code is invalid",
-                    crate::error::ERROR_TYPE_INVALID_REQUEST,
-                )
-                .with_code("redeem_invalid"),
-            ));
-        }
-        wallet::RedeemOutcome::Used => {
-            tx.rollback().await?;
-            return Err(GatewayError::conflict("redeem code has already been used")
-                .with_code("redeem_used"));
-        }
-        wallet::RedeemOutcome::Inactive => {
-            tx.rollback().await?;
-            return Err(GatewayError::conflict("redeem code has been deactivated")
-                .with_code("redeem_inactive"));
-        }
-    };
-    if let Some(g) = &guard {
-        idempotency::complete(
-            &mut tx,
-            &auth.user_id,
-            idempotency::SCOPE_REDEEM,
-            g.key(),
-            200,
-            &snapshot,
-        )
-        .await?;
-    }
-    tx.commit().await?;
-    tracing::info!(user_id = %auth.user_id, "redeem code applied");
-    Ok(Json(snapshot).into_response())
 }
 
 // ─── 提现(FERRUM_V1 D7;Q-2 人工打款 MVP)───────────────────────────────────

@@ -57,6 +57,14 @@ impl HttpAuth {
         self.cache.user(&self.pool, user_id).await
     }
 
+    /// Per-session row cache (2026-12-13): JWT auth checks revocation/expiry.
+    pub async fn cached_session(
+        &self,
+        sid: &str,
+    ) -> sqlx::Result<Option<Arc<hermes_router_identity_types::SessionRow>>> {
+        self.cache.session(&self.pool, sid).await
+    }
+
     /// CURIUM D6(CU-14):活跃密钥缓存读(哈希负缓存含;超限清空有界)。
     pub async fn cached_active_key(
         &self,

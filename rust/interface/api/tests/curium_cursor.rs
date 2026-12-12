@@ -61,7 +61,7 @@ async fn cursor_returns_strictly_older_rows_and_emits_next_after_id() {
     let row = users::register_auto(&pool, "curium-cursor", Some("c@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&row.id, 0, 900).unwrap();
+    let token = access_token(&state, &row.id);
     let id_old = call_row(&pool, "req-old", &row.id, 1_760_000_000).await;
     let id_mid = call_row(&pool, "req-mid", &row.id, 1_760_000_100).await;
     let _id_new = call_row(&pool, "req-new", &row.id, 1_760_000_200).await;

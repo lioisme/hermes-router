@@ -948,7 +948,7 @@ pub fn build_app(state: AppState) -> Router {
         // 令②(第一百一十九次):公告(用户面:列表/未读/浏览/已读)
         .merge(api::announcements::user_routes())
         // WO-162(令①③):奖励中心用户面(任务/领取/额度卡/令牌回显)
-        .merge(api::rewards::routes())
+        .merge(api::promotion::routes())
         .layer(DefaultBodyLimit::max(gateway_body_limit))
         .route_layer(axum::middleware::from_fn_with_state(
             business.clone(),
@@ -968,7 +968,7 @@ pub fn build_app(state: AppState) -> Router {
         // 令②(第一百一十九次):公告管理面(CRUD/发布/撤回/统计)
         .merge(api::announcements::admin_routes())
         // WO-162(令①):奖励中心管理面(任务/奖励项/领取/已发卡)
-        .merge(api::rewards::admin_routes())
+        .merge(api::promotion::admin_routes())
         // FERRUM_V1 D3(FR-12):上游凭据 OAuth 引擎整链退役(路由面物理拆除;
         // 存量 oauth 凭据的读取/解密通路不受影响,仅失去新建/续期通路)。
         // TUNGSTEN_V1 D18:管理端审计查询 + 单写点记录中间件(非 GET ∧ 2xx)

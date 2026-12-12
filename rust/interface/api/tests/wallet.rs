@@ -57,8 +57,8 @@ async fn app() -> (AppState, SqlitePool, tempfile::TempDir, String, String) {
     let user = users::register_auto(&pool, "alice", Some("alice@x.com"), "h")
         .await
         .unwrap();
-    let admin_token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
-    let user_token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let admin_token = access_token(&state, &admin.id);
+    let user_token = access_token(&state, &user.id);
     (state, pool, dir, admin_token, user_token)
 }
 
@@ -197,10 +197,7 @@ async fn app_adminless_token(state: &AppState, pool: &SqlitePool) -> (String, St
     let user = users::register_auto(pool, "bob", Some("bob@x.com"), "h")
         .await
         .unwrap();
-    (
-        user.id.clone(),
-        state.platform.jwt.issue_access(&user.id, 0, 900).unwrap(),
-    )
+    (user.id.clone(), access_token(&state, &user.id))
 }
 
 #[tokio::test]

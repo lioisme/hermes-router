@@ -682,7 +682,11 @@ async fn oauth_callback_inner(
         )
         .await;
         store::touch_login_snapshot(&iam.pool, &user.id, &ip.0).await;
-        (StatusCode::OK, Json(issue_tokens(iam, &user).await?)).into_response()
+        (
+            StatusCode::OK,
+            Json(issue_tokens(iam, &user, ua, &ip.0).await?),
+        )
+            .into_response()
     } else {
         // 自动建号:OAuth 建号总闸(HARMONY_V1 D8;与密码注册门
         // `registration_enabled` 解耦 ——「停用站内注册、仅第三方注册」可达态);
@@ -754,7 +758,11 @@ async fn oauth_callback_inner(
         )
         .await;
         store::touch_login_snapshot(&iam.pool, &user.id, &ip.0).await;
-        (StatusCode::OK, Json(issue_tokens(iam, &user).await?)).into_response()
+        (
+            StatusCode::OK,
+            Json(issue_tokens(iam, &user, ua, &ip.0).await?),
+        )
+            .into_response()
     };
     Ok(resp)
 }

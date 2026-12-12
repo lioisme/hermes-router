@@ -235,6 +235,17 @@ pub async fn record_success(
     credential_id: i64,
     now: i64,
 ) -> Result<(), sqlx::Error> {
+    // Every successful upstream response is a validation pass: the credential's
+    // "last validated" time is the last successful call. Second granularity
+    // collapses concurrent successes without a write per request.
+    sqlx::query(
+        "UPDATE provider_credentials SET validated_at = ?2, updated_at = ?2 \
+         WHERE channel_credential_id = ?1 AND (validated_at IS NULL OR validated_at < ?2)",
+    )
+    .bind(credential_id)
+    .bind(now)
+    .execute(pool)
+    .await?;
     // 稳态成功是热路径:先用只读查询判定是否需要落事实。旧形态即使 0 行变更也
     // 会开启写事务并争抢 SQLite 单写锁。
     let due: i64 = sqlx::query_scalar(

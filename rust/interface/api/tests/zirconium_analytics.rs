@@ -269,12 +269,7 @@ async fn d1_client_stats_group_by_identity_key() {
 #[tokio::test]
 async fn retired_backfill_endpoint_cannot_rewrite_history() {
     let (f, _dir) = seed_fixture().await;
-    let token = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_b, 0, 900)
-        .unwrap();
+    let token = access_token(&f.state, &f.user_b);
     let (status, _) = post_json(&f.state, "/api/v1/admin/usage/backfill-client-keys", &token).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
@@ -363,12 +358,7 @@ async fn d2_requires_jwt() {
         .execute(&f.pool)
         .await
         .unwrap();
-    let admin = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_a, 0, 900)
-        .unwrap();
+    let admin = access_token(&f.state, &f.user_a);
     let (status, _) = put_json(
         &f.state,
         "/api/v1/admin/settings",
@@ -396,12 +386,7 @@ async fn d2_requires_jwt() {
 async fn d2_rankings_three_boards_share_and_pii_free() {
     let (f, _dir) = seed_fixture().await;
     let base = base_ts().0;
-    let token = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_a, 0, 900)
-        .unwrap();
+    let token = access_token(&f.state, &f.user_a);
     let (status, body) = get_json(
         &f.state,
         &format!(
@@ -518,12 +503,7 @@ async fn d2_rankings_three_boards_share_and_pii_free() {
 async fn d2_rankings_users_metric_window_rows() {
     let (f, _dir) = seed_fixture().await;
     let base = base_ts().0;
-    let token = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_a, 0, 900)
-        .unwrap();
+    let token = access_token(&f.state, &f.user_a);
     let (status, body) = get_json(
         &f.state,
         &format!(
@@ -586,12 +566,7 @@ async fn d15_rankings_day_week_month_merge_is_identity() {
         ],
     )
     .await;
-    let token = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_b, 0, 900)
-        .unwrap();
+    let token = access_token(&f.state, &f.user_b);
     let from = base - 10 * 86_400;
     let to = base + 40 * 86_400;
     let url =
@@ -690,12 +665,7 @@ async fn d15_rankings_vendor_key_and_validation() {
         .await
         .unwrap();
     let base = base_ts().0;
-    let token = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_a, 0, 900)
-        .unwrap();
+    let token = access_token(&f.state, &f.user_a);
 
     let (st, body) = get_json(
         &f.state,
@@ -898,11 +868,7 @@ async fn d16_rankings_model_dim_vendor_key_projection() {
     hermes_router_usage_sqlite::vendor_registry::reload(&pool)
         .await
         .unwrap();
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
     let (status, body) = get_json(
         &state,
         &format!(
@@ -1050,11 +1016,7 @@ async fn d17_share_bucket_local_norm() {
             .await
             .unwrap();
     }
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
     for metric in ["tokens", "calls"] {
         let (status, body) = get_json(
             &state,
@@ -1134,18 +1096,8 @@ async fn d2_gate_toggle_runtime() {
         .execute(&f.pool)
         .await
         .unwrap();
-    let admin = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_a, 0, 900)
-        .unwrap();
-    let user = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_b, 0, 900)
-        .unwrap();
+    let admin = access_token(&f.state, &f.user_a);
+    let user = access_token(&f.state, &f.user_b);
 
     let (status, body) = put_json(
         &f.state,
@@ -1190,18 +1142,8 @@ async fn tk_rankings_no_per_user_throttle() {
         .execute(&f.pool)
         .await
         .unwrap();
-    let admin = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_a, 0, 900)
-        .unwrap();
-    let user = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_b, 0, 900)
-        .unwrap();
+    let admin = access_token(&f.state, &f.user_a);
+    let user = access_token(&f.state, &f.user_b);
     let base = base_ts().0;
     let url = format!(
         "/api/v1/analytics/rankings?from={}&to={}",
@@ -1243,18 +1185,8 @@ async fn opal_d7_rankings_public_two_gate_and_anon_throttle() {
         .execute(&f.pool)
         .await
         .unwrap();
-    let admin = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_a, 0, 900)
-        .unwrap();
-    let user = f
-        .state
-        .platform
-        .jwt
-        .issue_access(&f.user_b, 0, 900)
-        .unwrap();
+    let admin = access_token(&f.state, &f.user_a);
+    let user = access_token(&f.state, &f.user_b);
     let base = base_ts().0;
     let url = format!(
         "/api/v1/analytics/rankings?from={}&to={}",

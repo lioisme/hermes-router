@@ -46,6 +46,8 @@ const REFRESH_JWT_ISSUER: &str = "hermes-router-refresh";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Claims {
     pub sub: String,
+    /// Session id (`user_sessions.id`); every access token is bound to one.
+    pub sid: String,
     pub iat: i64,
     pub exp: i64,
     pub aud: String,
@@ -57,6 +59,7 @@ pub struct Claims {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RefreshClaims {
     pub sub: String,
+    pub sid: String,
     pub jti: String,
     pub iat: i64,
     pub exp: i64,
@@ -71,6 +74,7 @@ pub struct RefreshClaims {
 pub struct RefreshVerdict {
     pub user_id: String,
     pub token_version: i64,
+    pub sid: String,
     /// 本次 refresh 的 jti(消费裁决键)。
     pub jti: String,
     /// 过期时刻(epoch 秒;消费行 TTL 依据)。
@@ -112,12 +116,14 @@ impl JwtService {
         &self,
         user_id: &str,
         token_version: i64,
+        sid: &str,
         access_ttl_secs: i64,
     ) -> JwtResult<String> {
         // TG05/D1:取时钟恒走全程序唯一取时钟点(shared::time;iat/exp 恒 epoch 秒)
         let now = hermes_core_primitives::time::now_epoch();
         let claims = Claims {
             sub: user_id.to_string(),
+            sid: sid.to_string(),
             iat: now,
             exp: now + access_ttl_secs,
             aud: AUDIENCE.to_string(),
@@ -131,13 +137,16 @@ impl JwtService {
         &self,
         user_id: &str,
         token_version: i64,
+        sid: &str,
+        jti: &str,
         refresh_ttl_secs: i64,
     ) -> JwtResult<String> {
         // TG05/D1:取时钟恒走全程序唯一取时钟点(shared::time)
         let now = hermes_core_primitives::time::now_epoch();
         let claims = RefreshClaims {
             sub: user_id.to_string(),
-            jti: uuid::Uuid::new_v4().to_string(),
+            sid: sid.to_string(),
+            jti: jti.to_string(),
             iat: now,
             exp: now + refresh_ttl_secs,
             aud: AUDIENCE.to_string(),
@@ -205,6 +214,7 @@ impl JwtService {
         Ok(RefreshVerdict {
             user_id: claims.sub,
             token_version: claims.ver,
+            sid: claims.sid,
             jti: claims.jti,
             expires_at: exp_dt.timestamp(),
         })
@@ -222,7 +232,7 @@ mod tests {
     #[test]
     fn access_roundtrip_carries_ver_and_tamper_rejected() {
         let s = service();
-        let token = s.issue_access("42", 7, 900).unwrap();
+        let token = s.issue_access("42", 7, "sid", 900).unwrap();
         let claims = s.verify_access(&token).unwrap();
         assert_eq!(claims.sub, "42");
         assert_eq!(claims.ver, 7);
@@ -235,7 +245,7 @@ mod tests {
         // (tests/store_refresh_jti.rs 集成锚)。同 token 两次验签同判,
         // 「复用 = 数据库冲突」而非内存态。
         let s = service();
-        let token = s.issue_refresh("7", 3, 604_800).unwrap();
+        let token = s.issue_refresh("7", 3, "sid", "jti", 604_800).unwrap();
         let v1 = s.verify_refresh(&token).unwrap();
         let v2 = s.verify_refresh(&token).unwrap();
         assert_eq!((v1.user_id.as_str(), v1.token_version), ("7", 3));
@@ -248,7 +258,7 @@ mod tests {
     fn secret_rotation_verifies_old_tokens() {
         let old_secret = JwtService::generate_secret();
         let issuer = JwtService::new(&old_secret, None);
-        let token = issuer.issue_access("1", 0, 900).unwrap();
+        let token = issuer.issue_access("1", 0, "sid", 900).unwrap();
         let new_secret = JwtService::generate_secret();
         let rotator = JwtService::new(&new_secret, Some(&old_secret));
         assert!(rotator.verify_access(&token).is_ok());

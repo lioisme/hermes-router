@@ -36,7 +36,7 @@ use crate::config::Config;
 /// v16(WO-166 令③⑤):任务条件归门槛(`reward_task_gates`)+ flow 配对轨 token 列;
 /// 存量库须按对应发行说明一次性迁移后 `migrate` 封印,
 /// `migrate` 自动跑一次 rollup 重建回填 tokens(识别维需 Rust 归一)。
-pub const SCHEMA_GENERATION: i64 = 30;
+pub const SCHEMA_GENERATION: i64 = 32;
 
 /// <18 → 18:MAGPIE 批在未 bump 代次的情况下改了结构(模型标签表 / vendor_key /
 /// 价格源 check 收窄)。存量 v1.0.0 库 user_version=16 而结构与 17/18 基线不同,迁移前
@@ -54,6 +54,8 @@ const UPGRADE_26_TO_27_SQL: &str = include_str!("db/upgrade_26_to_27.sql");
 const UPGRADE_27_TO_28_SQL: &str = include_str!("db/upgrade_27_to_28.sql");
 const UPGRADE_28_TO_29_SQL: &str = include_str!("db/upgrade_28_to_29.sql");
 const UPGRADE_29_TO_30_SQL: &str = include_str!("db/upgrade_29_to_30.sql");
+const UPGRADE_30_TO_31_SQL: &str = include_str!("db/upgrade_30_to_31.sql");
+const UPGRADE_31_TO_32_SQL: &str = include_str!("db/upgrade_31_to_32.sql");
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
@@ -492,6 +494,35 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
             from = version,
             "adopted schema 30 (responsibility-based rollup metrics)"
         );
+    }
+    // PROMOTION_MODEL_V1: v31 merges rewards/gates/tasks/drops and redeem codes
+    // into gifts/tasks/activities/gift codes.
+    let has_gifts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gifts'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if version < 31 && has_gifts == 0 {
+        sqlx::raw_sql(UPGRADE_30_TO_31_SQL)
+            .execute(&mut *conn)
+            .await?;
+        info!(
+            from = version,
+            "adopted schema 31 (gifts, tasks, activities, gift codes)"
+        );
+    }
+    // SESSION_ENTITY_V1: v32 adds per-session rows and drops the unused
+    // used_refresh_jti table.
+    let has_sessions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'user_sessions'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if version < 32 && has_sessions == 0 {
+        sqlx::raw_sql(UPGRADE_31_TO_32_SQL)
+            .execute(&mut *conn)
+            .await?;
+        info!(from = version, "adopted schema 32 (user sessions)");
     }
     Ok(())
 }

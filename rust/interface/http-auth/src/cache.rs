@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hermes_core_primitives::auth_epoch;
+use hermes_router_identity_types::session_store::SessionRow;
 use hermes_router_identity_types::store::{self, UserRow};
 use parking_lot::Mutex as ParkingMutex;
 use sqlx::SqlitePool;
@@ -37,6 +38,8 @@ const MAX_ENTRIES: usize = 50_000;
 /// 硬上限;软上限让稳态驻留 ≈ 真实工作集(30s TTL 内活跃键),而非逼近 5 万。
 const SOFT_CAP: usize = 4_096;
 
+type SessionEntry = Entry<Option<Arc<SessionRow>>>;
+
 struct Entry<T> {
     value: T,
     at: Instant,
@@ -46,6 +49,7 @@ struct Entry<T> {
 struct Inner {
     users: ParkingMutex<HashMap<String, Entry<Option<Arc<UserRow>>>>>,
     keys: ParkingMutex<HashMap<String, Entry<Option<ActiveCredential>>>>,
+    sessions: ParkingMutex<HashMap<String, SessionEntry>>,
     hits: AtomicU64,
     misses: AtomicU64,
 }
@@ -55,6 +59,7 @@ impl Default for Inner {
         Self {
             users: ParkingMutex::new(HashMap::new()),
             keys: ParkingMutex::new(HashMap::new()),
+            sessions: ParkingMutex::new(HashMap::new()),
             hits: AtomicU64::new(0),
             misses: AtomicU64::new(0),
         }
@@ -147,6 +152,41 @@ impl AuthCache {
         Ok(value)
     }
 
+    /// Session row by sid (revocation/expiry check on every JWT request).
+    pub async fn session(
+        &self,
+        pool: &SqlitePool,
+        sid: &str,
+    ) -> sqlx::Result<Option<Arc<SessionRow>>> {
+        let epoch = auth_epoch::current();
+        if let Some(e) = self.inner.sessions.lock().get(sid) {
+            if Self::fresh(e, epoch) {
+                self.counters_hit();
+                return Ok(e.value.clone());
+            }
+        }
+        self.counters_miss();
+        let row = hermes_router_identity_types::session_store::find(pool, sid)
+            .await?
+            .map(Arc::new);
+        let mut m = self.inner.sessions.lock();
+        if m.len() >= SOFT_CAP {
+            m.retain(|_, e| Self::fresh(e, epoch));
+        }
+        if m.len() >= MAX_ENTRIES {
+            m.clear();
+        }
+        m.insert(
+            sid.to_string(),
+            Entry {
+                value: row.clone(),
+                at: Instant::now(),
+                epoch,
+            },
+        );
+        Ok(row)
+    }
+
     /// 运行期取证计数器(零点查判据;`/metrics` 消费与集成测试)。
     pub fn hit_count(&self) -> u64 {
         self.inner.hits.load(Ordering::Relaxed)
@@ -163,5 +203,9 @@ impl AuthCache {
 
     pub fn keys_len(&self) -> usize {
         self.inner.keys.lock().len()
+    }
+
+    pub fn sessions_len(&self) -> usize {
+        self.inner.sessions.lock().len()
     }
 }

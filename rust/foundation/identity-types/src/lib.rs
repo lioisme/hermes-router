@@ -16,7 +16,9 @@
 //! hermes-core-{data,primitives};禁 axum/禁高层身份流程(验证码/邮件/策略)。
 
 pub mod jwt;
+pub mod session_store;
 pub mod store;
 
 pub use jwt::{Claims, JwtError, JwtResult, JwtService, RefreshClaims, RefreshVerdict};
+pub use session_store::SessionRow;
 pub use store::{UserPublic, UserRow};

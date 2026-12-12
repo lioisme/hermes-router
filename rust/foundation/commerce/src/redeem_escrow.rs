@@ -87,7 +87,7 @@ async fn post_platform_two_legs(
 /// 铸造备付冻结(批量;守恒律要求平台账户出账,无备付即拒绝铸造)。
 /// 双层同事务:对公净头寸镜像(escrow 负流水)+ 复式腿(借 PLATFORM_EQUITY /
 /// 贷 PLATFORM_REDEEM_ESCROW)。越透支下限 = Err(调用方整体回滚,端点层映射 422)。
-pub(crate) async fn freeze_escrow_tx(
+pub async fn freeze_escrow_tx(
     conn: &mut SqliteConnection,
     total_micros: i64,
     _now: TimeStamp,
@@ -124,7 +124,7 @@ pub(crate) async fn freeze_code_escrow_tx(
 
 /// 备付回笼(停用/删除有效码时,未核销余量退回平台账户;正向,守卫恒过)。
 /// 复式腿与冻结反向(借 PLATFORM_REDEEM_ESCROW / 贷 PLATFORM_EQUITY)。
-pub(crate) async fn release_escrow_tx(
+pub async fn release_escrow_tx(
     conn: &mut SqliteConnection,
     code_id: i64,
     amount_micros: i64,
