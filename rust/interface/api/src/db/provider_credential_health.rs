@@ -627,4 +627,36 @@ mod tests {
             "retired 只能由 reset/校验成功恢复"
         );
     }
+    /// 2026-12-13 owner brief §7: a successful call is a validation pass.
+    /// `validated_at` advances on every success (second granularity), not only
+    /// on manual validation and not behind the 60s health throttle.
+    #[tokio::test]
+    async fn success_advances_validated_at_every_second() {
+        let pool = pool().await;
+        sqlx::query(
+            "INSERT INTO provider_instances (id, slug, display_name, driver_name, channel_id, created_at, updated_at)              VALUES (1, 'i', 'i', 'custom', 1, 100, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO provider_credentials (id, instance_id, channel_credential_id, auth_method, created_at, updated_at)              VALUES (1, 1, 1, 'api_key', 100, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        record_success(&pool, 1, 100).await.unwrap();
+        let first: Option<i64> = sqlx::query_scalar("SELECT validated_at FROM provider_credentials WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(first, Some(100));
+        record_success(&pool, 1, 101).await.unwrap();
+        let second: Option<i64> = sqlx::query_scalar("SELECT validated_at FROM provider_credentials WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(second, Some(101), "success must advance past the 60s health throttle");
+    }
+
 }
