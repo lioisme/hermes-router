@@ -72,7 +72,7 @@ watch(
       <SiteHeader />
       <div
         id="app-scroll"
-        class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
       >
         <!-- OBSIDIAN D2(要求②/⑦类同项):
              ① 标签由 `main` 改 `div` —— SidebarInset(官方件)自身已渲染 `<main>`,

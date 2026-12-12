@@ -51,7 +51,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { ModelIcon } from '@/lib/components'
 import { renderAssistantHtml } from '@/lib/domain/assistantRender'
 import { Switch } from '@/components/ui/switch'
-import { EFFORT_VALUES as PLAYGROUND_EFFORTS, EFFORT_CUSTOM_DEFAULT, CARD_FRAME, buildPlaygroundRequest, playgroundContent, readPlaygroundAttachment, type PlaygroundAttachment } from '@/lib/domain/playground'
+import { EFFORT_VALUES as PLAYGROUND_EFFORTS, EFFORT_CUSTOM_DEFAULT, buildPlaygroundRequest, playgroundContent, readPlaygroundAttachment, type PlaygroundAttachment } from '@/lib/domain/playground'
 import { Textarea } from '@/components/ui/textarea'
 
 interface ChatEntry {
@@ -62,6 +62,8 @@ interface ChatEntry {
   reasoning?: string
   /** RHODIUM_V1 D4(业主要求④):回程模型标识(流式取首帧、非流式取信封) */
   model?: string
+  /** 回程 finish_reason(`length` = 输出被生成长度截断) */
+  finishReason?: string
 }
 
 /**
@@ -90,7 +92,7 @@ watch(models, (list) => {
 // 参数
 const temperature = ref(0.7)
 const topP = ref(1)
-const maxTokens = ref<number | undefined>(1024)
+const maxTokens = ref<number | undefined>(undefined)
 // UNTRISEPTIUM_V1 令①:标准参数面补全(stop/penalties/seed/top_k;值缺省 = 字段缺席)
 const stopInput = ref('')
 const presencePenalty = ref<number | undefined>(undefined)
@@ -183,9 +185,8 @@ const usage = ref<ChatUsage | null>(null)
 const sendError = ref<string | null>(null)
 let abortController: AbortController | null = null
 
-// HOLMIUM_V1 D8(令⑧):已发送消息可重新编辑与发送 —— 编辑态 = 唯一气泡下标 + 草稿
-const editing = ref<number | null>(null)
-const editDraft = ref('')
+// 令:编辑态 = 被编辑的唯一用户消息下标;文本回填底部输入框,发送 = 截断重发
+const editingIndex = ref<number | null>(null)
 
 // UNTRISEPTIUM_V1 令①:思维链面板开合(按气泡;缺省收起,点开才渲染可见)。
 // MAGNESIUM_V1 D7:官方 `ui/collapsible` 承载 aria-expanded/controls,禁手写 v-show 开关。
@@ -286,11 +287,12 @@ function runRequest(ai: number): void {
     onUsage: (u) => {
       usage.value = u
     },
-  })
-    .then(() => {
+    // 截断可见化:`length` 由页面提示并提供「继续生成」
+    onFinish: (reason) => {
       const slot = entries.value[ai]
-      if (slot && slot.content === '') slot.content = '…'
-    })
+      if (slot) slot.finishReason = reason
+    },
+  })
     .catch((e: unknown) => {
       if (e instanceof DOMException && e.name === 'AbortError') {
         sendError.value = null
@@ -312,54 +314,79 @@ function runRequest(ai: number): void {
 }
 
 function send() {
+  if (streaming.value || readingAttachments.value) return
   const text = input.value.trim()
-  if ((!text && attachments.value.length === 0) || streaming.value || readingAttachments.value) return
+  const editIndex = editingIndex.value
+  const original = editIndex === null ? undefined : entries.value[editIndex]
+  // 编辑纯附件消息时,原文可为空;附件沿用原消息,新选附件追加
+  const editAttachments = original?.attachments ?? []
+  if (!text && attachments.value.length === 0 && editAttachments.length === 0) return
   if (!selectedModel.value) {
     sendError.value = t('playground.noModels')
     return
   }
-  if (!requestFits([...entries.value, { role: 'user', content: text, attachments: attachments.value }])) return
+  const outgoingAttachments = [...editAttachments, ...attachments.value]
+  const outgoing: ChatEntry = {
+    role: 'user',
+    content: text,
+    attachments: outgoingAttachments.length ? outgoingAttachments : undefined,
+  }
+  const history = editIndex === null ? entries.value : entries.value.slice(0, editIndex)
+  if (!requestFits([...history, outgoing])) return
   sendError.value = null
   usage.value = null
   input.value = ''
 
-  const ai = pushUserMessage(text)
+  let ai: number
+  if (editIndex !== null) {
+    // 用输入框内容替换该用户消息,截断其后全部(旧回复/残留占位一并移除)
+    editingIndex.value = null
+    entries.value = [...history, outgoing]
+    entries.value.push({ role: 'assistant', content: '' })
+    ai = entries.value.length - 1
+  }
+  else {
+    ai = pushUserMessage(text)
+  }
   attachments.value = []
   void scrollToBottom()
   runRequest(ai)
 }
 
-/** HOLMIUM_V1 D8(令⑧):进入编辑态(仅空闲;唯一编辑位) */
+/** 进入编辑态:原文回填底部输入框(发送 = 替换该条 + 截断其后 + 重发) */
 function startEdit(i: number): void {
-  if (streaming.value) return
-  editing.value = i
-  editDraft.value = entries.value[i]?.content ?? ''
+  if (streaming.value || entries.value[i]?.role !== 'user') return
+  editingIndex.value = i
+  input.value = entries.value[i]?.content ?? ''
+  attachments.value = []
 }
 
 function cancelEdit(): void {
-  editing.value = null
+  editingIndex.value = null
+  input.value = ''
 }
 
-/** 保存编辑 = 更新本条 + 截断其后全部(旧回复/残留占位随之移除)+ 自动重发 */
-function saveEdit(): void {
-  if (editing.value === null || streaming.value) return
-  const text = editDraft.value.trim()
-  const i = editing.value
-  if (!text && !entries.value[i]?.attachments?.length) return
-  const edited: ChatEntry = { ...entries.value[i], role: 'user', content: text }
-  const messages = [...entries.value.slice(0, i), edited]
-  if (!requestFits(messages)) return
-  editing.value = null
-  sendError.value = null
-  usage.value = null
-
-  entries.value = messages
-  // 只补流式占位(编辑后的用户消息已在 i 位,不得二次上行)
+/** 续写:保留现有 assistant 正文作为历史,追加新占位再发一次(不带新 user) */
+function continueGeneration(): void {
+  if (streaming.value || readingAttachments.value) return
   entries.value.push({ role: 'assistant', content: '' })
   const ai = entries.value.length - 1
+  if (!requestFits(entries.value)) {
+    entries.value.splice(ai, 1)
+    return
+  }
+  sendError.value = null
+  usage.value = null
   void scrollToBottom()
   runRequest(ai)
 }
+
+/** 编辑纯附件消息时原文可为空:有原附件/新附件即可发送 */
+const canSend = computed(() => {
+  if (streaming.value || readingAttachments.value || !selectedModel.value) return false
+  if (input.value.trim() || attachments.value.length > 0) return true
+  return editingIndex.value !== null && (entries.value[editingIndex.value]?.attachments?.length ?? 0) > 0
+})
 
 function stop() {
   // OBSIDIAN D9(业主要求⑭):此前「停止/清空」双缺反馈 ⇒ 用户无法区分
@@ -374,7 +401,7 @@ function clearConversation() {
   readingAttachments.value = false
   attachments.value = []
   entries.value = []
-  editing.value = null
+  editingIndex.value = null
   usage.value = null
   sendError.value = null
   notifySuccess('playground.cleared')
@@ -382,22 +409,22 @@ function clearConversation() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex h-full min-h-0 flex-col gap-6">
     <PageHeader
       :title="t('playground.title')"
     />
 
     <!-- UNQUADNILIUM_V1 令①:调试台仅聊天窗 —— 参数配置/清空记录/模型选择全部收进
          输入框工具条(左:选择文件/参数配置/清空记录;右:模型菜单/发送),独立配置卡退役。 -->
-    <div>
+    <div class="flex min-h-0 flex-1 flex-col">
       <!-- OBSIDIAN_V1 D8(业主要求⑫):调试台改官方 chat 形态。
            ① 输入区此前是裸 Textarea + size=icon Button 拼装,现走官方
               InputGroup / InputGroupTextarea / InputGroupAddon / InputGroupButton;
            ② 气泡此前手工覆写 padding 与手搓 ▍ 光标,现吃 Bubble 变体 +
               官方 animate-caret-blink;头像是文本 'U'/'AI',现 Avatar 组件 + 图标;
            ③ 错误面此前自定义 destructive div,现 ui/alert;空态现 ui/empty;
-           ④ 卡片高度改视口自适应(移动档不再固定 520px 撑破窄屏)。 -->
-      <Card class="flex flex-col" :style="CARD_FRAME">
+           ④ 卡片高度走父级 flex 高度链(移动档 min-h 保底,禁视口魔数)。 -->
+      <Card class="flex min-h-[24rem] flex-1 flex-col">
         <CardContent class="flex min-h-0 flex-1 flex-col gap-3 pt-6">
           <Alert
             v-if="sendError"
@@ -458,44 +485,10 @@ function clearConversation() {
                   >
                     {{ e.model }}
                   </MessageHeader>
-                  <!-- HOLMIUM_V1 D8(令⑧):编辑态 = 内联 Textarea + 保存/取消(唯一编辑位);
-                       保存 = 更新本条 + 截断其后全部 + 自动重发(Claude「编辑后重跑」同范式)。 -->
-                  <div
-                    v-if="e.role === 'user' && editing === i"
-                    class="flex w-full min-w-0 flex-col gap-2"
-                    data-testid="pg-editor"
+                  <Bubble
+                    :variant="e.role === 'user' ? 'default' : 'outline'"
+                    :align="e.role === 'user' ? 'end' : 'start'"
                   >
-                    <Textarea
-                      v-model="editDraft"
-                      data-testid="pg-edit-textarea"
-                      class="min-h-24"
-                      :disabled="streaming"
-                      @keydown.enter.exact.prevent="saveEdit"
-                    />
-                    <div class="flex justify-end gap-2">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        data-testid="pg-edit-cancel"
-                        @click="cancelEdit"
-                      >
-                        {{ t('playground.editCancel') }}
-                      </Button>
-                      <Button
-                        size="sm"
-                        data-testid="pg-edit-save"
-                        :disabled="(!editDraft.trim() && !e.attachments?.length) || streaming"
-                        @click="saveEdit"
-                      >
-                        {{ t('playground.editSave') }}
-                      </Button>
-                    </div>
-                  </div>
-                  <template v-else>
-                    <Bubble
-                      :variant="e.role === 'user' ? 'default' : 'outline'"
-                      :align="e.role === 'user' ? 'end' : 'start'"
-                    >
                       <BubbleContent class="whitespace-pre-wrap break-words leading-relaxed">
                         <!-- UNTRISEPTIUM_V1 令①:思维链面板(有则可折叠呈现;不与正文混排) -->
                         <Collapsible
@@ -571,6 +564,14 @@ function clearConversation() {
                           v-html="renderAssistantHtml(e.content)"
                         />
                         <template v-else>{{ e.content }}</template>
+                        <!-- 空正文明确文案(禁 `…` 占位):有思考/无思考两档 -->
+                        <p
+                          v-if="e.role === 'assistant' && e.content === '' && !streaming"
+                          class="text-muted-foreground"
+                          :data-testid="`pg-empty-${i}`"
+                        >
+                          {{ e.reasoning ? t('playground.reasoningOnly') : t('playground.emptyResponse') }}
+                        </p>
                         <span
                           v-if="streaming && i === entries.length - 1 && e.role === 'assistant'"
                           class="animate-caret-blink ml-0.5 inline-block font-mono"
@@ -578,11 +579,29 @@ function clearConversation() {
                         >▍</span>
                       </BubbleContent>
                     </Bubble>
-                  </template>
-                  <!-- HOLMIUM_V1 D8(令⑧):用户消息的编辑钮(空闲态可点;MorphIcon Pencil =
-                       单实例 prop 驱动,与 CopyButton/PasswordInput 同变形范式) -->
+                  <!-- finish_reason=length:截断可见化 + 继续生成(仅末条空闲态) -->
                   <div
-                    v-if="e.role === 'user' && editing !== i"
+                    v-if="e.role === 'assistant' && e.finishReason === 'length' && !streaming && i === entries.length - 1"
+                    class="mt-1 flex w-full flex-wrap items-center justify-end gap-2"
+                  >
+                    <span
+                      class="text-xs text-muted-foreground"
+                      data-testid="pg-truncated"
+                    >
+                      {{ t('playground.truncated') }}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="pg-continue"
+                      @click="continueGeneration"
+                    >
+                      {{ t('playground.continue') }}
+                    </Button>
+                  </div>
+                  <!-- 用户消息的编辑钮(空闲态可点;MorphIcon Pencil = 单实例 prop 驱动) -->
+                  <div
+                    v-if="e.role === 'user' && editingIndex !== i"
                     class="mt-1 flex w-full justify-end"
                   >
                     <Button
@@ -669,6 +688,23 @@ function clearConversation() {
             data-testid="pg-attachment-input"
             @change="selectAttachments"
           />
+          <!-- 编辑态回执:被编辑的消息在输入框中;取消 = 清空输入并退出 -->
+          <div
+            v-if="editingIndex !== null"
+            class="flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-xs text-muted-foreground"
+            data-testid="pg-editing-banner"
+          >
+            <span>{{ t('playground.editingMessage', { n: editingIndex + 1 }) }}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="pg-edit-cancel"
+              :disabled="streaming"
+              @click="cancelEdit"
+            >
+              {{ t('playground.editCancel') }}
+            </Button>
+          </div>
           <!-- InputGroup 是 role=group 的 div(无 as 形参)⇒ 不套 form,
                发送由 Enter keydown 与按钮 click 双通道驱动。 -->
           <InputGroup class="items-end">
@@ -907,8 +943,8 @@ function clearConversation() {
                   :variant="streaming ? 'destructive' : undefined"
                   size="icon-sm"
                   :data-testid="streaming ? 'pg-stop' : 'pg-send'"
-                  :disabled="!streaming && ((!input.trim() && attachments.length === 0) || !selectedModel || readingAttachments)"
-                  :aria-label="streaming ? t('playground.stop') : t('playground.send')"
+                  :disabled="!streaming && !canSend"
+                  :aria-label="streaming ? t('playground.stop') : editingIndex !== null ? t('playground.editSave') : t('playground.send')"
                   @click="streaming ? stop() : send()"
                 >
                   <MorphIcon :icon="streaming ? Square : SendHorizontal" reducedMotion="user" />
