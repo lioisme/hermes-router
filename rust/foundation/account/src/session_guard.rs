@@ -28,7 +28,7 @@ use crate::AccountResult;
 // refresh token 单次消费要求服务端逐会话记账,与业主令③「无状态服务器不负责、
 // 不感知会话」直接冲突,且「先消费后校验」把校验期任何失败放大为永久会话死亡
 // (IR-A02)。现行模型 = 自包含 refresh + 账户级 `token_version` 全域吊销。
-// 存量 `used_refresh_jti` 表由迁移 093 归档后 DROP。
+// 2026-12-13: `user_sessions` 取代 used_refresh_jti;该表已在 schema 32 删除。
 
 // ─── 2. 账户级登录防爆破(D3)────────────────────────────────────────────────
 

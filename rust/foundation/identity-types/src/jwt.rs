@@ -4,15 +4,14 @@
 //! * Access Token:含 user_id(sub)、exp、iat、**ver**(token_version 签发
 //!   快照;鉴权关节逐请求比对 `users.token_version` → 强制登出/改密即时生效,
 //!   不变量 V6);历史幽灵字段 `jti`(从不消费)随本期物理退役。
-//! * Refresh Token:长期,含 user_id、ver 快照、jti(单次消费检测;
-//!   消费裁决 = `used_refresh_jti` 表,D1)。
+//! * Refresh Token:长期,含 user_id、ver 快照、sid、jti(单次消费检测;
+//!   消费裁决 = `user_sessions.refresh_jti` 原子轮换)。
 //! * **TTL 为签发期入参**(管理员可控键 `jwt_access_ttl_secs`/
 //!   `jwt_refresh_ttl_secs`,`account::settings` 逐请求读取;env
 //!   `JWT_ACCESS_TTL/JWT_REFRESH_TTL` 物理退役,AP11 禁回潮)。
-//! * jti 单次消费为**持久化裁决**(TUNGSTEN_V1 D1:`used_refresh_jti` 表,
-//!   `INSERT OR IGNORE` 原子判重;旧进程内存缓存重启即清空 ⇒ 重启窗口内
-//!   已消费 refresh 可重放一次,历史审计 A-01)。本模块仍不接触
-//!   数据库:消费与清扫由呈现层经 `store::consume_refresh_jti` 执行。
+//! * jti 单次消费为**持久化裁决**(2026-12-13:`user_sessions.refresh_jti`
+//!   条件 UPDATE 原子轮换;重放 = 吊销会话)。本模块仍不接触数据库:轮换与
+//!   清扫由呈现层经 `session_store` 执行。
 //!
 //! 密钥材料(JWT_SECRET/OLD)属部署机密,不入库不入 settings 登记表(§13.8)。
 //! 本模块不接触数据库;`revoke_all_sessions` 亦由呈现层经 store 完成,
