@@ -185,7 +185,7 @@ one-shot schema migration for existing databases. See
 - [Architecture](docs/ARCHITECTURE.md) · [Core boundary](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [Configuration](docs/CONFIGURATION.md)
 - [Drivers](docs/DRIVERS.md) · [Routing](docs/ROUTING.md) · [Billing](docs/BILLING.md)
-- [Rewards](docs/REWARDS.md) · [Data](docs/DATA.md)
+- [Marketing](docs/MARKETING.md) · [Data](docs/DATA.md)
 - [Credentials](docs/CREDENTIALS.md) · [Protocols](docs/PROTOCOLS.md)
 - [Operations](docs/OPERATIONS.md) · [Development](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [Design](docs/DESIGN.md) · [Terminology](docs/TERMS.md)

@@ -60,6 +60,17 @@ node tools/boundary/check_metadata.mjs
 `-j 2` is a memory budget. Parallel linking on a small machine can exhaust memory
 and produce misleading failures.
 
+## Database schema
+
+- The only schema source is `rust/db/schema_baseline.sql`; `SCHEMA_GENERATION`
+  in `rust/interface/api/src/db_init.rs` is `32`.
+- An empty database is created from the baseline. An existing database is
+  upgraded with `hermes-router migrate`, which applies generation upgrades in
+  order: 30→31 (promotion tables: gifts, tasks, activities, gift codes, gift
+  issues) then 31→32 (`user_sessions`, replacing `used_refresh_jti`).
+- The server refuses to start when `PRAGMA user_version` differs from
+  `SCHEMA_GENERATION`. Runtime migrations do not exist.
+
 ## Test layers
 
 | Layer | Entry point | Scope |
@@ -110,17 +121,19 @@ CI runs frontend checks, Rust checks, memory, library-kit build, e2e,
 functional matrix, smoke, public gates and Docker. It runs on pushes to `dev`
 and `main`, and on pull requests.
 
-`dev` is the integration branch; `main` is release-only. A merge to `main`
-requires the latest `dev` CI run to be green and raises
-`[workspace.package].version` (patch by default). A `workflow_run` job tags the
-verified `main` commit as `v<version>` with the cross-repository token, which
-triggers the release workflow.
+`dev` is the integration branch; `main` is release-only. A pull request to
+`main` is guarded by `version-guard.yml`: the head
+`[workspace.package].version` must exceed the base version and `v<head>` must
+not already exist. After the `main` CI run succeeds, `tag-on-main.yml` tags that
+commit as `v<version>` (skipping when the tag already exists), which triggers the
+release workflow.
 
-Release tags `v*` build the eight binary targets, two Magisk modules and
-multi-arch images. A `kit-v*` tag builds a source bundle of the host and core
-repositories.
+Release tags `v*` build the eight binary targets (Linux, macOS, Windows and
+Android, x86_64/arm64), two Magisk modules and multi-arch images. A `kit-v*` tag
+builds a source bundle of the host and core repositories.
 
 The version has one source: `[workspace.package].version` in the root
-`Cargo.toml`. Run `node scripts/release/bump_version.mjs` to update it together
-with the internal dependency pins, `Cargo.lock`, README badges and
-`CHANGELOG.md`. A release tag must match it.
+`Cargo.toml`. Run `node scripts/release/bump_version.mjs` (patch by default, or
+`--to x.y.z`) to update it together with the internal dependency pins,
+`Cargo.lock`, README release badges and `CHANGELOG.md`. `--check` verifies the
+carriers without writing. A release tag must match the version.

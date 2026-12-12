@@ -165,7 +165,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [架构](docs/ARCHITECTURE.md) · [核心边界](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [配置](docs/CONFIGURATION.md)
 - [驱动](docs/DRIVERS.md) · [路由](docs/ROUTING.md) · [计费](docs/BILLING.md)
-- [奖励](docs/REWARDS.md) · [数据](docs/DATA.md)
+- [营销](docs/MARKETING.md) · [数据](docs/DATA.md)
 - [凭证](docs/CREDENTIALS.md) · [协议](docs/PROTOCOLS.md)
 - [运维](docs/OPERATIONS.md) · [开发](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [设计](docs/DESIGN.md) · [术语](docs/TERMS.md)

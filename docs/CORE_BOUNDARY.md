@@ -40,7 +40,8 @@ The host owns:
 
 - All HTTP presentation: protocol ingress, `/api/v1` self-service, `/admin`,
   SPA hosting and public endpoints.
-- All business domains: identity, accounts, economy, ledger, invites, rewards,
+- All business domains: identity, sessions, accounts, economy, ledger, invites,
+  promotion (gifts, tasks, activities, gift codes, claims and quota cards),
   OAuth, mail and payment adapters.
 - All persistence: the schema baseline, migrations, SQL execution, usage
   rollups and the archived call-log lifecycle.

@@ -191,7 +191,7 @@ referência completa.
 - [Arquitetura](docs/ARCHITECTURE.md) · [Fronteira do core](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [Configuração](docs/CONFIGURATION.md)
 - [Drivers](docs/DRIVERS.md) · [Encaminhamento](docs/ROUTING.md) · [Faturação](docs/BILLING.md)
-- [Recompensas](docs/REWARDS.md) · [Dados](docs/DATA.md)
+- [Marketing](docs/MARKETING.md) · [Dados](docs/DATA.md)
 - [Credenciais](docs/CREDENTIALS.md) · [Protocolos](docs/PROTOCOLS.md)
 - [Operações](docs/OPERATIONS.md) · [Desenvolvimento](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [Design](docs/DESIGN.md) · [Terminologia](docs/TERMS.md)

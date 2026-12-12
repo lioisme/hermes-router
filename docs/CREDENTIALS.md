@@ -12,7 +12,7 @@ describes the classes, encryption rules, lifecycle and permissions.
 | Payment secret | `payment_providers` | PSP key, PID, callback secret |
 | Mail secret | `mail_senders` | SMTP password or token |
 | Identity OAuth secret | `oauth_providers` | Client id/secret for GitHub, GitLab, Google, Telegram or generic OIDC |
-| Redeem ciphertext | `wallet_redeem_codes` | Encrypted code payload |
+| Gift code ciphertext | `gift_codes` | Encrypted code payload for administrator reveal |
 | Master key | `hermes-router.secret` | AES-256-GCM key |
 | JWT key | `hermes-router.jwt-secret` | HS256 signing key |
 
@@ -89,7 +89,11 @@ HTTP status can produce different actions depending on the `FailureClass`.
 A successful call is also a health check: it resets `failure_streak`,
 `cooldown_count` and `state` to `active` for the credential/model. Steady-state
 successes are throttled so the hot path does not write the health table on every
-call.
+call. The same success writes `provider_credentials.validated_at` (second
+granularity, monotonic), so `validated_at` means **the last successful call**,
+not merely the last manual test. Explicit validation and enable-through-validate
+also count. The marketing `credential_verified` task passes for a submitted
+credential once `validated_at` is set.
 
 ### Cooling and escalation
 
@@ -118,6 +122,8 @@ call.
 - The validation endpoint (`POST .../validate`) resets the health counters on
   success. This is one of the explicit recovery paths for a disabled
   credential.
+- Any successful upstream call also records `validated_at`; a manual test is not
+  required for the marketing `credential_verified` task to pass.
 - Batch enable validates each target with bounded concurrency and reports
   per-item results; failed items stay disabled.
 

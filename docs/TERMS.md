@@ -29,7 +29,7 @@ not leak into user-facing text in a different form.
 | `wallet_hold` | Hold | A temporary freeze for an in-flight call |
 | `wallet_topup` | Top-up | A payment intent that credits the wallet |
 | `payment_provider` | Payment provider | A configured PSP |
-| `wallet_redeem_code` | Redeem code | A code that grants credit; single-use by default, `max_uses` configurable |
+| `gift_code` | Gift code | A marketing code that grants one gift; one use per user by default |
 | `withdrawal_order` | Withdrawal | A user request to withdraw funds |
 | `platform_receivable` | Receivable | An amount owed by a user to the platform |
 | `ledger_transaction` | Ledger entry | A double-entry money movement |
@@ -41,11 +41,12 @@ not leak into user-facing text in a different form.
 |---|---|---|
 | `invite_code` | Invite | A user's invite code |
 | `invite_relation` | Invite relation | Who invited whom |
-| `reward_task` | Reward task | A task whose completion grants a reward |
-| `reward_item` | Reward | The granted item; currently always a quota card |
-| `reward_gate` | Gate | A condition that must be met before claiming |
-| `reward_drop` | Drop | A limited reward release |
-| `reward_claim` | Claim | A user's claim record |
+| `gift` | Gift | The payload an activity or gift code issues: balance, tokens or subscription (reserved) |
+| `task` | Task | One reusable, verifiable condition; formerly called a gate |
+| `activity` | Activity | Many tasks plus exactly one gift, a window, limits and a popup flag |
+| `gift_code` | Gift code | A single-use code from a batch bound to one gift |
+| `activity_claim` / `gift_code_claim` | Claim | A user's claim record for an activity or a gift code |
+| `gift_issue` | Gift issue | The fulfillment ledger row for a claim (`pending`, `issued`, `failed`) |
 | `announcement` | Announcement | An operator message shown in the console |
 | `mail_sender` | Mail sender | An SMTP account in the sender pool |
 | `mail_outbox` | Outbox | Queued outbound mail |
@@ -57,6 +58,7 @@ not leak into user-facing text in a different form.
 |---|---|---|
 | `admin_role` | Admin role | `super_admin`, `finance_admin` or `finance_operator` |
 | `auth_event` | Auth event | A login, logout, password or OAuth event |
+| `user_session` | Session | One login: user agent, IP, creation, last-seen and expiry; access/refresh JWTs carry its `sid` |
 | `admin_event` | Admin event | An audited admin mutation |
 | `oauth_provider` | OAuth provider | An identity provider configuration |
 | `upstream_oauth_flow` | Upstream OAuth | An in-flight authorization flow for an upstream credential |
@@ -103,6 +105,10 @@ be interchanged:
 | Caller key | API key / API 密钥 | credential |
 | Payment service configuration | Payment provider / 支付提供商 | payment channel, 支付通道, 支付渠道, 收款通道 |
 | Internal provider persistence row | Execution leg (internal only) | provider (user-facing) |
+| Marketing payload | Gift / 礼品 | reward item, reward, 奖励项 |
+| Verifiable marketing condition | Task / 任务 | gate, condition item, 门槛（as an object name） |
+| Marketing campaign | Activity / 活动 | drop, reward task, 投放 |
+| Redemption code issued by marketing | Gift code / 礼品码 | redeem code, 兑换码（as an object name） |
 
 ## Retired terms
 
@@ -117,6 +123,9 @@ present them as features:
   queue is live: it is the shared admission limit derived from instance and
   credential concurrency, not a subscription-style model quota.)
 - Routing group, user group multiplier.
+- Reward item, gate, drop and redeem code as domain objects: the live names are
+  gift, task, activity and gift code. “Redeem” survives only as a verb and in
+  stored field names such as `max_uses` and `redeemed_at`.
 - “Channel” as a user-facing label; the user-facing term is **Provider**.
 - “供应商”, “服务商”, “支付通道”, “支付渠道”, “收款通道”, “上游通道” as
   user-facing labels. Use **提供商** / **支付提供商** / **上游路由**.

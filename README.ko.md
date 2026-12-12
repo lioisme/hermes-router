@@ -172,7 +172,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [아키텍처](docs/ARCHITECTURE.md) · [코어 경계](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [설정](docs/CONFIGURATION.md)
 - [드라이버](docs/DRIVERS.md) · [라우팅](docs/ROUTING.md) · [과금](docs/BILLING.md)
-- [보상](docs/REWARDS.md) · [데이터](docs/DATA.md)
+- [마케팅](docs/MARKETING.md) · [데이터](docs/DATA.md)
 - [자격 증명](docs/CREDENTIALS.md) · [프로토콜](docs/PROTOCOLS.md)
 - [운영](docs/OPERATIONS.md) · [개발](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [디자인](docs/DESIGN.md) · [용어](docs/TERMS.md)

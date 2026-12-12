@@ -178,7 +178,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [アーキテクチャ](docs/ARCHITECTURE.md) · [コア境界](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [設定](docs/CONFIGURATION.md)
 - [ドライバー](docs/DRIVERS.md) · [ルーティング](docs/ROUTING.md) · [課金](docs/BILLING.md)
-- [報酬](docs/REWARDS.md) · [データ](docs/DATA.md)
+- [マーケティング](docs/MARKETING.md) · [データ](docs/DATA.md)
 - [クレデンシャル](docs/CREDENTIALS.md) · [プロトコル](docs/PROTOCOLS.md)
 - [運用](docs/OPERATIONS.md) · [開発](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [デザイン](docs/DESIGN.md) · [用語](docs/TERMS.md)

@@ -57,6 +57,8 @@ The server does not compile or pull the application image during a release.
   writer; it does not make concurrent writers safe.
 - The database, `hermes-router.secret` and `hermes-router.jwt-secret` are the
   state that matters. Back them up together.
+- `user_sessions` holds one row per login. Each login keeps the newest 100 rows
+  per user; logout revokes the current row and `revoke-all` revokes every row.
 - `POST /api/v1/admin/backup` creates a consistent database backup.
 - `POST /api/v1/admin/restore` restores a backup; the restore is taken over on
   the next startup.
@@ -69,13 +71,16 @@ The server does not compile or pull the application image during a release.
 
 `hermes-router migrate` is the only supported schema migration path:
 
-- Empty database: create the baseline and seeds.
-- Existing database: verify the generation, apply upgrade SQL, seal the new
-  generation.
+- Empty database: create the baseline and seeds (generation 32).
+- Existing database: verify the generation, apply upgrade SQL in order, seal the
+  new generation. Generations 30→31 (promotion tables) and 31→32
+  (`user_sessions`) are both applied when migrating a generation-30 database.
 - The server refuses to start if `PRAGMA user_version` does not match
-  `SCHEMA_GENERATION`.
+  `SCHEMA_GENERATION` (32).
 
 Run migrations before serving traffic. Do not run two migrators concurrently.
+Back up the database and both key files before migrating; the promotion upgrade
+rebuilds `quota_cards` and drops the retired reward/redeem tables.
 
 ## Health and readiness
 

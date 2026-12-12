@@ -15,11 +15,14 @@ metrics and runtime configuration.
 | Admin JWT | `Authorization: Bearer <jwt>` | `/api/v1/admin/*` |
 | Metrics token | `Authorization: Bearer …` or `x-metrics-token` | `/metrics` |
 
-JWT validation checks the signature, user existence, `is_active` and
-`token_version` (immediate revocation). API keys are hashed and looked up; they
-are accepted on the gateway `/v1` surface and on usage/catalog routes that use
-`GatewayAuth`. Admin routes require an admin role (`super_admin`,
-`finance_admin` or `finance_operator`).
+JWT validation checks the signature, user existence, `is_active`,
+`token_version` and the session row named by the `sid` claim. Access and refresh
+tokens carry `sid`; a revoked or expired `user_sessions` row rejects the token
+immediately, and refresh rotation replaces the stored `jti`. `POST /auth/logout`
+revokes the current session. API keys are hashed and looked up; they are accepted
+on the gateway `/v1` surface and on usage/catalog routes that use `GatewayAuth`.
+Admin routes require an admin role (`super_admin`, `finance_admin` or
+`finance_operator`).
 
 The first registered account becomes the initial administrator
 (`is_admin=1`, `is_initial_admin=1`, `admin_role='super_admin'`). There is no
@@ -79,8 +82,8 @@ catalog routes also accept API keys.
 | Provider credentials | `GET/POST /provider-instances/{id}/credentials`, `/provider-credentials`, batch, validate, reveal, metrics, balance, claim, captcha config; `/admin/provider-credentials/{id}` supports `PATCH` and `DELETE`; responses include `health`; SMS credential acquisition accepts an optional `password` when the provider declares it |
 | Upstream OAuth | `/provider-instances/{id}/oauth-providers`, `oauth/start`, `start-qr`, `start-sms`, `complete`; public callback at `/upstream-oauth/callback` and `/auth/callback` |
 | Announcements | `GET /announcements`, `POST /read-all`, `POST /{uid}/view`, `POST /{uid}/read` |
-| Rewards | `/rewards/tasks`, `/tasks/{id}/claim`, `/drops`, `/drops/{id}/claim`, `/cards`, `/cards/{id}`, `/binding-token/reveal`; task/drop rows include limits, gate descriptions, all rewards, `verification_required` and `failed_gates` on claim rejection |
-| Wallet | `GET /wallet`, `GET /wallet/transactions`, `POST /wallet/redeem`, `GET/POST /wallet/withdrawals`, `GET /wallet/withdrawals/{id}` |
+| Marketing | `GET /rewards/activities`, `POST /rewards/activities/{id}/claim`, `GET /rewards/cards`, `GET /rewards/cards/{id}`, `GET /rewards/issues`, `POST /rewards/codes/redeem`, `POST /rewards/binding-token/reveal`; activity rows include the gift payload, task progress, limits, `popup` and `verification_required`; a claim rejection returns `failed_tasks` |
+| Wallet | `GET /wallet`, `GET /wallet/transactions`, `GET/POST /wallet/withdrawals`, `GET /wallet/withdrawals/{id}` |
 | Payments | `GET /payment/providers`, `GET/POST /payment/orders`, `GET /payment/orders/{topup_no}`, `POST /payment/orders/{topup_no}/cancel` |
 | Invites | `GET /invites` |
 | Catalog | `GET /catalog/models`, `GET /catalog/tags` (public when `models_public`) |
@@ -89,14 +92,20 @@ catalog routes also accept API keys.
 
 ## Identity API (`/api/v1/auth`)
 
-Public: `POST /register`, `/login`, `/refresh`, `/logout`; `GET /verify`
-(legacy stub); `POST /email/verify`, `/resend-verification`,
-`/password/reset`, `/password/reset/confirm`; `POST /email-otp/request`,
-`/email-otp/verify` (passwordless email OTP); OAuth start/callback/directory.
+Public: `POST /register`, `/login`, `/refresh`; `GET /verify` (legacy stub);
+`POST /email/verify`, `/resend-verification`, `/password/reset`,
+`/password/reset/confirm`; `POST /email-otp/request`, `/email-otp/verify`
+(passwordless email OTP); OAuth start/callback/directory.
 
-Authenticated: `POST /email/change`, `/email/change/confirm`;
-`PATCH /username`, `/password`; OAuth link start, identity list, profile refresh
-and unlink; `POST /sessions/revoke-all`.
+Authenticated: `POST /logout` (revokes the current session, 204);
+`POST /email/change`, `/email/change/confirm`; `PATCH /username`, `/password`;
+OAuth link start, identity list, profile refresh and unlink; `GET /sessions`
+lists the caller's sessions newest first with user agent, IP, timestamps,
+`current`, `active` and `revoked_reason`; `POST /sessions/batch` revokes or
+deletes up to 100 owned session ids with per-item results;
+`POST /sessions/revoke-all` bumps `token_version`, revokes every row and returns
+the new version and revoked count. A user keeps at most 100 session rows; the
+oldest are dropped on login.
 
 ## Admin API (`/api/v1/admin`)
 
@@ -118,7 +127,7 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Settings | `GET/PATCH /settings` |
 | Mail | sender pool CRUD/batch/test, outbox, template sets/templates/bindings/subjects/preview |
 | Commerce | user wallets and adjustments, wallet ledger, withdrawal payout/reject, mint approvals |
-| Redeem codes | CRUD/stats/batch/reveal/claims |
+| Marketing | `/admin/marketing/gifts`, `/tasks`, `/activities`, `/codes` CRUD plus `/batch` for gifts/tasks/activities; `/codes/{id}/items`, `/code-items/{id}/reveal`, `/code-items/{id}/claims`; `condition-drivers`, `model-options`, `claims`, `cards` ledgers |
 | Invites | `GET /invite-relations` |
 | OAuth | `/oauth-providers` CRUD/reveal/bindings |
 | Payments | `/payment-drivers`, `/payment-providers` CRUD/reveal/probe, `/payment-orders` reconcile/settle-manual/cancel, `/payment-notify-attempts` |
@@ -126,7 +135,6 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Reserved names | `/reserved-groups`, `/reserved-names` |
 | Provider instances | `/provider-instances` and credential/OAuth administration |
 | Announcements | `/announcements` CRUD |
-| Marketing | `/admin/marketing/*` administration; tasks/drops carry `total_limit`, `per_user_limit`, `daily_limit`; gates carry a user-facing `description`; `invited` is a built-in gate kind |
 
 ### Deletion and ownership semantics
 
@@ -167,8 +175,9 @@ leaves public credentials in place with a null submitter.
 - **Batching**: admin and key routes accept `batch` bodies with `action` and
   `ids`; results are reported per item rather than failing the whole batch.
 - **Idempotency**: payment order creation accepts `idempotency-key`; repeated
-  keys return the existing order. Redeem codes and withdrawal requests are
-  idempotent by their own identifiers.
+  keys return the existing order. Gift code redemption is one claim per user per
+  code, wallet gift credit is keyed by the gift issue, and withdrawal requests
+  are idempotent by their own identifiers.
 - **Money**: ledger arithmetic and stored balances are integer micro-USD; wallet
   and amount API responses are USD decimal numbers converted at the boundary.
   Display formatting remains a frontend concern.
@@ -213,6 +222,9 @@ leaves public credentials in place with a null submitter.
 | `upstream_*` | varies | Upstream failure attributed to the driver or upstream |
 | `oauth_binding_reauth_required` | 409 | The bound third-party token is missing/invalid; sign in again |
 | `reward_star_check_failed` | 502 | GitHub star check is temporarily unavailable (rate limit/network); retry later |
+| `reward_task_not_met` | 422 | One or more activity tasks did not pass; `failed_tasks` lists progress |
+| `gift_kind_unsupported` | 422 | Subscription gifts are reserved and not implemented |
+| `redeem_invalid` / `redeem_inactive` / `redeem_expired` / `redeem_used` | 404 / 409 / 409 / 409 | Gift code is unknown, inactive, expired or used up |
 | `db_busy` | 500 | SQLite write lock contention |
 
 Some HTTP-level failures (for example 403 and 404) carry no stable `code`; treat

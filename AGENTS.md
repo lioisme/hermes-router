@@ -116,7 +116,7 @@ threshold, delete a test, or invent a baseline to make a gate green.
 | Driver contract and catalog | `docs/DRIVERS.md` |
 | Routing policies | `docs/ROUTING.md` |
 | Wallet, pricing and ledger | `docs/BILLING.md` |
-| Rewards, gates and quota cards | `docs/REWARDS.md` |
+| Gifts, tasks, activities, gift codes | `docs/MARKETING.md` |
 | Credential security and lifecycle | `docs/CREDENTIALS.md` |
 | Protocol conversion and modalities | `docs/PROTOCOLS.md` |
 | Deployment, backup, metrics | `docs/OPERATIONS.md` |

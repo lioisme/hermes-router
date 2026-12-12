@@ -30,7 +30,15 @@ override it at runtime.
 
 `/usage`, `/billing`, `/checkout`, `/wallet`, `/credentials`,
 `/credentials/:id`, `/invites`, `/rewards`, `/playground`, `/keys`,
-`/user/:id`, `/id/:username`, `/settings`.
+`/user/:id`, `/id/:username`, `/settings`, `/sessions`.
+
+`/rewards` is the activity center: activities with their gift, task progress,
+limits and popup flag, the caller's quota cards with a detail/usage dialog, and
+gift-code redemption. `/wallet` covers balance, transactions, top-ups and
+withdrawals only; it has no code-redemption form. `/sessions` lists the caller's
+sessions (user agent, IP, created/last-seen/expires, current badge) and supports
+batch revoke or delete with per-item results; it is reachable from the Appbar
+user menu rather than the sidebar.
 
 Legacy bookmarks (`/dashboard`, `/logs`, `/payments/:topupNo`, `/producer`,
 `/upstream`, `/platform`, `/connections`) redirect to their current homes.
@@ -40,9 +48,13 @@ Legacy bookmarks (`/dashboard`, `/logs`, `/payments/:topupNo`, `/producer`,
 `/console/usage`, `/console/models` (platform and upstream views plus create and
 detail pages), `/console/announcements`, `/console/providers` (create, config,
 models, credentials), `/console/payments`, `/console/routing`,
-`/console/redeem-codes`, `/console/mail`,
-`/console/users`, `/console/identification`, `/console/marketing`,
-`/console/oauth`, `/console/settings`.
+`/console/mail`, `/console/users`, `/console/identification`,
+`/console/marketing`, `/console/oauth`, `/console/settings`.
+
+`/console/marketing` has four tabs: gifts, tasks, activities and gift codes.
+Gift code batches are created and managed there; `/console/redeem-codes`
+redirects to the codes tab. `/console/rewards` redirects to
+`/console/marketing`.
 
 The admin sidebar has one registry, `webui/src/lib/adminNav.ts`. Old console
 paths redirect to the current route.
@@ -50,16 +62,19 @@ paths redirect to the current route.
 ## Admin console conventions
 
 - **Status is a control, not a label.** Row-level enable/disable uses the shared
-  `StatusSwitchCell`; marketing rows call the batch endpoint with a single id.
-  Read-only state is reserved for immutable facts.
+  `StatusSwitchCell`; marketing rows call the batch endpoint for gifts, tasks or
+  activities with a single id. Read-only state is reserved for immutable facts.
 - **Health is explicit.** Credential and route rows show the effective
   `active/cooling/open/retired` state with a reason/cooldown tooltip. Cooling or
   open entities expose a reset action for administrators; retired requires a
   validated re-enable.
 - **Lists expose the identity first.** Marketing tables show the human title
-  first and the generated code second; gate and reward chips render every
-  linked entry, with an expandable/detail view for descriptions, progress and
-  stock.
+  first and the generated code second; task and gift chips render every linked
+  entry, with a detail dialog for descriptions, progress and expiry.
+- **Filters share one control.** Every list filter uses `FilterSelect`
+  (searchable single-select, `webui/src/components/app/FilterSelect.vue`) with
+  the same visual and keyboard behavior; do not use a bare `Select` or
+  `ToggleGroup` for filtering.
 - **Sorting is server-side and typed.** The user list accepts
   `sort=username|balance&order=asc|desc`; the header button exposes `aria-sort`.
 - **Settings are domain-split.** `console/settings` is organized into site,
