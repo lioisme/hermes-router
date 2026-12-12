@@ -29,7 +29,7 @@ async function mobileField(page: import('@playwright/test').Page, label: RegExp)
   if (!scope) return null
   // 字段格 = 标签 <p> 的父容器（MobileCardField 根）。
   // 正则含交替（延迟|Latency）时对每个候选原文逐一查命中，避免把正则源串当文本。
-  const candidates = label.source.split('|').map(s => s.replace(/[\\^$.?*+()\[\]{}]/g, '')).filter(Boolean)
+  const candidates = label.source.split('|').map(s => s.replace(/[\\^$.?*+()[\]{}]/g, '')).filter(Boolean)
   for (const cand of candidates) {
     const hit = scope.getByText(cand, { exact: true })
     if ((await hit.count()) > 0) return hit.locator('..').first()

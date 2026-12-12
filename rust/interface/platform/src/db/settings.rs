@@ -649,6 +649,26 @@ pub async fn capacity_queue_max_waiters(pool: &SqlitePool) -> Result<i64, sqlx::
     .await
 }
 
+/// 业主令（2026-12-11 第二批）：上游容量失败后的短 TTL 繁忙标记时长(秒)。
+///
+/// 这是「本地推断」而不是上游自报：一次 `FailureClass::Capacity` 后，排序把该
+/// 物理模型移到队尾，直到标记过期或一次成功调用清除。`0` = 不写标记。
+pub const KEY_CAPACITY_BUSY_TTL_SECS: &str = "capacity_busy_ttl_secs";
+pub const CAPACITY_BUSY_TTL_DEFAULT: i64 = 30;
+pub const CAPACITY_BUSY_TTL_MIN: i64 = 0;
+pub const CAPACITY_BUSY_TTL_MAX: i64 = 300;
+
+pub async fn capacity_busy_ttl_secs(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
+    bounded_int_setting(
+        pool,
+        KEY_CAPACITY_BUSY_TTL_SECS,
+        CAPACITY_BUSY_TTL_DEFAULT,
+        CAPACITY_BUSY_TTL_MIN,
+        CAPACITY_BUSY_TTL_MAX,
+    )
+    .await
+}
+
 /// UNBITRIUM_V1 D4(业主令⑤⑪):200-空回复重撮合开关(默认开;
 /// 关闭时空回复仍按失败记账,但不再换腿 —— 延迟敏感形态)。
 pub const KEY_REMATCH_ON_EMPTY: &str = "rematch_on_empty";
@@ -1071,8 +1091,8 @@ pub enum SettingKind {
     Internal,
 }
 
-/// 网关设置键类型化注册表(唯一声明面;86 键恰一行)。
-pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 86] = [
+/// 网关设置键类型化注册表(唯一声明面;87 键恰一行)。
+pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 87] = [
     (KEY_ERROR_API_KEY_DISABLED, SettingKind::Template),
     (KEY_ERROR_MODEL_NOT_FOUND, SettingKind::Template),
     (KEY_ERROR_MODEL_NO_ROUTE, SettingKind::Template),
@@ -1103,6 +1123,7 @@ pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 86] = [
     (KEY_RETRY_TOTAL_TIME_BUDGET_MS, SettingKind::Int),
     (KEY_CAPACITY_QUEUE_WAIT_MS, SettingKind::Int),
     (KEY_CAPACITY_QUEUE_MAX_WAITERS, SettingKind::Int),
+    (KEY_CAPACITY_BUSY_TTL_SECS, SettingKind::Int),
     (KEY_ATTRIBUTION_RULES_ENABLED, SettingKind::Int),
     (KEY_BILLING_BILL_ESTIMATED_USAGE, SettingKind::Int),
     (KEY_DECISION_SAMPLE_RATE_PERMILLE, SettingKind::Int),
@@ -1172,7 +1193,7 @@ pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 86] = [
     (KEY_LEGAL_TERMS_CONTENT, SettingKind::Str),
 ];
 
-pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 49] = {
+pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 50] = {
     use NumericBound as B;
     [
         &B {
@@ -1371,6 +1392,12 @@ pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 49] = {
             min: CAPACITY_QUEUE_MAX_WAITERS_MIN,
             max: CAPACITY_QUEUE_MAX_WAITERS_MAX,
             seed: CAPACITY_QUEUE_MAX_WAITERS_DEFAULT,
+        },
+        &B {
+            key: KEY_CAPACITY_BUSY_TTL_SECS,
+            min: CAPACITY_BUSY_TTL_MIN,
+            max: CAPACITY_BUSY_TTL_MAX,
+            seed: CAPACITY_BUSY_TTL_DEFAULT,
         },
         &B {
             key: KEY_REMATCH_MAX_ATTEMPTS,
@@ -2042,6 +2069,8 @@ pub struct GatewaySnapshot {
     pub billing_bill_estimated_usage: i64,
     pub capacity_queue_wait_ms: i64,
     pub capacity_queue_max_waiters: i64,
+    /// 容量失败后的本地短 TTL 繁忙标记(0 = 关闭)。
+    pub capacity_busy_ttl_secs: i64,
     /// UNBITRIUM_V1 D4:单请求候选尝试总数上限(含首个;业主令⑦)。
     pub rematch_max_attempts: i64,
     /// UNBITRIUM_V1 D4:200-空回复重撮合开关(业主令⑤⑪)。
@@ -2108,6 +2137,7 @@ impl GatewaySnapshot {
             billing_bill_estimated_usage: BILLING_BILL_ESTIMATED_USAGE_DEFAULT,
             capacity_queue_wait_ms: CAPACITY_QUEUE_WAIT_DEFAULT,
             capacity_queue_max_waiters: CAPACITY_QUEUE_MAX_WAITERS_DEFAULT,
+            capacity_busy_ttl_secs: CAPACITY_BUSY_TTL_DEFAULT,
             rematch_max_attempts: REMATCH_MAX_ATTEMPTS_DEFAULT,
             rematch_on_empty: true,
             wallet_hold_enabled: WALLET_HOLD_ENABLED_DEFAULT,
@@ -2216,6 +2246,7 @@ pub async fn load_gateway_snapshot(pool: &SqlitePool) -> Result<GatewaySnapshot,
             .unwrap_or(BILLING_BILL_ESTIMATED_USAGE_DEFAULT),
         capacity_queue_wait_ms: capacity_queue_wait_ms(pool).await?,
         capacity_queue_max_waiters: capacity_queue_max_waiters(pool).await?,
+        capacity_busy_ttl_secs: capacity_busy_ttl_secs(pool).await?,
         rematch_max_attempts: rematch_max_attempts(pool).await?,
         rematch_on_empty: config_bool(rematch_on_empty(pool).await)?,
     })

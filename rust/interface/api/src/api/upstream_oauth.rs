@@ -574,12 +574,16 @@ async fn start_sms(
     let instance = instance_by_uid(&app, &uid).await?;
     let provider = resolve_provider(&instance, &body.provider_id).await?;
     require_flow_declared(provider, &[UpstreamFlowKind::Sms])?;
-    let secret = body.password.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let secret = body
+        .password
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if provider.sms_password_required() && secret.is_none() {
-        return Err(GatewayError::bad_request(
-            "password is required for this sms provider",
-        )
-        .with_code("upstream_oauth_sms_password_required"));
+        return Err(
+            GatewayError::bad_request("password is required for this sms provider")
+                .with_code("upstream_oauth_sms_password_required"),
+        );
     }
     let flow = provider
         .start_sms_with_secret(
@@ -627,12 +631,16 @@ async fn start_sms_user(
     }
     let provider = resolve_provider(&instance, &body.provider_id).await?;
     require_flow_declared(provider, &[UpstreamFlowKind::Sms])?;
-    let secret = body.password.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let secret = body
+        .password
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if provider.sms_password_required() && secret.is_none() {
-        return Err(GatewayError::bad_request(
-            "password is required for this sms provider",
-        )
-        .with_code("upstream_oauth_sms_password_required"));
+        return Err(
+            GatewayError::bad_request("password is required for this sms provider")
+                .with_code("upstream_oauth_sms_password_required"),
+        );
     }
     let flow = provider
         .start_sms_with_secret(

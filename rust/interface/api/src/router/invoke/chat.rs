@@ -201,6 +201,8 @@ impl ModelInvoker {
         // OSMIUM_V1 D10:网关受理锚点(= `duration_ms` 的起点;`latency_ms` 锚点
         // 是每次上游尝试之前,两者之差就是「慢在排队/鉴权/预检」的可见证据)。
         let admitted = Instant::now();
+        // 业主令②③：余额闸延迟到首次非 own 出站前（own = 自有凭证直呼）。
+        let mut balance_gate_done = false;
         // MOSCOVIUM_V1 D1(令②):受理入册(排队中 = 已受理待调度,Q-5 不伪造队列)。
         // 记录外实时域零写库;`?` 早退的行由懒惰 TTL 清扫兜底(1h 上限)。
         // SELENIUM_V1 D5(V177):请求三伴随受理点一次捕获,全部落账臂共用
@@ -626,6 +628,15 @@ impl ModelInvoker {
                         // 100% 为正)。ttft 与 latency 自此共用本锚;失败腿以 elapsed 落
                         // attempt_ms(D3:失败行 latency_ms = 该次尝试实测耗时)。
                         let upstream_started = Instant::now();
+                        self.ensure_balance_gate(
+                            user_id,
+                            request_id,
+                            request.max_tokens,
+                            &vm,
+                            who.producer_user_id.as_deref(),
+                            &mut balance_gate_done,
+                        )
+                        .await?;
                         // MOSCOVIUM_V1 D1:尝试开站(请求中;当前上游身份挂呈现位)。
                         // WO-150 T1(业主令②③):冻结随腿落位(own 腿免冻)。
                         self.attempt_hold(
@@ -846,6 +857,15 @@ impl ModelInvoker {
                     }
 
                     let start = Instant::now();
+                    self.ensure_balance_gate(
+                        user_id,
+                        request_id,
+                        request.max_tokens,
+                        &vm,
+                        who.producer_user_id.as_deref(),
+                        &mut balance_gate_done,
+                    )
+                    .await?;
                     // MOSCOVIUM_V1 D1:尝试开站(请求中;当前上游身份挂呈现位)。
                     // WO-150 T1(业主令②③):冻结随腿落位(own 腿免冻)。
                     self.attempt_hold(
@@ -1110,6 +1130,15 @@ impl ModelInvoker {
                                     elapsed_ms: Some(start.elapsed().as_millis() as i64),
                                 });
                                 let start_retry = Instant::now();
+                                self.ensure_balance_gate(
+                                    user_id,
+                                    request_id,
+                                    request.max_tokens,
+                                    &vm,
+                                    who.producer_user_id.as_deref(),
+                                    &mut balance_gate_done,
+                                )
+                                .await?;
                                 // MOSCOVIUM_V1 D1:同腿重试 = 又一次上游尝试(请求中)。
                                 // WO-150 T1(业主令②③):冻结随腿落位(own 腿免冻;同请求幂等)。
                                 self.attempt_hold(
@@ -1271,6 +1300,11 @@ impl ModelInvoker {
             }
 
             if capacity_blocked && tokio::time::Instant::now() < capacity_deadline {
+                // 业主令③：所有候选通道均因容量被拒 = 真实排队中。
+                self.reporter
+                    .transition(request_id, InflightState::Queued, None)
+                    .await
+                    .map_err(lifecycle_error)?;
                 if capacity_waiter.is_none() {
                     match model_permit
                         .as_ref()
@@ -1292,6 +1326,10 @@ impl ModelInvoker {
                     break 'capacity_routes;
                 }
                 targets = route_targets::invocation_targets(&self.pool, vm.id).await?;
+                self.reporter
+                    .transition(request_id, InflightState::Requesting, None)
+                    .await
+                    .map_err(lifecycle_error)?;
                 pending = blocked_routes;
                 continue 'capacity_routes;
             }

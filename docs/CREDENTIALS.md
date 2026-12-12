@@ -64,6 +64,11 @@ manual enable performs a real validation and resets the row to `active` on
 success. `channel_credentials.is_active` is kept as a compatibility mirror and
 must not create a fifth state.
 
+Batch disable and batch enable use the same state machine as the single-row
+PATCH: disable writes `retired(manual)`, enable validates each credential and
+resets health on success. A batch path must never leave `is_active=0` while the
+health row still says `active` or `cooling`.
+
 ### Failure matrix
 
 The classification is semantic, not a binary success/failure flag. The same

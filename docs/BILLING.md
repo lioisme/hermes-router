@@ -60,6 +60,13 @@ fails and no quota card covers it. See [ROUTING.md](ROUTING.md).
 A producer is the user who submitted the upstream credential and does not own the
 calling instance. Producer earnings are credited to that user's wallet.
 
+A call made with the caller's own credential is a plain **call** record, not a
+consumption or production trade: it writes no settlement intent, no wallet
+transaction and no ledger entry. The row keeps `credential_ownership=own`,
+`settlement_status=zero_value`, `payer_kind=none` and `payee_kind=none`; the
+usage API exposes it as `direction=called`. The caller's wallet balance is never
+consulted for an own-credential leg, so a zero balance does not block it.
+
 ## Top-ups and payment providers
 
 - `wallet_topups` records a top-up intent with `topup_no`, USD amount, provider

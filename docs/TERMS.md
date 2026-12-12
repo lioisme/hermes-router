@@ -69,6 +69,8 @@ not leak into user-facing text in a different form.
 | Identifier | Display term | Meaning |
 |---|---|---|
 | `routing_decision` | Routing decision | A recorded candidate list and selected route |
+| `inflight_state` | Call state | `requesting`, `queued`, `responding` or `completed`; `queued` only while waiting for capacity |
+| `direction=called` | Call | A call made with the caller's own credential; no consumption or production leg |
 | `call_log` | Call log | One inference fact |
 | `call_match` | Match | The attribution of a call to a platform/upstream model |
 | `usage_rollup` | Usage rollup | Pre-aggregated hourly or dimensional usage |
@@ -97,7 +99,9 @@ present them as features:
   object).
 - Platform wallet, platform account: only user wallets carry spendable
   balances; platform-side ledger accounts are internal accounting categories.
-- Quota window, model-level concurrency limit, per-minute rate limit settings.
+- Quota window, per-minute rate limit settings. (A platform-model capacity
+  queue is live: it is the shared admission limit derived from instance and
+  credential concurrency, not a subscription-style model quota.)
 - Routing group, user group multiplier.
 - “Channel” as a user-facing label; the user-facing term is **Provider**.
 

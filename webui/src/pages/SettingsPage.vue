@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { ALL_LANGS, setLang, t, lang, type Lang, type MessageKey } from '@/locales'
 import { useUiStore, type ThemeMode } from '@/stores/ui'
 import { PageHeader } from '@/lib/components'
+import { CARD_W } from '@/lib/cards'
 import { MAX_PAGE_SIZE, PAGE_SIZE_OPTIONS, normalizePageSize } from '@/lib/list'
 import { setTokenUnitMode, tokenUnitMode, type TokenUnitMode } from '@/lib/tokenUnits'
 import { Card, CardContent } from '@/components/ui/card'
@@ -57,7 +58,7 @@ const tokenUnitOptions = computed<Array<{ value: TokenUnitMode, label: string }>
   <div class="flex flex-col gap-6">
     <PageHeader :title="t('settings.title')" />
 
-    <Card>
+    <Card :class="CARD_W.settings">
       <CardContent class="flex flex-col gap-6">
         <Field>
           <FieldLabel for="settings-theme">{{ t('settings.theme') }}</FieldLabel>

@@ -62,6 +62,11 @@ Spacing is a four-tier scale; a page does not invent a fifth.
   and consumed as `@min-stack` / `@max-stack`; raw `46rem` literals are allowed
   only in the token declaration and the `StackTable` container-query block.
 - Section grids use the named container utilities, not ad-hoc pixel templates.
+- A settings section heading (`SettingsGroup`) is `text-base font-semibold`,
+  never smaller than the `CardTitle` inside it; the section uses
+  `aria-labelledby` to expose its name.
+- Settings cards share one width track (`CARD_W.settings`, 896px); do not mix
+  narrower and wider cards inside one settings page.
 
 ## Typography ramp
 

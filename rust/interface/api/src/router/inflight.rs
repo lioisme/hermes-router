@@ -3,7 +3,8 @@
 /// 进行时状态闭集(六值;前端五语词面同集)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InflightState {
-    /// 排队中 = 网关已受理、待调度(Q-5;不伪造队列)。
+    /// 排队中 = 平台模型所有通道均繁忙、正在容量队列等待(业主令③)。
+    /// 仅在真实等待时置位；受理瞬间不再是排队。
     Queued,
     /// 匹配中 = 虚拟模型解析/路由序/凭据序选择。
     Matching,
@@ -27,6 +28,26 @@ impl InflightState {
             Self::Responding => "responding",
             Self::Settling => "settling",
         }
+    }
+
+    /// 对外四态（业主令③）：过程态 matching/retrying/settling 归入 `requesting`。
+    /// 终态 `completed` 由 `status != NULL` 派生，不在本枚举内。
+    pub const fn public_state(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Matching | Self::Requesting | Self::Retrying | Self::Settling => "requesting",
+            Self::Responding => "responding",
+        }
+    }
+
+    /// 公开状态派生：终态优先，其次进行时四态；未知/空 = `requesting`。
+    pub fn public_state_of(phase: Option<&str>, completed: bool) -> &'static str {
+        if completed {
+            return "completed";
+        }
+        phase
+            .and_then(Self::parse)
+            .map_or("requesting", Self::public_state)
     }
 
     pub fn parse(value: &str) -> Option<Self> {

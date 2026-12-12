@@ -885,6 +885,36 @@ async fn batch_my_credentials(
             })))
         }
         "disable" => {
+            // 复用单条 PATCH 的健康状态机：批量禁用同样落 `retired(manual)`，
+            // 避免出现 `is_active=0` 但 health 仍 active/cooling 的双真相。
+            let health_now = db::now_epoch().epoch();
+            for id in &ids {
+                if provider_credentials::find_mine(&app.pool, *id, &auth.user_id)
+                    .await?
+                    .is_none()
+                {
+                    continue;
+                }
+                let Some((_, channel_credential_id, _)) =
+                    provider_credentials::resolve_owner(&app.pool, *id).await?
+                else {
+                    continue;
+                };
+                if let Err(error) = crate::db::provider_credential_health::retire(
+                    &app.pool,
+                    channel_credential_id,
+                    health_now,
+                    "manual",
+                )
+                .await
+                {
+                    tracing::warn!(
+                        %error,
+                        credential_id = id,
+                        "batch disable health retire failed (is_active still disabled)"
+                    );
+                }
+            }
             let updated =
                 provider_credentials::batch_set_active_mine(&app.pool, &ids, &auth.user_id, false)
                     .await?;

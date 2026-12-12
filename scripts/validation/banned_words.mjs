@@ -19,6 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { localeNames } from '../lib/locales.mjs'
 
 const argv = process.argv.slice(2)
 const selftest = argv.includes('--selftest')
@@ -26,7 +27,7 @@ const positional = argv.filter(a => !a.startsWith('--'))
 // 缺省根 = 脚本所在仓根(宪法臂以任意 cwd 调起也稳定);显式传参覆盖(测试夹具)。
 const ROOT = positional[0] ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
-const LOCALES = ['zh', 'en', 'ja', 'ko', 'pt']
+const LOCALES = localeNames(ROOT)
 /** 每语禁用词（权威 = TERMS §22;仅列**展示值**面,含大小写敏感原样匹配）。
  *  en 列表刻意不含 Inbound/Outbound:网络语境（出站代理 / 入站通知台账）为合法用词;
  *  方向轴改判由 en 词典按目标词（Consumed/Produced）承担,五语键对等臂覆盖。 */

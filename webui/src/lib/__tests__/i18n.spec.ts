@@ -234,6 +234,30 @@ describe('i18n', () => {
     }
   })
 
+  it('词典值非空且叶子为字符串(业主令⑤:空串是缺失的隐蔽形态)', () => {
+    // 键对等/照抄门禁都不检查空串：某语种值为 '' 时既不算缺键、也不会与 zh
+    // 同串，旧门禁会全绿出厂，用户看到空白。叶子类型同理（数字/布尔混入）。
+    const bad: string[] = []
+    for (const [l, d] of Object.entries(DICTS_BY_LANG)) {
+      const walk = (obj: unknown, path: string) => {
+        for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+          const p = path ? `${path}.${k}` : k
+          if (typeof v === 'string') {
+            if (v.trim() === '') bad.push(`${l}.${p} (empty)`)
+          }
+          else if (v && typeof v === 'object') {
+            walk(v, p)
+          }
+          else {
+            bad.push(`${l}.${p} (non-string leaf)`)
+          }
+        }
+      }
+      walk(d, l)
+    }
+    expect(bad, `空值/非字符串叶子:\n${bad.join('\n')}`).toEqual([])
+  })
+
   it('值级编码门禁:任何词典值不得含 C1 控制字符/替换符(CREST_V1 D6)', () => {
     // 根因 = 4e21b87 写入管线以 Latin-1 误读 UTF-8,81 行双重编码乱码全绿出厂。
     // 键对等/存在性门禁只看结构,值级编码必须显式断言。

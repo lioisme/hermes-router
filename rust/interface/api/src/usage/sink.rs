@@ -312,9 +312,9 @@ async fn interrupt(
     sqlx::query("INSERT OR IGNORE INTO settlement_outbox \
         (event_id,event_type,payload,status,attempts,next_attempt_at,subject_user_id,amount_micros,created_at,updated_at) \
         SELECT request_id,'usage_release',json_object('request_id',request_id),'pending',0,?,COALESCE(user_id,''),0,?,? \
-        FROM call_logs WHERE record_type='consumption' AND status IS NULL AND (? IS NULL OR request_id=?)")
+        FROM call_logs WHERE record_type='consumption' AND credential_ownership='other' AND status IS NULL AND (? IS NULL OR request_id=?)")
         .bind(now).bind(now).bind(now).bind(id).bind(id).execute(&mut *conn).await?;
-    sqlx::query("UPDATE call_logs SET phase=NULL,status=0,finished_at=?,created_at=?,duration_ms=MAX(0,?-started_at)*1000,error_code=?,error_message=?,error_source=?,usage_estimated=1,completion_tokens=MAX(completion_tokens,?),total_tokens=MAX(total_tokens,?),http_status=?,list_micros=0,quote_micros=0,settlement_status='zero_value' WHERE status IS NULL AND (? IS NULL OR request_id=?)")
+    sqlx::query("UPDATE call_logs SET phase=NULL,status=0,finished_at=?,created_at=?,duration_ms=MAX(0,?-started_at)*1000,error_code=?,error_message=?,error_source=?,usage_estimated=1,completion_tokens=MAX(completion_tokens,?),total_tokens=MAX(total_tokens,?),http_status=?,list_micros=0,quote_micros=0,settlement_status='zero_value',payer_kind=CASE WHEN credential_ownership='own' THEN 'none' ELSE payer_kind END,payee_kind=CASE WHEN credential_ownership='own' THEN 'none' ELSE payee_kind END WHERE status IS NULL AND (? IS NULL OR request_id=?)")
         .bind(now).bind(now).bind(now).bind(code).bind(message).bind(source).bind(completion).bind(completion).bind(http_status).bind(id).bind(id).execute(&mut *conn).await?;
     Ok(())
 }
@@ -376,7 +376,8 @@ async fn write_tx(
     match write {
         Write::Begin(b) => {
             // WO-150 T4(业主令①):client_key 名称键退役 —— UA 原串即事实源。
-            sqlx::query("INSERT INTO call_logs(request_id,record_type,attempt_no,phase,status,started_at,started_at_source,created_at,user_id,caller_user_id,api_key_id,caller_api_key_id,stream,request_path,client_ip,user_agent,reasoning_effort) VALUES(?,'consumption',0,'queued',NULL,?,'captured',?,?,?,?,?,?,?,?,?,?)")
+            // 业主令③：受理 = 请求中（不是排队中）；queued 只在真实容量等待时写。
+            sqlx::query("INSERT INTO call_logs(request_id,record_type,attempt_no,phase,status,started_at,started_at_source,created_at,user_id,caller_user_id,api_key_id,caller_api_key_id,stream,request_path,client_ip,user_agent,reasoning_effort) VALUES(?,'consumption',0,'requesting',NULL,?,'captured',?,?,?,?,?,?,?,?,?,?)")
                 .bind(&b.request_id).bind(b.started_at).bind(b.started_at).bind(&b.user_id).bind(&b.user_id).bind(b.api_key_id).bind(b.api_key_id).bind(i64::from(b.stream)).bind(b.request_path).bind(b.client_ip).bind(&b.user_agent).bind(b.reasoning_effort)
                 .execute(&mut **tx).await?;
         }
@@ -573,47 +574,55 @@ async fn finalize_tx(
         },
         |p| p.quote_micros,
     );
-    // CALL_LEDGER_DECOUPLE_V1: the request transaction never touches the
-    // wallet/ledger. It writes one durable intent; the settlement worker owns
-    // every money movement in its own transaction.
-    let intent = crate::usage::settlement::ChargeIntent {
-        request_id: record.request_id.clone(),
-        user_id: record.user_id.clone(),
-        virtual_model_id: record.virtual_model_id,
-        total_tokens: record.total_tokens,
-        sale_quote_micros: record.sale_quote_micros,
-        payer_kind: record.payer_kind.to_string(),
-        payee_kind: record.payee_kind.to_string(),
-        producer: record
-            .production
-            .as_ref()
-            .map(|p| crate::usage::settlement::ProducerIntent {
-                user_id: p.user_id.clone(),
-                quote_micros: p.quote_micros,
+    // 业主令②③：自有凭证直呼**只是调用模型**——不产生结算意图、不投影
+    // 任何账务归属；金额为零，payer/payee 均为 none（零值状态仅作闭集占位，
+    // 不新增 DB CHECK 值，避免重建 call_logs 表）。
+    if own {
+        record.settlement_status = "zero_value";
+        record.payer_kind = "none";
+        record.payee_kind = "none";
+    } else {
+        // CALL_LEDGER_DECOUPLE_V1: the request transaction never touches the
+        // wallet/ledger. It writes one durable intent; the settlement worker owns
+        // every money movement in its own transaction.
+        let intent = crate::usage::settlement::ChargeIntent {
+            request_id: record.request_id.clone(),
+            user_id: record.user_id.clone(),
+            virtual_model_id: record.virtual_model_id,
+            total_tokens: record.total_tokens,
+            sale_quote_micros: record.sale_quote_micros,
+            payer_kind: record.payer_kind.to_string(),
+            payee_kind: record.payee_kind.to_string(),
+            producer: record.production.as_ref().map(|p| {
+                crate::usage::settlement::ProducerIntent {
+                    user_id: p.user_id.clone(),
+                    quote_micros: p.quote_micros,
+                }
             }),
-        producer_receivable_micros: cost,
-        billable,
-        created_at: record.created_at,
-    };
-    let payload = serde_json::to_string(&intent)
-        .map_err(|e| sqlx::Error::Protocol(format!("settlement intent encode failed: {e}")))?;
-    hermes_router_commerce::settlement::enqueue_tx(
-        tx,
-        hermes_router_commerce::settlement::NewIntent {
-            event_id: &record.request_id,
-            event_type: "usage_charge",
-            subject_user_id: &record.user_id,
-            amount_micros: if billable {
-                record.sale_quote_micros.max(0)
-            } else {
-                0
+            producer_receivable_micros: cost,
+            billable,
+            created_at: record.created_at,
+        };
+        let payload = serde_json::to_string(&intent)
+            .map_err(|e| sqlx::Error::Protocol(format!("settlement intent encode failed: {e}")))?;
+        hermes_router_commerce::settlement::enqueue_tx(
+            tx,
+            hermes_router_commerce::settlement::NewIntent {
+                event_id: &record.request_id,
+                event_type: "usage_charge",
+                subject_user_id: &record.user_id,
+                amount_micros: if billable {
+                    record.sale_quote_micros.max(0)
+                } else {
+                    0
+                },
+                payload: &payload,
+                now: record.created_at,
             },
-            payload: &payload,
-            now: record.created_at,
-        },
-    )
-    .await?;
-    record.settlement_status = "unsettled";
+        )
+        .await?;
+        record.settlement_status = "unsettled";
+    }
     let id = record.request_id.clone();
     let purchase_multiplier = record.purchase_multiplier_ppm;
     let finished = record.created_at;
@@ -665,7 +674,7 @@ async fn finalize_tx(
         .await?;
     }
     hermes_router_usage_sqlite::call_matches::insert_matches_tx(tx, &matches).await?;
-    sqlx::query("INSERT INTO call_matches(request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,producer_user_id,upstream_status,outcome,failure_class,error_detail,started_at,elapsed_ms,created_at) SELECT request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,user_id,upstream_status,CASE WHEN status=1 THEN 'matched' ELSE 'failed' END,error_code,error_message,started_at,COALESCE(latency_ms,MAX(0,?-started_at)*1000),? FROM call_logs WHERE request_id=? AND record_type IN ('production','own') AND attempt_no=? ON CONFLICT(request_id,attempt_no) DO NOTHING")
+    sqlx::query("INSERT INTO call_matches(request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,producer_user_id,upstream_status,outcome,failure_class,error_detail,started_at,elapsed_ms,created_at) SELECT request_id,attempt_no,virtual_model_id,physical_model_id,channel_id,endpoint_id,credential_id,user_id,upstream_status,CASE WHEN status=1 THEN 'matched' ELSE 'failed' END,error_code,error_message,started_at,COALESCE(latency_ms,MAX(0,?-started_at)*1000),? FROM call_logs WHERE request_id=? AND (record_type='production' OR (record_type='consumption' AND credential_ownership='own')) AND attempt_no=? ON CONFLICT(request_id,attempt_no) DO NOTHING")
         .bind(finished).bind(finished).bind(id).bind(attempt.as_ref().map(|a|a.get::<i64,_>("attempt_no")).unwrap_or(0)).execute(&mut **tx).await?;
     Ok(())
 }
@@ -1092,7 +1101,7 @@ mod batch_tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(status, (None, "queued".into()));
+        assert_eq!(status, (None, "requesting".into()));
 
         // 正例:任务行先与调用事实同事务提交,结算由异步 worker 在后续事务完成。
         let mut ok = record("video-ok", &user);
@@ -1187,7 +1196,7 @@ mod batch_tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(rejected, (None, "queued".into()));
+        assert_eq!(rejected, (None, "requesting".into()));
         let zero: Vec<(i64, i64, String, Option<String>)> = sqlx::query_as("SELECT list_micros,quote_micros,settlement_status,settlement_ref FROM call_logs WHERE request_id IN ('failure','estimated')")
             .fetch_all(&pool).await.unwrap();
         assert_eq!(zero, vec![(0, 0, "zero_value".into(), None); 2]);

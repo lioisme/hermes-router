@@ -1067,13 +1067,12 @@ pub async fn retired_channel_create(
                 .await
                 .unwrap();
             // 业主令 2026-12-11 第二批：夹具内嵌凭据同样落实例归属行。
-            let instance_id: i64 = sqlx::query_scalar(
-                "SELECT id FROM provider_instances WHERE channel_id = ?",
-            )
-            .bind(ch.id)
-            .fetch_one(pool)
-            .await
-            .unwrap();
+            let instance_id: i64 =
+                sqlx::query_scalar("SELECT id FROM provider_instances WHERE channel_id = ?")
+                    .bind(ch.id)
+                    .fetch_one(pool)
+                    .await
+                    .unwrap();
             let now = hermes_router_gateway::db::now_epoch();
             sqlx::query(
                 "INSERT INTO provider_credentials                  (instance_id, channel_credential_id, submitter_user_id, auth_method, visibility,                   validated_at, created_at, updated_at)                  VALUES (?, ?, ?, 'api_key', 'public', ?, ?, ?)",

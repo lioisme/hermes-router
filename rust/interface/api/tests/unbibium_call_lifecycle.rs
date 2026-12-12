@@ -112,7 +112,7 @@ async fn lifecycle_confirmed_retry_cancel_and_atomic_finalize() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(active, (None, "queued".into()));
+    assert_eq!(active, (None, "requesting".into()));
     sink.transition("success", InflightState::Matching, None)
         .await
         .unwrap();

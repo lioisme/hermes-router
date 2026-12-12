@@ -2581,6 +2581,7 @@ INSERT INTO system_settings (key, value, updated_at) VALUES ('rematch_max_attemp
 INSERT INTO system_settings (key, value, updated_at) VALUES ('rematch_on_empty', 'true', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('capacity_queue_wait_ms', '30000', 1795337123);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('capacity_queue_max_waiters', '1024', 1795337123);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('capacity_busy_ttl_secs', '30', 1795337123);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('catalog_window_hours', '3', 1795337123);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('topup_enabled', 'false', 1795337123);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('withdraw_enabled', 'false', 1795337123);

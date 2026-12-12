@@ -103,6 +103,7 @@ export const SETTINGS_KEYS = {
   retryTotalTimeBudgetMs: 'retry_total_time_budget_ms',
   capacityQueueWaitMs: 'capacity_queue_wait_ms',
   capacityQueueMaxWaiters: 'capacity_queue_max_waiters',
+  capacityBusyTtlSecs: 'capacity_busy_ttl_secs',
   // PRASEODYMIUM_V1 D6(ADR-P3):归因规则表启用位
   attributionRulesEnabled: 'attribution_rules_enabled',
   // UNQUADPENTIUM_V1 令⑤:估算用量计费开关
@@ -193,6 +194,7 @@ export const SETTINGS_NUMERIC_KEYS = [
   SETTINGS_KEYS.retryTotalTimeBudgetMs,
   SETTINGS_KEYS.capacityQueueWaitMs,
   SETTINGS_KEYS.capacityQueueMaxWaiters,
+  SETTINGS_KEYS.capacityBusyTtlSecs,
   // UNBIOCTIUM_V1 批5 U5-1(业主令⑦):两轨自动同步间隔(界 = GATEWAY_NUMERIC_BOUNDS 单源)
   SETTINGS_KEYS.priceSyncIntervalHours,
   SETTINGS_KEYS.catalogSyncIntervalHours,

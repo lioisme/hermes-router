@@ -5,8 +5,9 @@ import { computed, onMounted, reactive, ref, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { useSettingsBounds, type NumericField } from '@/composables/useSettingsBounds'
-import { SETTINGS_KEYS, settingsApi, type CommunityGroupDto, type SettingsNumericKey } from '@/api'
+import { SETTINGS_KEYS, settingsApi, type SettingsNumericKey } from '@/api'
 import { CARD_W, SWITCH_GROUP } from '@/lib/cards'
+import { SETTINGS_SECTIONS, type SettingsSection } from '@/lib/settingsSections'
 import { SettingsSwitchRow } from '@/lib/components'
 import { useBrandStore } from '@/stores/brand'
 import { usePublicConfigStore } from '@/stores/public-config'
@@ -16,6 +17,7 @@ import { PageHeader } from '@/lib/components'
 import { NumberInput } from '@/lib/components'
 import {
   BillingHoldCard,
+  CommunityGroupsCard,
   DataMaintenanceCard,
   DebugCaptureCard,
   IngressLinesCard,
@@ -50,14 +52,8 @@ import { useTabView } from '@/composables/useTabView'
  * 重组为七分区:站点/账号/API/推理/计费/数据/法务。
  */
 // ZENITH D15:分区路由段(与 router/index.ts、AppSidebar 保持同一口径;
-// 声明序 = 页题/侧栏展示序)
-type SettingsSection = 'site' | 'auth' | 'api' | 'inference' | 'billing' | 'data' | 'legal'
-// S06(G7,附录 I F10):「提供商官网」死分区清退 —— WO-122 令④删覆写注册表后
-// 模板分支已拆,本清单残留项 = 幽灵 Tab(点击空白);官网现住实例配置页。
-// UNBIHEXIUM_V1 D3(业主令③):mail 分区退役 —— 邮件能力开关与邮箱准入策略
-// 迁入邮件中心 policy 页签(`MailPolicyCard`)。
-// WO-164 令⑨:branding→site / identity→auth,新增 billing/legal。
-const SETTINGS_SECTIONS: readonly string[] = ['site', 'auth', 'api', 'inference', 'billing', 'data', 'legal']
+// 声明序 = 页题/侧栏展示序)。**唯一声明面** = `lib/settingsSections.ts`;
+// i18n 动态键门禁同源消费，新增分区只改一处。
 
 const route = useRoute()
 const router = useRouter()
@@ -74,7 +70,7 @@ if (typeof RAW_SECTION === 'string') {
   if (LEGACY_SECTIONS[RAW_SECTION]) {
     void router.replace({ query: { ...route.query, view: LEGACY_SECTIONS[RAW_SECTION] } })
   }
-  else if (!SETTINGS_SECTIONS.includes(RAW_SECTION)) {
+  else if (!(SETTINGS_SECTIONS as readonly string[]).includes(RAW_SECTION)) {
     void router.replace({ query: { ...route.query, view: 'site' } })
   }
 }
@@ -116,9 +112,6 @@ const modelsPublic = ref(false)
 // STRONTIUM_V1 D14:网站图标 URL(空串 = 项目出厂图标)
 const siteAvatarUrl = ref('')
 const siteAvatarUrlSaved = ref('')
-// 令①(第一百一十九次):社群群组(QQ / Telegram / 其他;空 = 顶栏不出现群组菜单)
-const communityGroups = ref<CommunityGroupDto[]>([])
-const communityGroupsSaved = ref('[]')
 // OBSIDIAN_V2 要求⑩:第三方账号解绑总闸(预置关闭;管理员可自行停用/启用)
 const oauthUnbindEnabled = ref(false)
 // SEABORGIUM_V1 D5(令⑤):OAuth 建号总闸(与站内注册门解耦,HARMONY D8;缺省开)
@@ -184,11 +177,13 @@ const restartRequired = ref(false)
 const uptimeWindowDays = ref<number | undefined>(30)
 const capacityQueueWaitMs = ref<number | undefined>(30000)
 const capacityQueueMaxWaiters = ref<number | undefined>(1024)
+const capacityBusyTtl = ref<number | undefined>(30)
 const inferencePolicySaving = ref(false)
 const INFERENCE_POLICY_FIELDS: NumericField[] = [
   { value: uptimeWindowDays, key: SETTINGS_KEYS.uptimeWindowDays },
   { value: capacityQueueWaitMs, key: SETTINGS_KEYS.capacityQueueWaitMs },
   { value: capacityQueueMaxWaiters, key: SETTINGS_KEYS.capacityQueueMaxWaiters },
+  { value: capacityBusyTtl, key: SETTINGS_KEYS.capacityBusyTtlSecs },
 ]
 
 async function saveInferencePolicy() {
@@ -199,9 +194,11 @@ async function saveInferencePolicy() {
       uptime_window_days: uptimeWindowDays.value!,
       capacity_queue_wait_ms: capacityQueueWaitMs.value!,
       capacity_queue_max_waiters: capacityQueueMaxWaiters.value!,
+      capacity_busy_ttl_secs: capacityBusyTtl.value!,
     })
     capacityQueueWaitMs.value = s.capacity_queue_wait_ms
     capacityQueueMaxWaiters.value = s.capacity_queue_max_waiters
+    capacityBusyTtl.value = s.capacity_busy_ttl_secs ?? 30
     uptimeWindowDays.value = s.uptime_window_days
     updatedAt.value = s.updated_at
     notifySuccess('consoleSettings.inferencePolicy.saved')
@@ -777,7 +774,6 @@ async function saveSiteAvatar() {
     const s = await settingsApi.updateSettings({ site_avatar_url: siteAvatarUrl.value.trim() })
     siteAvatarUrl.value = s.site_avatar_url ?? ''
     siteAvatarUrlSaved.value = s.site_avatar_url ?? ''
-    hydrateCommunityGroups(s.community_groups)
     updatedAt.value = s.updated_at
     // 图标即时联动:重取公共配置快照(favicon 消费面单源 = public-config)
     void usePublicConfigStore().fetchPublicConfig()
@@ -788,61 +784,6 @@ async function saveSiteAvatar() {
   }
   finally {
     siteAvatarSaving.value = false
-  }
-}
-// 令①(第一百一十九次):社群群组保存(校验单源 = 服务端 400 invalid_community_groups)
-const groupsSaving = ref(false)
-function hydrateCommunityGroups(rows: CommunityGroupDto[] | undefined) {
-  const list = Array.isArray(rows) ? rows : []
-  communityGroups.value = list.map(r => ({ ...r }))
-  communityGroupsSaved.value = JSON.stringify(list)
-}
-function addCommunityGroup() {
-  if (communityGroups.value.length >= 20) return
-  // FM-09:行集合更新走新数组赋值(禁就地 push/splice;与 IngressLinesCard 同律)
-  communityGroups.value = [...communityGroups.value, { kind: 'qq', name: '', url: '' }]
-}
-function removeCommunityGroup(i: number) {
-  communityGroups.value = communityGroups.value.filter((_, idx) => idx !== i)
-}
-function moveCommunityGroup(i: number, delta: number) {
-  const j = i + delta
-  if (j < 0 || j >= communityGroups.value.length) return
-  const next = [...communityGroups.value]
-  const [row] = next.splice(i, 1)
-  next.splice(j, 0, row!)
-  communityGroups.value = next
-}
-function communityGroupsInvalid(): boolean {
-  return communityGroups.value.some((g) => {
-    const name = g.name.trim()
-    if (name === '' || name.length > 64) return true
-    const url = g.url.trim()
-    if (url.length > 2048) return true
-    return !(url.startsWith('https://') || (url.startsWith('http://') && url.length > 7))
-  })
-}
-async function saveCommunityGroups() {
-  if (groupsSaving.value || communityGroupsInvalid()) return
-  groupsSaving.value = true
-  try {
-    const body = communityGroups.value.map(g => ({
-      kind: g.kind,
-      name: g.name.trim(),
-      url: g.url.trim(),
-    }))
-    const s = await settingsApi.updateSettings({ community_groups: body })
-    hydrateCommunityGroups(s.community_groups)
-    updatedAt.value = s.updated_at
-    // 顶栏即时联动(消费面单源 = public-config)
-    void usePublicConfigStore().fetchPublicConfig()
-    notifySuccess('consoleSettings.communityGroupsSaved')
-  }
-  catch (e) {
-    notifyError(e)
-  }
-  finally {
-    groupsSaving.value = false
   }
 }
 
@@ -1057,8 +998,7 @@ async function toggleSwitch(key: SwitchKey, next: boolean) {
       modelsPublic.value = s.models_public ?? false
       siteAvatarUrl.value = s.site_avatar_url ?? ''
       siteAvatarUrlSaved.value = s.site_avatar_url ?? ''
-      hydrateCommunityGroups(s.community_groups)
-      oauthUnbindEnabled.value = s.oauth_unbind_enabled
+        oauthUnbindEnabled.value = s.oauth_unbind_enabled
       oauthSignupEnabled.value = s.oauth_signup_enabled ?? true
     },
   )
@@ -1103,7 +1043,6 @@ onMounted(async () => {
     modelsPublic.value = s.models_public ?? false
     siteAvatarUrl.value = s.site_avatar_url ?? ''
     siteAvatarUrlSaved.value = s.site_avatar_url ?? ''
-    hydrateCommunityGroups(s.community_groups)
     oauthUnbindEnabled.value = s.oauth_unbind_enabled
     oauthSignupEnabled.value = s.oauth_signup_enabled ?? true
     apiKeyPrefix.value = s.api_key_prefix
@@ -1143,6 +1082,7 @@ onMounted(async () => {
     uptimeWindowDays.value = s.uptime_window_days
     capacityQueueWaitMs.value = s.capacity_queue_wait_ms ?? 30000
     capacityQueueMaxWaiters.value = s.capacity_queue_max_waiters ?? 1024
+    capacityBusyTtl.value = s.capacity_busy_ttl_secs ?? 30
     // HYDRARGYUM_V1 D4(令①):按次付费预授权四键回显(缺字段 = 旧后端 ⇒ 出厂缺省)
     // APOGEE_V1 D6.3-G5:受信代理 CIDR 回显(OAuth 域两键随 D8 迁至专属页)
     trustedProxyText.value = s.trusted_proxy_cidrs
@@ -1384,87 +1324,13 @@ onMounted(async () => {
           <!-- MOSCOVIUM_V1 D7(令⑦):兑换码获取地址/说明 —— UNBIHEXIUM_V1 D3(业主令③)
                迁入商业治理页(RedeemLinkCard,与兑换码台账同域)。 -->
 
-          <!-- 令①(第一百一十九次):社群群组列表(QQ / Telegram / 其他;顶栏「群组」
-               菜单单源 = 公开配置)。空列表 = 菜单不渲染。 -->
-          <form
-            novalidate
-            class="mt-6"
-            data-testid="settings-community-groups-form"
-            @submit.prevent="saveCommunityGroups"
-          >
-            <FieldGroup>
-              <Field>
-                <p class="text-sm font-medium">{{ t('consoleSettings.communityGroupsLabel') }}</p>
-                <div class="flex flex-col gap-2">
-                  <div
-                    v-for="(g, i) in communityGroups"
-                    :key="i"
-                    class="flex flex-wrap items-center gap-2"
-                    data-testid="settings-community-group-row"
-                  >
-                    <Select
-                      :model-value="g.kind"
-                      @update:model-value="(v) => (g.kind = String(v) as CommunityGroupDto['kind'])"
-                    >
-                      <SelectTrigger class="w-32" data-testid="settings-community-group-kind">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="qq">QQ</SelectItem>
-                        <SelectItem value="telegram">Telegram</SelectItem>
-                        <SelectItem value="other">{{ t('consoleSettings.communityGroupKindOther') }}</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Input
-                      v-model="g.name"
-                      class="w-40"
-                      maxlength="64"
-                      :placeholder="t('consoleSettings.communityGroupNamePlaceholder')"
-                      data-testid="settings-community-group-name"
-                    />
-                    <Input
-                      v-model="g.url"
-                      class="min-w-56 flex-1"
-                      placeholder="https://t.me/example"
-                      data-testid="settings-community-group-url"
-                    />
-                    <Button variant="outline" size="sm" type="button" :disabled="i === 0" @click="moveCommunityGroup(i, -1)">
-                      {{ t('common.up') }}
-                    </Button>
-                    <Button variant="outline" size="sm" type="button" :disabled="i === communityGroups.length - 1" @click="moveCommunityGroup(i, 1)">
-                      {{ t('common.down') }}
-                    </Button>
-                    <Button variant="outline" size="sm" type="button" @click="removeCommunityGroup(i)">
-                      {{ t('common.delete') }}
-                    </Button>
-                  </div>
-                  <div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      type="button"
-                      data-testid="settings-community-group-add"
-                      :disabled="communityGroups.length >= 20"
-                      @click="addCommunityGroup"
-                    >
-                      {{ t('consoleSettings.communityGroupAdd') }}
-                    </Button>
-                  </div>
-                </div>
-                <FieldError v-if="communityGroupsInvalid()" :errors="[t('errCodes.invalid_community_groups')]" />
-              </Field>
-              <div class="flex flex-wrap gap-2">
-                <Button
-                  type="submit"
-                  :disabled="groupsSaving || communityGroupsInvalid() || JSON.stringify(communityGroups.map(g => ({ kind: g.kind, name: g.name.trim(), url: g.url.trim() }))) === communityGroupsSaved"
-                >
-                  {{ t('consoleSettings.save') }}
-                </Button>
-              </div>
-            </FieldGroup>
-          </form>
         </CardContent>
       </Card>
+
+      <!-- 业主 2026-12-12：社群群组从品牌卡拆出，独立成卡并按设置表单规范重排。 -->
+      <SettingsGroup :title="t('consoleSettings.groups.community')">
+        <CommunityGroupsCard />
+      </SettingsGroup>
     </template>
 
     <!-- API 与密钥 -->
@@ -1891,6 +1757,17 @@ onMounted(async () => {
                     class="max-w-40 tabular-nums"
                   />
                   <FieldDescription>{{ boundHint('validation.intRange', SETTINGS_KEYS.capacityQueueMaxWaiters) }}</FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel for="capacity-busy-ttl">{{ t('consoleSettings.inferencePolicy.busyTtl') }}</FieldLabel>
+                  <NumberInput
+                    id="capacity-busy-ttl"
+                    v-model="capacityBusyTtl"
+                    v-bind="numBounds(SETTINGS_KEYS.capacityBusyTtlSecs)"
+                    :step="1"
+                    class="max-w-40 tabular-nums"
+                  />
+                  <FieldDescription>{{ boundHint('validation.intRange', SETTINGS_KEYS.capacityBusyTtlSecs) }}</FieldDescription>
                 </Field>
               </div>
               <div>

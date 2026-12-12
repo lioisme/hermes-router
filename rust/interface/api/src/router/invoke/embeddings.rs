@@ -98,6 +98,8 @@ impl ModelInvoker {
         request_id: &str,
     ) -> Result<Value, GatewayError> {
         let admitted = Instant::now();
+        // 业主令②③：余额闸延迟到首次非 own 出站前。
+        let mut balance_gate_done = false;
         // MOSCOVIUM_V1 D1(令②):受理入册(排队中;embeddings 腿恒非流式)。
         let facts = RequestFacts {
             path: request_path,
@@ -377,6 +379,15 @@ impl ModelInvoker {
                         ),
                     };
                     let start = Instant::now();
+                    self.ensure_balance_gate(
+                        user_id,
+                        request_id,
+                        Some(0),
+                        &vm,
+                        who.producer_user_id.as_deref(),
+                        &mut balance_gate_done,
+                    )
+                    .await?;
                     // MOSCOVIUM_V1 D1:尝试开站(请求中;当前上游身份挂呈现位)。
                     // WO-150 T1(业主令②③):冻结随腿落位(own 腿免冻)。
                     self.attempt_hold(
@@ -652,6 +663,11 @@ impl ModelInvoker {
             }
 
             if capacity_blocked && tokio::time::Instant::now() < capacity_deadline {
+                // 业主令③：所有候选通道均因容量被拒 = 真实排队中。
+                self.reporter
+                    .transition(request_id, InflightState::Queued, None)
+                    .await
+                    .map_err(lifecycle_error)?;
                 if capacity_waiter.is_none() {
                     match model_permit
                         .as_ref()
@@ -673,6 +689,10 @@ impl ModelInvoker {
                     break 'capacity_embedding_routes;
                 }
                 targets = route_targets::invocation_targets(&self.pool, vm.id).await?;
+                self.reporter
+                    .transition(request_id, InflightState::Requesting, None)
+                    .await
+                    .map_err(lifecycle_error)?;
                 pending = blocked_routes;
                 continue 'capacity_embedding_routes;
             }

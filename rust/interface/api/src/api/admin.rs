@@ -3442,7 +3442,10 @@ async fn route_capacity_payload(
         }
         None => hermes_core_routing::capacity::CapacityLimits::default(),
     };
-    let headroom = invoker.headroom(r.channel_id, &[], limits);
+    // Capacity identity must match admission (`provider_instances.id`), not the
+    // channel id; the fallback mirrors `resolve_channel_attempts`.
+    let instance_id = instance.as_ref().map_or(-r.channel_id, |row| row.id);
+    let headroom = invoker.headroom(instance_id, &[], limits);
     let now = hermes_core_primitives::time::now_epoch();
     let busy = invoker.busy_models(now).contains(&r.physical_model_id);
     let available =

@@ -1215,7 +1215,15 @@ fn user_usage_wire(
         duration_ms: r.duration_ms,
         usage_estimated: r.usage_estimated,
         status: r.status,
-        phase: r.phase,
+        // 业主令③：用户面只暴露四态（requesting/queued/responding/completed）；
+        // matching/retrying/settling 是内部过程态，不出用户面。
+        phase: Some(
+            crate::router::inflight::InflightState::public_state_of(
+                r.phase.as_deref(),
+                r.status.is_some(),
+            )
+            .to_string(),
+        ),
         attempt_no: r.attempt_no,
         finished_at: r.finished_at,
         started_at_source: r.started_at_source,

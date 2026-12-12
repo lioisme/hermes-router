@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { legalApi } from '@/api'
 import type { LegalAdminState, LegalKind } from '@/api'
-import { t } from '@/locales'
+import { ALL_LANGS, t } from '@/locales'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { CARD_W } from '@/lib/cards'
 import { Button } from '@/components/ui/button'
@@ -19,15 +19,20 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 
-const LANGS = ['zh', 'en', 'ja', 'ko', 'pt'] as const
+// 语种清单一律从 `ALL_LANGS` 派生（V63）；新增语种只改一处。
+const LANGS = ALL_LANGS
 type Lang = typeof LANGS[number]
+
+function emptyContents(): Record<Lang, string> {
+  return Object.fromEntries(LANGS.map(l => [l, ''])) as Record<Lang, string>
+}
 
 const kind = ref<LegalKind>('privacy')
 const lang = ref<Lang>('zh')
 const enabled = ref<Record<LegalKind, boolean>>({ privacy: false, terms: false })
 const contents = ref<Record<LegalKind, Record<Lang, string>>>({
-  privacy: { zh: '', en: '', ja: '', ko: '', pt: '' },
-  terms: { zh: '', en: '', ja: '', ko: '', pt: '' },
+  privacy: emptyContents(),
+  terms: emptyContents(),
 })
 const saving = ref(false)
 

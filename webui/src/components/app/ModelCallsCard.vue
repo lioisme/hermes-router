@@ -95,15 +95,16 @@ function billingModeLabel(mode?: string | null) {
 /** 令⑤:对业主/用户呈现的四态闭集(内部六态仅作诊断事实,禁直出路由过程)。
  *  matching → 请求中(解析与选路是网关内部阶段)、settling → 响应中(上游已答,
  *  正在结算);内部态仍可从管理端轨迹看。 */
-type PublicInflightPhase = 'queued' | 'requesting' | 'responding' | 'retrying'
+type PublicInflightPhase = 'queued' | 'requesting' | 'responding' | 'completed'
 
 function publicPhase(state: CallLogDto['phase']): PublicInflightPhase {
   switch (state) {
     case 'queued': return 'queued'
-    case 'retrying': return 'retrying'
     case 'responding':
     case 'settling':
       return 'responding'
+    case 'completed':
+      return 'completed'
     default:
       return 'requesting'
   }
@@ -174,23 +175,23 @@ const rows = computed(() => props.logs.map(log => ({ key: `l:${log.id}`, log }))
             <template #badge>
               <div class="flex flex-col items-end gap-1">
                 <Badge
-                  :variant="row.log.phase ? 'secondary' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).variant"
-                  :class="row.log.phase ? '' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).class"
+                  :variant="(row.log.phase && row.log.phase !== 'completed') ? 'secondary' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).variant"
+                  :class="(row.log.phase && row.log.phase !== 'completed') ? '' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).class"
                   class="tabular-nums"
                   data-testid="call-status-badge"
                 >
-                  <span v-if="row.log.phase" class="flex items-center gap-1.5"><span class="inline-block" :class="inflightDotClass(publicPhase(row.log.phase))" aria-hidden="true" />{{ inflightStateLabel(row.log.phase) }}</span><span v-else>{{ httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).label }}</span>
+                  <span v-if="(row.log.phase && row.log.phase !== 'completed')" class="flex items-center gap-1.5"><span class="inline-block" :class="inflightDotClass(publicPhase(row.log.phase))" aria-hidden="true" />{{ inflightStateLabel(row.log.phase) }}</span><span v-else>{{ httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).label }}</span>
                 </Badge>
                 <Badge variant="outline" class="text-2xs">{{ t(directionKeyOf(row.log)) }}</Badge>
               </div>
             </template>
             <div class="grid grid-cols-2 gap-x-4 gap-y-2.5">
               <MobileCardField :label="t('metrics.cost')">
-                <span v-if="row.log.phase">{{ EMPTY_VALUE }}</span>
+                <span v-if="(row.log.phase && row.log.phase !== 'completed')">{{ EMPTY_VALUE }}</span>
                 <AmountPair v-else :mode="amountModeOf(row.log)" :primary="row.log.list" :secondary="row.log.record_type === 'production' ? (row.log.received ?? null) : (row.log.paid ?? null)" />
               </MobileCardField>
               <MobileCardField :label="t('metrics.tokens')">
-                <span v-if="row.log.phase">{{ EMPTY_VALUE }}</span>
+                <span v-if="(row.log.phase && row.log.phase !== 'completed')">{{ EMPTY_VALUE }}</span>
                 <TokenUsageCell v-else :total="row.log.total_tokens" :prompt="row.log.prompt_tokens" :completion="row.log.completion_tokens" :cached="row.log.cached_tokens" />
               </MobileCardField>
               <MobileCardField :label="t('metrics.latency')">
@@ -256,7 +257,7 @@ const rows = computed(() => props.logs.map(log => ({ key: `l:${log.id}`, log }))
           >
             <TableCell :class="[COL.model.cls, props.stickyModel ? MODEL_STICKY_CLS : '']">
               <span class="flex items-center gap-1.5">
-                <span class="sr-only">{{ row.log.phase ? inflightStateLabel(row.log.phase) : (row.log.status === 'error' ? t('status.error') : t('status.success')) }}</span>
+                <span class="sr-only">{{ (row.log.phase && row.log.phase !== 'completed') ? inflightStateLabel(row.log.phase) : (row.log.status === 'error' ? t('status.error') : t('status.success')) }}</span>
                 <ModelIcon
                   class="shrink-0"
                   :name="row.log.virtual_model_name"
@@ -271,17 +272,17 @@ const rows = computed(() => props.logs.map(log => ({ key: `l:${log.id}`, log }))
               <div class="flex flex-col items-start gap-1">
                 <AppTooltip>
                   <Badge
-                    :variant="row.log.phase ? 'secondary' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).variant"
-                    :class="row.log.phase ? '' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).class"
+                    :variant="(row.log.phase && row.log.phase !== 'completed') ? 'secondary' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).variant"
+                    :class="(row.log.phase && row.log.phase !== 'completed') ? '' : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).class"
                     class="tabular-nums"
                     data-testid="call-status-badge"
                   >
-                    <span v-if="row.log.phase" class="flex items-center gap-1.5"><span class="inline-block" :class="inflightDotClass(publicPhase(row.log.phase))" aria-hidden="true" />{{ inflightStateLabel(row.log.phase) }}</span><span v-else>{{ httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).label }}</span>
+                    <span v-if="(row.log.phase && row.log.phase !== 'completed')" class="flex items-center gap-1.5"><span class="inline-block" :class="inflightDotClass(publicPhase(row.log.phase))" aria-hidden="true" />{{ inflightStateLabel(row.log.phase) }}</span><span v-else>{{ httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).label }}</span>
                   </Badge>
                   <template #content>
                     <div class="flex flex-col gap-1 text-xs">
-                      <span class="font-medium">{{ row.log.phase ? inflightStateLabel(row.log.phase) : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).label }}</span>
-                      <span v-if="row.log.phase">{{ t('metrics.inflight.elapsed', { ms: row.log.duration_ms ?? EMPTY_VALUE }) }}</span><span v-else>{{ row.log.status === 'error' ? t('metrics.inflight.failedLabel') : t('metrics.inflight.okLabel') }}</span>
+                      <span class="font-medium">{{ (row.log.phase && row.log.phase !== 'completed') ? inflightStateLabel(row.log.phase) : httpStatusBadge(row.log.http_status, row.log.status, row.log.error_code).label }}</span>
+                      <span v-if="(row.log.phase && row.log.phase !== 'completed')">{{ t('metrics.inflight.elapsed', { ms: row.log.duration_ms ?? EMPTY_VALUE }) }}</span><span v-else>{{ row.log.status === 'error' ? t('metrics.inflight.failedLabel') : t('metrics.inflight.okLabel') }}</span>
                     </div>
                   </template>
                 </AppTooltip>
@@ -304,7 +305,7 @@ const rows = computed(() => props.logs.map(log => ({ key: `l:${log.id}`, log }))
               <TruncatedText class="text-xs" :text="billingModeLabel(row.log.billing_mode)" />
             </TableCell>
             <TableCell :class="[COL.metric.cls]">
-              <span v-if="row.log.phase">{{ EMPTY_VALUE }}</span>
+              <span v-if="(row.log.phase && row.log.phase !== 'completed')">{{ EMPTY_VALUE }}</span>
               <TokenUsageCell
                 v-else
                 :total="row.log.total_tokens"
@@ -314,7 +315,7 @@ const rows = computed(() => props.logs.map(log => ({ key: `l:${log.id}`, log }))
               />
             </TableCell>
             <TableCell :class="[COL.metric.cls]">
-              <span v-if="row.log.phase">{{ EMPTY_VALUE }}</span>
+              <span v-if="(row.log.phase && row.log.phase !== 'completed')">{{ EMPTY_VALUE }}</span>
               <AmountPair
                 v-else
                 :mode="amountModeOf(row.log)"

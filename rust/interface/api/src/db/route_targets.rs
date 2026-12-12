@@ -47,7 +47,45 @@ pub struct InvocationTargets {
 }
 
 impl InvocationTargets {
+    /// Credentials this caller may actually use on a channel: active, unexpired,
+    /// not disabled, and `private` only for its submitter. Shared by candidate
+    /// ordering and the aggregate queue limit so both read one predicate.
+    pub fn eligible_credential_ids(
+        &self,
+        channel_id: i64,
+        caller: Option<&str>,
+        now: i64,
+    ) -> Vec<i64> {
+        self.credentials
+            .get(&channel_id)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .filter(|credential| {
+                credential.is_active()
+                    && !credential.is_expired(now)
+                    && !self.disabled_credentials.contains(&credential.id)
+                    && self
+                        .credential_visibility
+                        .get(&credential.id)
+                        .map(|visibility| {
+                            visibility.as_str() != "private"
+                                || caller.is_some_and(|user| {
+                                    Some(user)
+                                        == self.submitters.get(&credential.id).map(String::as_str)
+                                })
+                        })
+                        .unwrap_or(true)
+            })
+            .map(|credential| credential.id)
+            .collect()
+    }
+
     /// Configured aggregate capacity (0 = unlimited, or no live candidates).
+    ///
+    /// The model queue is shared by every caller, so its limit only counts
+    /// credentials every caller can use: `private` credentials add capacity at
+    /// the instance/credential admission layer, not to the shared queue.
     pub fn capacity_limit(&self) -> Result<u64, sqlx::Error> {
         let now = hermes_core_primitives::time::now_epoch();
         let channel_ids: std::collections::HashSet<i64> = self
@@ -84,15 +122,9 @@ impl InvocationTargets {
                 .get(&channel_id)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            // cooling 仍计入(全冷却 fail-open);disabled 不计入可用容量。
-            let live = credentials
-                .iter()
-                .filter(|row| {
-                    row.is_active()
-                        && !row.is_expired(now)
-                        && !self.disabled_credentials.contains(&row.id)
-                })
-                .count() as u64;
+            // cooling 仍计入(全冷却 fail-open);disabled/private 不计入共享队列：
+            // 共享上限只反映每个调用者都能使用的供给。
+            let live = self.eligible_credential_ids(channel_id, None, now).len() as u64;
             if !credentials.is_empty() && live == 0 {
                 continue;
             }

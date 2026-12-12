@@ -72,7 +72,7 @@ catalog routes also accept API keys.
 
 | Group | Routes |
 |---|---|
-| Usage | `GET /usage/logs`, `/usage/logs/{request_id}/matches`, `/usage/summary`, `/usage/timeseries`, `/usage/daily` |
+| Usage | `GET /usage/logs`, `/usage/summary`, `/usage/timeseries`, `/usage/daily` (match traces are admin-only) |
 | Rankings | `GET /analytics/rankings` (anonymous when `rankings_public` and `usage_analytics_public`) |
 | API keys | `POST/GET /keys`, `POST /keys/batch`, `DELETE/PATCH /keys/{id}`, `GET /keys/{id}/reveal` |
 | Provider instances | `GET /provider-instances`, `GET /provider-instances/{id}` (read-only; administration lives under `/admin/provider-instances`) |
@@ -179,6 +179,10 @@ leaves public credentials in place with a null submitter.
   registry before reaching the client.
 - **Request IDs**: every request gets an `x-request-id` response header; usage
   logs and admin decision views can be joined on it.
+- **Call state**: usage rows expose a four-state `phase`: `requesting`,
+  `queued`, `responding` or `completed`. `queued` appears only while the request
+  is actually waiting for capacity; `completed` replaces the former `null` phase,
+  and `status` still distinguishes success from error.
 
 ## Common error codes
 

@@ -396,8 +396,8 @@ pub struct UsageSpec {
     /// WO-141 令⑫:模型档位筛选(类型;normal/test/free)。rollup 无 tier 列 ⇒
     /// 经 virtual_models EXISTS 子查询(两轨同谓词,与 by_model 的 JOIN 同表)。
     tier: Option<String>,
-    /// WO-151(业主令②):聚合面 `all` 口径 = **调用侧全量**(`record_type IN
-    /// ('consumption','own')`) —— 一次调用恰一行调用侧记录(消费行或 own 行),
+    /// WO-151(业主令②):聚合面 `all` 口径 = **调用侧全量**(`record_type =
+    /// 'consumption'`,含 own 标注) —— 一次调用恰一行调用侧记录(消费行或 own 行),
     /// 生产行是同一调用的另一面,计入即双计。明细列表(all)仍三型全显。
     call_side: bool,
     /// UNHEXHEXIUM_V1 W7(令③):明细/明细轨聚合是否包含「理应失败」噪音。
@@ -638,7 +638,8 @@ pub fn format_bucket(bucket_idx: i64, grain: Grain, tz: &TzRules) -> String {
 /// 账单方向维（FERRUM_V1 D8；业主令⑨⑫）：
 /// * [`Direction::Consumed`]（缺省）= 消费模型 —— 我调用平台的模型（`user_id = 我`）；
 /// * [`Direction::Produced`] = 生产模型 —— 我的模型被平台调用（`producer_user_id = 我`）；
-/// * [`Direction::Called`] = 调用模型 —— 自有凭证直呼（`record_type = 'own'`;零费用）;
+/// * [`Direction::Called`] = 调用模型 —— 自有凭证直呼
+///   （`record_type = 'consumption' AND credential_ownership = 'own'`;零费用）;
 /// * [`Direction::All`] = 一份账单多向合一（明细轨 OR 谓词；summary 走合并视图）。
 ///
 /// 缺省 `Consumed` = 存量行为逐字节不变（旧调用点零改动）。
@@ -1093,8 +1094,8 @@ impl UsageSpec {
             "error_source 筛选只作用明细轨"
         );
         self.scoped_conditions(&mut f, "r");
-        // WO-153 令①:预聚合表承载**三型**(consumption/production/own)⇒ 方向谓词
-        // 必须在此单点落位(与 `where_detail` 同尺、同闭集)。漏加即三型互混 = 双计。
+        // WO-153 令①:预聚合表承载消费/生产两型，消费行带 own/other 归属 ⇒ 方向谓词
+        // 必须在此单点落位(与 `where_detail` 同尺、同闭集)。漏加即三向互混 = 双计。
         match self.direction {
             Direction::Consumed => {
                 f.cond("r.credential_ownership = 'other'", None);

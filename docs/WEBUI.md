@@ -66,6 +66,10 @@ paths redirect to the current route.
   server-published bounds; switches and selects are used for boolean and enum
   values. Sub-sections inside a domain are always expanded; only form-level
   disclosures (for example "new group" inside reserved usernames) collapse.
+- **One card width per settings page.** Every settings card uses
+  `CARD_W.settings` (896px); `roster` is the same width. The community-group
+  editor is its own card under the site section, with labelled fields, icon
+  actions, an empty state, a `n/20` counter and delete confirmation.
 - **Protocol names are localised at the display layer.** Wire names from
   `GATEWAY_WIRES` are API/database contracts; the console renders
   `webui/src/lib/domain/protocolLabels.ts` labels instead of raw wire names.
@@ -94,6 +98,10 @@ filters inside that table's card.
   pre-rendered metadata.
 - User-facing copy avoids infrastructure narration; hints explain what a field
   does, not how the database stores it.
+- `i18n.spec` enforces key parity, non-empty string leaves, no copied source
+  language, dynamic-key domains, placeholder parity and message compilation.
+  `scripts/lib/locales.mjs` derives the language list from the dictionary files;
+  CI runs the marketing driver label gate and `npm run test:i18n`.
 
 ## SEO
 

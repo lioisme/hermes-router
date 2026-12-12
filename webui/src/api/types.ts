@@ -1000,7 +1000,8 @@ export interface CallLogDto {
   /** OSMIUM_V1 D10(迁移 041):端到端耗时 = 网关受理→落账(存量行 null) */
   duration_ms: number | null
   status: 'success' | 'error' | null
-  phase: 'queued' | 'matching' | 'requesting' | 'retrying' | 'responding' | 'settling' | null
+  /** 用户面只出四态（queued/requesting/responding/completed）；管理面可能仍带内部六态。 */
+  phase: 'queued' | 'matching' | 'requesting' | 'retrying' | 'responding' | 'settling' | 'completed' | null
   attempt_no: number | null
   finished_at: string | null
   started_at_source: 'captured' | 'derived' | 'unknown'
@@ -1684,6 +1685,8 @@ export interface SystemSettings {
   retry_total_time_budget_ms?: number
   capacity_queue_wait_ms?: number
   capacity_queue_max_waiters?: number
+  /** 容量失败后的本地短 TTL 繁忙标记(秒;0 = 关闭) */
+  capacity_busy_ttl_secs?: number
   rematch_max_attempts?: number
   rematch_on_empty?: boolean
   /** PRASEODYMIUM_V1 D6(ADR-P3):归因规则表启用位 */

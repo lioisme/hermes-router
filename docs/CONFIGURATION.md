@@ -105,6 +105,7 @@ admin write):
 | `resilience_error_rate_min_samples` | 20 | 1–1000 | Minimum samples before the error-rate circuit can open |
 | `resilience_error_rate_threshold_permille` | 650 | 1–1000 | Error-rate trip line |
 | `upstream_attempt_cap` | 6 | 1–32 | Maximum attempts within one channel |
+| `capacity_busy_ttl_secs` | 30 | 0–300 | Local busy-marker lifetime after an upstream capacity failure; `0` disables the marker. This is inferred locally, not an upstream-reported busy/idle state. |
 
 `credential_cooldown_secs` in a provider instance's JSON config is a separate
 **capacity-saturation** guard; it is not the credential failure cooldown.

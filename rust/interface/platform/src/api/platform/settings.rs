@@ -124,6 +124,7 @@ async fn settings_payload(app: &PlatformState) -> Result<Value, GatewayError> {
     let uptime_window_days = db::settings::uptime_window_days(&app.pool).await?;
     let capacity_queue_wait_ms = db::settings::capacity_queue_wait_ms(&app.pool).await?;
     let capacity_queue_max_waiters = db::settings::capacity_queue_max_waiters(&app.pool).await?;
+    let capacity_busy_ttl_secs = db::settings::capacity_busy_ttl_secs(&app.pool).await?;
     let ingress_lines_max = db::settings::ingress_lines_max(&app.pool).await?;
     // APOGEE_V1 D6.3-G4:oauth_state_ttl_secs 补写面(消孤儿;原仅键定义 + 读点)
     let oauth_state_ttl_secs =
@@ -319,6 +320,10 @@ async fn settings_payload(app: &PlatformState) -> Result<Value, GatewayError> {
             (
                 db::settings::KEY_CAPACITY_QUEUE_MAX_WAITERS,
                 capacity_queue_max_waiters,
+            ),
+            (
+                db::settings::KEY_CAPACITY_BUSY_TTL_SECS,
+                capacity_busy_ttl_secs,
             ),
             // FERRUM_V1(INV-2 补面):错误率熔断三键(PLATINUM_V2 D7/AC-10;
             // 域 = GATEWAY_NUMERIC_BOUNDS 单源;字面量外插入同 YT-12 律)
@@ -594,6 +599,9 @@ struct UpdateSettingsRequest {
     uptime_window_days: Option<i64>,
     capacity_queue_wait_ms: Option<i64>,
     capacity_queue_max_waiters: Option<i64>,
+    /// 容量失败后的本地短 TTL 繁忙标记(0 = 关闭)。
+    #[serde(default)]
+    capacity_busy_ttl_secs: Option<i64>,
     // APOGEE_V1 D6.3-G4:OAuth state TTL(消孤儿:补写面;域 120..=1800)
     #[serde(default)]
     oauth_state_ttl_secs: Option<i64>,
@@ -1413,6 +1421,10 @@ async fn update_settings(
             db::settings::KEY_CAPACITY_QUEUE_MAX_WAITERS,
             body.capacity_queue_max_waiters,
         ),
+        (
+            db::settings::KEY_CAPACITY_BUSY_TTL_SECS,
+            body.capacity_busy_ttl_secs,
+        ),
         // UNBIOCTIUM 批5 令⑦:两轨自动同步间隔(域校验与落库同两遍律)
         (
             db::settings::KEY_PRICE_SYNC_INTERVAL_HOURS,
@@ -1469,6 +1481,10 @@ async fn update_settings(
         (
             db::settings::KEY_CAPACITY_QUEUE_MAX_WAITERS,
             body.capacity_queue_max_waiters,
+        ),
+        (
+            db::settings::KEY_CAPACITY_BUSY_TTL_SECS,
+            body.capacity_busy_ttl_secs,
         ),
         // UNBIOCTIUM 批5 令⑦:两轨自动同步间隔(域校验与落库同两遍律)
         (

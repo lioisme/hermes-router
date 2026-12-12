@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { clientLabelOf } from '@/lib/domain/clientName'
-import { dictKeys, type Lang } from '@/locales'
+import { ALL_LANGS, dictKeys } from '@/locales'
 
 /**
  * ZIRCONIUM_V1 D1(升级 INDIUM_V1 D1 / V210):识别规则单源在 Rust
@@ -27,7 +27,6 @@ function declaredKeys(): string[] {
   return [...clientSrc.matchAll(/Self::\w+ => "([a-z0-9-]+)"/g)].map(m => m[1] ?? '')
 }
 
-const ALL_LANGS: Lang[] = ['zh', 'en', 'ja', 'ko', 'pt']
 
 describe('client catalog parity (Rust single source)', () => {
   it('declares a non-empty closed set with unique wire keys', () => {

@@ -295,35 +295,20 @@ impl ModelInvoker {
             .get(&channel.id)
             .copied()
             .unwrap_or_default();
+        // 容量计数与许可同键：`CapacityPermit`/`resolve_channel_attempts` 用
+        // `provider_instances.id`，候选排序必须同源（channel.id 与 instance.id
+        // 在删除重建/迁移后可能不相等）。
+        let instance_id = targets
+            .instances
+            .get(&channel.id)
+            .map_or(-channel.id, |instance| instance.id);
         if all.is_empty() {
             // Anonymous channel: only the instance slot applies.
-            return capacity.headroom(channel.id, &[], limits).instance_free;
+            return capacity.headroom(instance_id, &[], limits).instance_free;
         }
         // 与 `resolve_channel_attempts` 同判据：active/未过期/非 disabled/
         // private 仅权利人；全冷却时 fail-open 交给既有让位逻辑。
-        let eligible: Vec<i64> = all
-            .iter()
-            .filter(|credential| {
-                credential.is_active()
-                    && !credential.is_expired(now)
-                    && !targets.disabled_credentials.contains(&credential.id)
-                    && targets
-                        .credential_visibility
-                        .get(&credential.id)
-                        .map(|visibility| {
-                            visibility.as_str() != "private"
-                                || caller.is_some_and(|user| {
-                                    Some(user)
-                                        == targets
-                                            .submitters
-                                            .get(&credential.id)
-                                            .map(String::as_str)
-                                })
-                        })
-                        .unwrap_or(true)
-            })
-            .map(|credential| credential.id)
-            .collect();
+        let eligible = targets.eligible_credential_ids(channel.id, caller, now);
         if eligible.is_empty() {
             return false;
         }
@@ -333,7 +318,7 @@ impl ModelInvoker {
             .filter(|id| !targets.cooling_credentials.contains(id))
             .collect();
         let candidates = if live.is_empty() { eligible } else { live };
-        let headroom = capacity.headroom(channel.id, &candidates, limits);
+        let headroom = capacity.headroom(instance_id, &candidates, limits);
         headroom.instance_free && headroom.credential_free
     }
     /// PRASEODYMIUM_V1 D1:按 kind 出候选序(注册表单消费点;swrr 族吃旋转态,
@@ -540,8 +525,15 @@ impl ModelInvoker {
         if class != FailureClass::Billing && !FailureClass::cool_down(class) {
             return;
         }
-        self.leg_health
-            .note_channel_outcome(channel_id, false, rt.params.error_rate_window_secs);
+        // 容量饱和是模型级事实，不是渠道劣化：不喂渠道错误率窗，也不开渠道熔断，
+        // 避免一个模型的容量失败连坐同渠道其他模型。
+        if class != FailureClass::Capacity {
+            self.leg_health.note_channel_outcome(
+                channel_id,
+                false,
+                rt.params.error_rate_window_secs,
+            );
+        }
         let now = hermes_core_primitives::time::now_epoch();
         let mut params = rt.params;
         params.cooldown_floor_secs = secs;
@@ -606,17 +598,20 @@ impl ModelInvoker {
                 // 使后续请求直接避开该上游模型（不升级退役）。
                 if class == FailureClass::Capacity {
                     if let Some(pm) = physical_model_id {
-                        let ttl = if secs > 0 { secs } else { 30 };
-                        self.mark_model_busy(pm, now.saturating_add(ttl.min(300)));
+                        let ttl = self.gateway_settings.load().capacity_busy_ttl_secs;
+                        if ttl > 0 {
+                            self.mark_model_busy(pm, now.saturating_add(ttl.min(300)));
+                        }
                     }
+                } else {
+                    let key = demote_key_for(class, channel_id, endpoint_id, credential_id);
+                    self.leg_health.demote_with(
+                        key,
+                        &params,
+                        secs,
+                        e.upstream_retry_after.map(u64::from),
+                    );
                 }
-                let key = demote_key_for(class, channel_id, endpoint_id, credential_id);
-                self.leg_health.demote_with(
-                    key,
-                    &params,
-                    secs,
-                    e.upstream_retry_after.map(u64::from),
-                );
             }
         }
     }
@@ -1441,17 +1436,40 @@ impl ModelInvoker {
         max_tokens_hint: Option<u32>,
     ) -> Result<BillingBriefing, GatewayError> {
         let book = vm.price_book();
-        // LAWRENCIUM_V1 D6(令⑩):payer=platform(free/test)用户实付 0 ⇒ 余额闸不适用;
-        // 否则免费模型会被「余额不足」错误拦下(平台买单的前提)。
-        // WO-162(令②):奖励额度卡可用 ⇒ 与平台代付同待遇,跳过只读余额闸
-        // (结算时按实际 token 比例拆账;卡失效的极端窗口由应收机制承接)。
-        if settlement_payer(vm) == hermes_router_commerce::wallet::Payer::User
-            && !self.reward_card_available(user_id, vm.id).await
-        {
-            self.gate_balance(user_id, request_id, max_tokens_hint, &book)
-                .await?;
-        }
+        // 业主令②③:余额闸**延迟到选腿后**。选腿前无法知道是否使用自有凭证，
+        // 提前 402 会把「调用模型」错误地卷进消费环节。首次非 own 出站前由
+        // [`Self::ensure_balance_gate`] 执行一次；本函数只取价。
+        let _ = (user_id, request_id, max_tokens_hint);
         Ok(BillingBriefing { rates: book.base })
+    }
+
+    /// 只读余额闸的延迟执行（业主令②③）。
+    ///
+    /// * `own` 腿（凭证提交者 == 调用者）永不触发：自有凭证直呼只是调用模型；
+    /// * 平台买单档（`free`/`test`）与命中的奖励额度卡同样跳过；
+    /// * 每请求最多执行一次（`done` 由调用方的候选循环持有）。
+    pub(crate) async fn ensure_balance_gate(
+        &self,
+        user_id: &str,
+        request_id: &str,
+        max_tokens_hint: Option<u32>,
+        vm: &virtual_models::VirtualModelRow,
+        producer_user_id: Option<&str>,
+        done: &mut bool,
+    ) -> Result<(), GatewayError> {
+        if *done || producer_user_id == Some(user_id) {
+            return Ok(());
+        }
+        if settlement_payer(vm) != hermes_router_commerce::wallet::Payer::User
+            || self.reward_card_available(user_id, vm.id).await
+        {
+            *done = true;
+            return Ok(());
+        }
+        self.gate_balance(user_id, request_id, max_tokens_hint, &vm.price_book())
+            .await?;
+        *done = true;
+        Ok(())
     }
 
     /// WO-162(令②):本请求是否命中一张可用奖励额度卡(只读索引点查;失败按无卡处理

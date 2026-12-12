@@ -24,9 +24,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { localeNames } from '../lib/locales.mjs'
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const LANGS = ['zh', 'en', 'ja', 'ko', 'pt']
+const LANGS = localeNames(DEFAULT_ROOT)
 
 /** CD-01 机制旁白词表(跨语种以中文词面为主;en 侧同样列出对应短语)。 */
 const MECH = [

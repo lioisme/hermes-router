@@ -54,6 +54,21 @@ leg is known busy, ordering falls back to the policy order and the existing
 capacity queue decides whether to wait. Upstream capacity failures never retire
 a route association, and a route busy marker never becomes health state.
 
+Capacity identity is the provider-instance id, not the channel id: instance
+recreation or migration can leave the two id spaces different, and candidate
+headroom must read the same counter that admission writes. The shared model
+queue limit only counts credentials every caller can use; `private` credentials
+add capacity at the instance/credential admission layer, not to the shared
+queue. Capacity failures are a model-level fact: they write the busy marker and
+the channel error-rate window, but never open a channel-wide circuit, so one
+saturated model does not take other models on the same channel down.
+
+The busy marker lifetime is its own setting (`capacity_busy_ttl_secs`, default
+30 s, `0` disables it). It is a local inference from an upstream capacity
+failure, not an upstream-reported busy/idle state. Chat, images, embeddings and
+media all use the same all-candidates-busy wait loop; the request remains
+`queued` only while it is actually waiting.
+
 ## Endpoint and credential scheduling
 
 Within a channel, the invoker plans an ordered list of `(endpoint, credential)`

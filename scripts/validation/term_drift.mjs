@@ -16,10 +16,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
+import { localeNames } from '../lib/locales.mjs'
 
 const ROOT = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : '.'
 const SELF_TEST = process.argv.includes('--self-test')
-const LANGS = ['zh', 'en', 'ja', 'ko', 'pt']
+const LANGS = localeNames(ROOT)
 
 /** 词典 = 纯对象字面量;剥 `export default` 与尾部 `as const` 后按 JS 执行。 */
 function loadDict(lang, root = ROOT) {

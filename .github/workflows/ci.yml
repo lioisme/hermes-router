@@ -449,6 +449,7 @@ jobs:
           node scripts/validation/copy_discipline.mjs .
           node scripts/validation/banned_words.mjs .
           node scripts/validation/term_drift.mjs .
+          node scripts/validation/marketing_driver_i18n.mjs .
           node scripts/i18n_error_codes.mjs .
           node scripts/validation/project_version.mjs .
           node scripts/validation/ui_discipline.mjs .

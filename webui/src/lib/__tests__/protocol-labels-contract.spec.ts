@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { dictKeys, type Lang } from '@/locales'
+import { ALL_LANGS, dictKeys } from '@/locales'
 import { PROTOCOL_LABELS, protocolLabel } from '../domain/protocolLabels'
 
 /** 后端网关协议闭集(`GATEWAY_WIRES`)——wire 名的唯一事实源。 */
@@ -23,7 +23,6 @@ const GATEWAY_WIRES: string[] = (() => {
   return [...block.matchAll(/"([a-z0-9-]+)"/g)].map(m => m[1]!)
 })()
 
-const ALL_LANGS: Lang[] = ['zh', 'en', 'ja', 'ko', 'pt']
 
 describe('协议展示名单源', () => {
   it('展示表与后端 GATEWAY_WIRES 闭集逐项相等(漏一项即 wire 名裸出用户面)', () => {

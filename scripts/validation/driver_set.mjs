@@ -13,6 +13,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveSources } from './driver_sources.mjs'
+import { localeNames } from '../lib/locales.mjs'
 
 const root = process.argv[2] ?? '.'
 const sources = resolveSources(root)
@@ -39,7 +40,7 @@ const checkCommon = (d, label) => {
   if (!existsSync(i18n)) failures.push(`${label}: i18n.json 缺失`)
   else {
     const parsed = JSON.parse(readFileSync(i18n, 'utf8'))
-    for (const code of ['zh', 'en', 'ja', 'ko', 'pt']) {
+    for (const code of localeNames()) {
       if (!parsed[code]?.description) failures.push(`${label}: i18n 缺 ${code} 描述`)
     }
   }

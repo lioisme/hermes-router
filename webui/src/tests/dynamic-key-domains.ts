@@ -1,5 +1,6 @@
 import { ALL_LANGS } from '../locales'
 import zhDict from '../locales/zh'
+import { SETTINGS_SECTIONS } from '../lib/settingsSections'
 
 /**
  * 拼键域唯一登记表(PALLADIUM_V1 D5 抽出;原住在 `i18n.spec.ts` 内)。
@@ -25,14 +26,15 @@ export const DYNAMIC_KEY_DOMAINS: Array<[prefix: string, values: readonly string
   // `api/types.ts::CycleCode`(+ 门户「未指派」档)
   // `pages/console/ConsoleSettingsPage.vue::SETTINGS_SECTIONS`
   // WO-164 令⑨:七分区(site/auth/api/inference/billing/data/legal)。
-  ['consoleSettings.sections', ['site', 'auth', 'api', 'inference', 'billing', 'data', 'legal']],
+  // 分区值域与页面**同源**（`lib/settingsSections.ts`），不再手抄一份。
+  ['consoleSettings.sections', SETTINGS_SECTIONS],
   // FERRUM_V1 D3:旧 `vendorFieldKind` 拼键域随驱动表单(`vendorLabels.fieldKindLabel`)
   // 整链退役 —— 单驱动一元化后前端零厂商表单声明面。
   // `api/types.ts::BatchOp`
   ['batch', ['enable', 'disable', 'delete']],
-  // MOSCOVIUM_V1 D5(WO-114 令②):进行时六态闭集(真值源 = core/routing
-  // `InflightState`;TERMS §25 改判「不持久化、可呈现」)
-  ['metrics.inflight', ['queued', 'matching', 'requesting', 'retrying', 'responding', 'settling']],
+  // 业主令③：对外四态闭集（真值源 = `InflightState::public_state`；终态
+  // `completed` 由 status 派生）。internal matching/retrying/settling 不再直出。
+  ['metrics.inflight', ['queued', 'requesting', 'responding', 'completed']],
   // ZIRCONIUM_V1 D1:`shared::client::ClientKey` 闭集的**同源镜像**
   // (真值源 = rust/foundation/shared/src/client.rs;`clientName.spec.ts`
   // 另有 Rust↔词典双向对账臂,两处漂移必红)

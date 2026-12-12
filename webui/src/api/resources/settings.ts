@@ -63,6 +63,8 @@ export const settingsApi = {
     retry_total_time_budget_ms?: number
     capacity_queue_wait_ms?: number
     capacity_queue_max_waiters?: number
+    /** 容量失败后的本地短 TTL 繁忙标记(秒;0 = 关闭) */
+    capacity_busy_ttl_secs?: number
     rematch_max_attempts?: number
     rematch_on_empty?: boolean
     attribution_rules_enabled?: number

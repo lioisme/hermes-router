@@ -16,9 +16,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { localeNames } from '../lib/locales.mjs'
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
-const LANGS = ['zh', 'en', 'ja', 'ko', 'pt']
+const LANGS = localeNames(DEFAULT_ROOT)
 const DRIVER_ROOT = 'rust/drivers/marketing/src'
 
 /** 嵌套对象路径解析(只认 2 空格缩进的词典结构;值是单行字符串)。 */

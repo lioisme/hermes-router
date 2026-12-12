@@ -19,6 +19,7 @@
     "prerender": "node ../scripts/webui_prerender.mjs",
     "typecheck": "vue-tsc -b --force",
     "test": "vitest run",
+    "test:i18n": "vitest run src/lib/__tests__/i18n.spec.ts",
     "test:coverage": "vitest run --coverage",
     "preview": "vite preview",
     "test:e2e": "node ../scripts/validation/e2e_run.mjs",

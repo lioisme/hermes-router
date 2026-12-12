@@ -139,6 +139,7 @@ export const UsersAnalyticsPanel = defineAsyncComponent(
 export { default as ModelMetadataSyncCard } from '@/components/console/ModelMetadataSyncCard.vue'
 export { default as ModelSyncCard } from '@/components/console/ModelSyncCard.vue'
 export { default as BillingHoldCard } from '@/components/console/BillingHoldCard.vue'
+export { default as CommunityGroupsCard } from '@/components/console/CommunityGroupsCard.vue'
 export { default as PaymentSettingsCard } from '@/components/console/PaymentSettingsCard.vue'
 export { default as PlatformModelsPanel } from '@/components/console/PlatformModelsPanel.vue'
 export { default as TagLibraryDialog } from '@/components/console/TagLibraryDialog.vue'
@@ -269,6 +270,7 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   ModelMetadataSyncCard: 'components/console/ModelMetadataSyncCard.vue',
   ModelSyncCard: 'components/console/ModelSyncCard.vue',
   BillingHoldCard: 'components/console/BillingHoldCard.vue',
+  CommunityGroupsCard: 'components/console/CommunityGroupsCard.vue',
   PaymentSettingsCard: 'components/console/PaymentSettingsCard.vue',
   PlatformModelsPanel: 'components/console/PlatformModelsPanel.vue',
   TagLibraryDialog: 'components/console/TagLibraryDialog.vue',

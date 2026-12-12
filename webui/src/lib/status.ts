@@ -188,9 +188,13 @@ export function roleBadge(isAdmin: boolean): BadgeVisual {
 
 /** 进行时呼吸点类串单源（UNBIHEXIUM_V1 D2 令①②：原 ModelCallsCard 模板内联手写
  *  归一出口；语义令牌律同 toneToVisual —— 禁写死调色板色）。入参 = `publicPhase`
- *  归一后的公开四态词（queued/requesting/responding/retrying）。 */
+ *  归一后的公开四态词（queued/requesting/responding/completed）。 */
 export function inflightDotClass(publicPhase: string): string {
-  const tone = publicPhase === 'retrying' ? 'bg-warning' : publicPhase === 'responding' ? 'bg-info' : 'bg-success'
+  const tone = publicPhase === 'queued'
+    ? 'bg-warning'
+    : publicPhase === 'responding'
+      ? 'bg-info'
+      : publicPhase === 'completed' ? 'bg-muted-foreground' : 'bg-success'
   return `inline-block size-1.5 shrink-0 rounded-full motion-safe:animate-pulse ${tone}`
 }
 

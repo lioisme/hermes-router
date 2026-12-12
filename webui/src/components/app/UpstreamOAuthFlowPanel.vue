@@ -304,7 +304,7 @@ onBeforeUnmount(() => stopListen())
             autocomplete="current-password"
             data-testid="credential-sms-password"
           />
-          <FieldDescription>{{ t('provider.smsPasswordHint') }}</FieldDescription>
+          <FieldDescription>{{ t('provider.smsPasswordReference') }}</FieldDescription>
         </Field>
         <FieldDescription v-if="smsCooldown > 0" data-testid="credential-sms-cooldown">
           {{ t('provider.oauthSmsCooldown', { seconds: smsCooldown }) }}
