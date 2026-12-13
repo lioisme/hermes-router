@@ -164,8 +164,22 @@ async fn seed_domains(
     let code_hash = raw_crypto::sha256_hex(redeem_plain.as_bytes());
     let code_cipher = crypto::redeem_secret::encrypt(OLD, &code_hash, &redeem_plain).unwrap();
     sqlx::query(
-        "INSERT INTO wallet_redeem_codes (code_hash, code_cipher, code_hint, value_micros, created_at) \
-         VALUES (?, ?, 'ABCDEF…QR22', 1000000, 0)",
+        "INSERT INTO gifts (id, code, kind, title, amount_micros, valid_days, created_at, updated_at) \
+         VALUES (9001, 'rotate-gift', 'balance', 'rotate', 1000000, 0, 0, 0)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO gift_code_batches (id, batch_uid, gift_id, title, quantity, created_at) \
+         VALUES (9001, 'rotate-batch', 9001, 'rotate', 1, 0)",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO gift_codes (batch_id, code_hash, code_cipher, code_hint, created_at) \
+         VALUES (9001, ?, ?, 'ABCDEF…QR22', 0)",
     )
     .bind(&code_hash)
     .bind(&code_cipher)
@@ -257,7 +271,7 @@ async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
     // DARMSTADIUM D6/D7:新三域计数在册(漏注册 = 轮换后不可解,本臂钉闭包)
     assert_eq!(body["rotated"]["upstream_oauth_flows"], json!(1));
     assert_eq!(body["rotated"]["mail_outbox"], json!(1));
-    assert_eq!(body["rotated"]["wallet_redeem_codes"], json!(1));
+    assert_eq!(body["rotated"]["gift_codes"], json!(1));
 
     // 1) 渠道凭据:新钥可解、旧钥必败(DUBNIUM D8:credential 域按凭据行 id)
     let row = channel_credentials::find_by_id(&pool, channel_id, cred_id)
@@ -345,7 +359,7 @@ async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
     assert!(raw_crypto::open(OLD, &outbox_aad, &outbox_cipher).is_err());
 
     let (code_hash, code_cipher): (String, Vec<u8>) = sqlx::query_as(
-        "SELECT code_hash, code_cipher FROM wallet_redeem_codes WHERE code_cipher IS NOT NULL",
+        "SELECT code_hash, code_cipher FROM gift_codes WHERE code_cipher IS NOT NULL",
     )
     .fetch_one(&pool)
     .await
