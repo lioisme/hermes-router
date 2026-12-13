@@ -32,6 +32,7 @@ const COLS: &str =
 /// Hard cap per user; the oldest sessions are dropped on login.
 const MAX_SESSIONS_PER_USER: i64 = 100;
 
+#[allow(clippy::too_many_arguments)]
 pub async fn create(
     pool: &SqlitePool,
     sid: &str,
@@ -86,6 +87,7 @@ pub async fn list(pool: &SqlitePool, user_id: &str) -> Result<Vec<SessionRow>, s
 
 /// Rotate the refresh jti and extend the session. Returns false when the old
 /// jti no longer matches (replay or a concurrent refresh).
+#[allow(clippy::too_many_arguments)]
 pub async fn rotate(
     pool: &SqlitePool,
     sid: &str,

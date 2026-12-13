@@ -30,7 +30,7 @@ defineSlots<{
 <template>
   <div
     class="px-3.5 py-3"
-    :class="cn('[background-color:var(--data-table-card-bg,var(--table-row))]', checked && 'bg-muted/40')"
+    :class="cn('[background-color:var(--data-table-card-bg,var(--table-row))]', checked && 'bg-muted')"
     :data-testid="testid"
     :data-selected="checked ? '' : undefined"
   >

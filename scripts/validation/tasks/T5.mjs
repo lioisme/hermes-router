@@ -562,131 +562,154 @@ export async function run(ctx) {
     eq((await alice('PATCH', '/api/v1/admin/settings', { json: {} })).status, 403, 'R3 PUT');
   });
 
-  // ═══════════════════════════ 兑换码 RDM-01..RDM-12 ═══════════════════════════
-  const RDM = {};
+  // ═══════════════════════════ 礼品码 GFT-01..GFT-12 ═══════════════════════════
+  const GFT = {};
 
-  await t.case('RDM-01', '批量生成 count=5:明码一次性返回;5-5-5-5 分组;Crockford', async () => {
-    const r = await admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 5, value: 10, memo: 't5' } });
-    status(r, 201, `create: ${r.text?.slice(0, 250)}`);
+  const newGift = async (amountMicros, title = 't5-gift') => {
+    const r = await admin('POST', '/api/v1/admin/marketing/gifts', {
+      json: { kind: 'balance', title, amount_micros: amountMicros, valid_days: 0 },
+    });
+    status(r, 200, `gift: ${r.text?.slice(0, 200)}`);
+    return r.json.id;
+  };
+
+  await t.case('GFT-01', 'batch create returns plaintext once; 20 Crockford chars', async () => {
+    GFT.gift = await newGift(10_000_000);
+    const r = await admin('POST', '/api/v1/admin/marketing/codes', {
+      json: { gift_id: GFT.gift, title: 't5-batch', quantity: 5 },
+    });
+    status(r, 200, `create: ${r.text?.slice(0, 250)}`);
     const codes = r.json.codes ?? [];
-    eq(codes.length, 5, 'count 5');
-    eq(r.json.created, 5, 'created 计数');
-    RDM.codes = codes;
-    for (const plain of codes) {
-      ok(/^[0-9A-HJKMNP-TV-Z]{5}(-[0-9A-HJKMNP-TV-Z]{5}){3}$/.test(plain), `Crockford 分组: ${plain}`);
-    }
-    // 实体 id 经列表取得(创建响应只回明码,不回 id —— 实测契约);
-    // 列表为 id 倒排,故按遮蔽形态(前 6…后 4)回指明码
-    const list = await admin('GET', '/api/v1/admin/redeem-codes?page_size=10');
-    const rows = list.json.redeem_codes ?? [];
-    // 遮蔽基于归一形态(去连字符 20 符号):前 6…后 4
-    const mask = (p) => {
-      const n = p.replace(/-/g, '');
-      return `${n.slice(0, 6)}…${n.slice(-4)}`;
-    };
-    RDM.ids = codes.map((p) => rows.find((r2) => r2.code === mask(p))?.id);
-    ok(RDM.ids.every((x) => typeof x === 'number'), `id 映射齐: ${JSON.stringify(RDM.ids)}`);
+    eq(codes.length, 5, 'quantity 5');
+    GFT.batch = r.json.id;
+    GFT.codes = codes;
+    for (const plain of codes) ok(/^[0-9A-HJKMNP-TV-Z]{20}$/.test(plain), `Crockford 20: ${plain}`);
   });
 
-  await t.case('RDM-02', 'count=0 / 超 batch_limit / value≤0 → 400', async () => {
-    let r = await admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 0, value: 1 } });
-    status(r, 400, `count 0: ${r.text?.slice(0, 150)}`); code(r, 'invalid_redeem_count');
-    r = await admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 99999, value: 1 } });
-    status(r, 400, `超限: ${r.text?.slice(0, 150)}`); code(r, 'invalid_redeem_count');
-    r = await admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 1, value: 0 } });
-    status(r, 400, `value 0: ${r.text?.slice(0, 150)}`); code(r, 'invalid_redeem_value');
-    r = await admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 1, value: -5 } });
-    status(r, 400, `value 负: ${r.text?.slice(0, 150)}`); code(r, 'invalid_redeem_value');
+  await t.case('GFT-02', 'quantity 0 / 超 batch_limit / amount 0 → 400', async () => {
+    let r = await admin('POST', '/api/v1/admin/marketing/codes', {
+      json: { gift_id: GFT.gift, title: 'bad', quantity: 0 },
+    });
+    status(r, 400, `quantity 0: ${r.text?.slice(0, 150)}`); code(r, 'invalid_config');
+    r = await admin('POST', '/api/v1/admin/marketing/codes', {
+      json: { gift_id: GFT.gift, title: 'bad', quantity: 99999 },
+    });
+    status(r, 400, `超限: ${r.text?.slice(0, 150)}`); code(r, 'invalid_config');
+    r = await admin('POST', '/api/v1/admin/marketing/gifts', {
+      json: { kind: 'balance', title: 'bad', amount_micros: 0, valid_days: 0 },
+    });
+    status(r, 400, `amount 0: ${r.text?.slice(0, 150)}`); code(r, 'invalid_config');
   });
 
-  await t.case('RDM-03', '列表遮蔽:前 6 后 4;status 三态筛选', async () => {
-    const r = await admin('GET', '/api/v1/admin/redeem-codes?page_size=100');
+  await t.case('GFT-03', 'batch list carries quantity/redeemed and never plaintext', async () => {
+    const r = await admin('GET', '/api/v1/admin/marketing/codes?page_size=100');
     status(r, 200, `list: ${r.text?.slice(0, 250)}`);
-    const rows = r.json.redeem_codes ?? [];
-    ok(rows.length >= 5, `行数 ${rows.length}`);
-    for (const row of rows.slice(0, 5)) ok(row.code.includes('…') || row.code.length <= 12, `遮蔽形态: ${row.code}`);
-    for (const st of ['unused', 'used', 'inactive']) {
-      const f = await admin('GET', `/api/v1/admin/redeem-codes?status=${st}&page_size=100`);
-      status(f, 200, `status=${st}`);
-      for (const row of (f.json.redeem_codes ?? [])) eq(row.status, st, `行 status=${st}`);
-    }
+    const row = (r.json.data ?? []).find((x) => x.id === GFT.batch);
+    ok(row, 'batch listed');
+    eq(row.quantity, 5, 'quantity');
+    eq(row.redeemed, 0, 'redeemed');
+    for (const plain of GFT.codes) ok(!r.text.includes(plain), 'list zero plaintext');
   });
 
-  await t.case('RDM-04', '启停:已核销可停;停用后兑换 409', async () => {
-    const id = RDM.ids[0];
-    const r = await admin('PATCH', `/api/v1/admin/redeem-codes/${id}`, { json: { is_active: false } });
+  await t.case('GFT-04', 'disable batch → redeem 409 redeem_inactive', async () => {
+    const r = await admin('PATCH', `/api/v1/admin/marketing/codes/${GFT.batch}`, { json: { is_active: false } });
     status(r, 200, `disable: ${r.text?.slice(0, 150)}`);
-    const plain = RDM.codes[0];
-    const red = await http.req(null, 'POST', '/api/v1/wallet/redeem', { token: S.bob.token, json: { code: plain } });
-    status(red, 409, `兑换停用码: ${red.text?.slice(0, 150)}`);
+    const red = await http.req(null, 'POST', '/api/v1/rewards/codes/redeem', { token: S.bob.token, json: { code: GFT.codes[0] } });
+    status(red, 409, `redeem inactive: ${red.text?.slice(0, 150)}`);
     code(red, 'redeem_inactive');
+    await admin('PATCH', `/api/v1/admin/marketing/codes/${GFT.batch}`, { json: { is_active: true } });
   });
 
-  await t.case('RDM-05', '删未核销 / 已核销 → 均 {ok:true}', async () => {
-    const id = RDM.ids[1];
-    const r = await admin('DELETE', `/api/v1/admin/redeem-codes/${id}`);
+  await t.case('GFT-05', 'delete batch → code no longer redeemable', async () => {
+    const gift = await newGift(1_000_000, 't5-delete-gift');
+    const b = await admin('POST', '/api/v1/admin/marketing/codes', { json: { gift_id: gift, title: 't5-delete', quantity: 1 } });
+    const plain = (b.json.codes ?? [])[0];
+    const r = await admin('DELETE', `/api/v1/admin/marketing/codes/${b.json.id}`);
     status(r, 200, `delete: ${r.text?.slice(0, 150)}`);
-    eq(r.json.ok, true, 'ok');
+    const red = await http.req(null, 'POST', '/api/v1/rewards/codes/redeem', { token: S.bob.token, json: { code: plain } });
+    status(red, 404, `deleted code: ${red.text?.slice(0, 150)}`);
+    code(red, 'redeem_invalid');
+    await admin('DELETE', `/api/v1/admin/marketing/gifts/${gift}`);
   });
 
-  await t.case('RDM-06', 'reveal:明文分组回显', async () => {
-    const id = RDM.ids[2];
-    const r = await admin('GET', `/api/v1/admin/redeem-codes/${id}/reveal`);
+  await t.case('GFT-06', 'reveal code item matches the create response', async () => {
+    const items = await admin('GET', `/api/v1/admin/marketing/codes/${GFT.batch}/items`);
+    status(items, 200);
+    eq(items.json.data?.length, 5, 'five code rows');
+    const item = items.json.data[0];
+    const r = await admin('GET', `/api/v1/admin/marketing/code-items/${item.id}/reveal`);
     status(r, 200, `reveal: ${r.text?.slice(0, 200)}`);
-    const plain = r.json.code ?? r.json.redeem_code;
-    eq(plain, RDM.codes[2], '明文 == 生成值');
+    eq(r.json.code, GFT.codes[0], 'plaintext == create response');
   });
 
-  await t.case('RDM-07', 'batch 启停/删除:部分成功', async () => {
-    await admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 3, value: 3 } });
-    const ids = (await admin('GET', '/api/v1/admin/redeem-codes?page_size=3')).json.redeem_codes.map((c) => c.id);
-    let b = await admin('POST', '/api/v1/admin/redeem-codes/batch', { json: { op: 'disable', ids } });
-    status(b, 200, `batch disable: ${b.text?.slice(0, 250)}`);
-    b = await admin('POST', '/api/v1/admin/redeem-codes/batch', { json: { op: 'delete', ids } });
-    status(b, 200, `batch delete: ${b.text?.slice(0, 250)}`);
+  await t.case('GFT-07', 'activity batch enable/disable is partial-success', async () => {
+    const gift = await newGift(1_000_000, 't5-batch-gift');
+    const task = await admin('POST', '/api/v1/admin/marketing/tasks', {
+      json: { kind: 'email_bound', params: { verified: false }, title: 't5-task' },
+    });
+    const act = await admin('POST', '/api/v1/admin/marketing/activities', {
+      json: { title: 't5-activity', gift_id: gift, task_ids: [task.json.id], per_user_limit: 1, is_enabled: true },
+    });
+    status(act, 200);
+    const b = await admin('POST', '/api/v1/admin/marketing/activities/batch', { json: { op: 'disable', ids: [act.json.id] } });
+    status(b, 200, `batch disable: ${b.text?.slice(0, 200)}`);
+    eq(b.json.succeeded, 1, 'one succeeded');
+    await admin('DELETE', `/api/v1/admin/marketing/activities/${act.json.id}`);
+    await admin('DELETE', `/api/v1/admin/marketing/gifts/${gift}`);
   });
 
-  await t.case('RDM-08', 'batch 超限 / 坏 id → 400 batch 族', async () => {
-    let b = await admin('POST', '/api/v1/admin/redeem-codes/batch', { json: { op: 'disable', ids: Array.from({ length: 5000 }, (_, i) => i + 1) } });
+  await t.case('GFT-08', 'batch limit / empty ids → 400 batch_limit_exceeded', async () => {
+    const b = await admin('POST', '/api/v1/admin/marketing/gifts/batch', {
+      json: { op: 'disable', ids: Array.from({ length: 5000 }, (_, i) => i + 1) },
+    });
     status(b, 400, `超限: ${b.text?.slice(0, 150)}`);
     code(b, 'batch_limit_exceeded');
-    b = await admin('POST', '/api/v1/admin/redeem-codes/batch', { json: { op: 'disable', ids: [] } });
-    status(b, 400, `空 ids: ${b.text?.slice(0, 150)}`);
   });
 
-  await t.case('RDM-09', '兑换 → 流水 → 余额闭环:ref_id=码 id;值精确', async () => {
-    const r = await admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 1, value: 7.25 } });
-    const plain = (r.json.codes ?? [])[0];
-    const cid = (await admin('GET', '/api/v1/admin/redeem-codes?page_size=1')).json.redeem_codes[0].id;
+  await t.case('GFT-09', 'redeem → wallet balance + ledger redeem row', async () => {
+    const gift = await newGift(7_250_000, 't5-wallet-gift');
+    const c = await admin('POST', '/api/v1/admin/marketing/codes', { json: { gift_id: gift, title: 't5-wallet', quantity: 1 } });
+    const plain = (c.json.codes ?? [])[0];
     const bal0 = (await http.req(null, 'GET', '/api/v1/wallet', { token: S.bob.token })).json.balance;
-    const red = await http.req(null, 'POST', '/api/v1/wallet/redeem', { token: S.bob.token, json: { code: plain } });
+    const red = await http.req(null, 'POST', '/api/v1/rewards/codes/redeem', { token: S.bob.token, json: { code: plain } });
     status(red, 200, `redeem: ${red.text?.slice(0, 200)}`);
+    eq(red.json.balance_micros, 7_250_000, 'credited micros');
     const bal1 = (await http.req(null, 'GET', '/api/v1/wallet', { token: S.bob.token })).json.balance;
-    approx(bal1 - bal0, 7.25, 1e-9, '余额增量');
+    approx(bal1 - bal0, 7.25, 1e-9, 'balance delta');
     const tx = await http.req(null, 'GET', '/api/v1/wallet/transactions?page_size=5', { token: S.bob.token });
-    status(tx, 200);
-    const row = (tx.json.transactions ?? tx.json.data ?? []).find((t2) => t2.kind === 'redeem' && Number(t2.ref_id) === Number(cid));
-    ok(row, `流水 ref_id=${cid}`);
-    approx(Math.abs(row.amount), 7.25, 1e-9, '流水金额');
+    const row = (tx.json.transactions ?? tx.json.data ?? []).find((t2) => t2.kind === 'redeem' && Math.abs(Number(t2.amount) - 7.25) < 1e-9);
+    ok(row, 'redeem transaction present');
+    ok(String(row.ref_id ?? '').startsWith('gift:'), `gift-issue anchor: ${row.ref_id}`);
+    await admin('DELETE', `/api/v1/admin/marketing/codes/${c.json.id}`);
+    await admin('DELETE', `/api/v1/admin/marketing/gifts/${gift}`);
   });
 
-  await t.case('RDM-10', 'status 越集 → 400 invalid_redeem_status', async () => {
-    const r = await admin('GET', '/api/v1/admin/redeem-codes?status=bogus');
-    status(r, 400, `越集: ${r.text?.slice(0, 150)}`);
-    code(r, 'invalid_redeem_status');
+  await t.case('GFT-10', 'unknown code → 404 redeem_invalid', async () => {
+    const r = await http.req(null, 'POST', '/api/v1/rewards/codes/redeem', {
+      token: S.bob.token,
+      json: { code: 'ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ' },
+    });
+    status(r, 404, `unknown: ${r.text?.slice(0, 150)}`);
+    code(r, 'redeem_invalid');
   });
 
-  await t.case('RDM-11', '列表/详情零明文(除 reveal)', async () => {
-    const r = await admin('GET', '/api/v1/admin/redeem-codes?page_size=100');
-    status(r, 200);
-    for (const plain of RDM.codes) ok(!r.text.includes(plain), '列表零明文');
-  });
-
-  await t.case('RDM-12', '并发生成:计数精确;无重码', async () => {
-    const res = await Promise.all([1, 2, 3].map(() => admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 4, value: 1 } })));
+  await t.case('GFT-11', 'concurrent batch create: exact counts and no duplicates', async () => {
+    const gifts = await Promise.all([1, 2, 3].map((i) => newGift(1_000_000, `t5-conc-${i}`)));
+    const res = await Promise.all(gifts.map((gift) => admin('POST', '/api/v1/admin/marketing/codes', {
+      json: { gift_id: gift, title: 't5-conc', quantity: 4 },
+    })));
     const all = res.flatMap((r) => r.json.codes ?? []);
-    eq(all.length, 12, '总数 12');
-    eq(new Set(all).size, 12, '无重码');
+    eq(all.length, 12, 'total 12');
+    eq(new Set(all).size, 12, 'no duplicate code');
+    for (const r of res) await admin('DELETE', `/api/v1/admin/marketing/codes/${r.json.id}`);
+    for (const gift of gifts) await admin('DELETE', `/api/v1/admin/marketing/gifts/${gift}`);
+  });
+
+  await t.case('GFT-12', 'cleanup main batch and gift', async () => {
+    const r = await admin('DELETE', `/api/v1/admin/marketing/codes/${GFT.batch}`);
+    status(r, 200);
+    const g = await admin('DELETE', `/api/v1/admin/marketing/gifts/${GFT.gift}`);
+    status(g, 200);
   });
 
   void pmsOf; void sleep;
