@@ -157,6 +157,8 @@ vi.mock('@/lib/notify', () => ({
 }))
 
 import MarketingAdminPage from '@/pages/console/MarketingAdminPage.vue'
+import MarketingConditionEditor from '@/components/app/MarketingConditionEditor.vue'
+import FilterSelect from '@/components/app/FilterSelect.vue'
 import { rewardsApi } from '@/api'
 
 const router = createRouter({
@@ -346,6 +348,118 @@ describe('MarketingAdminPage four abstractions', () => {
     await buttons[2]!.trigger('click')
     await flushPromises()
     expect(rewardsApi.batch).toHaveBeenCalledWith('gifts', [1], 'delete')
+    w.unmount()
+  }, 60_000)
+
+  it('validates, edits and deletes gifts', async () => {
+    const w = await mountPage('gifts')
+    await w.get('[data-testid="marketing-gift-create"]').trigger('click')
+    await flushPromises()
+    // Empty title → inline error, no request.
+    await clickDialogButton(/保存|Save/)
+    expect(rewardsApi.createGift).not.toHaveBeenCalled()
+    expect(document.querySelector('#gift-title')).toBeTruthy()
+
+    setInput(document.querySelector('#gift-title'), 'Fresh gift')
+    await flushPromises()
+    await clickDialogButton(/保存|Save/)
+    expect(rewardsApi.createGift).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Fresh gift',
+      amount_micros: 10_000_000,
+    }))
+
+    await openRowMenu(w, 'Ten dollars')
+    await clickMenuItem(/编辑|Edit/)
+    setInput(document.querySelector('#gift-title'), 'Renamed gift')
+    await flushPromises()
+    await clickDialogButton(/保存|Save/)
+    expect(rewardsApi.updateGift).toHaveBeenCalledWith(1, expect.objectContaining({ title: 'Renamed gift' }))
+
+    await openRowMenu(w, 'Token gift')
+    await clickMenuItem(/删除|Delete/)
+    expect(rewardsApi.deleteGift).toHaveBeenCalledWith(2)
+    w.unmount()
+  }, 60_000)
+
+  it('creates, edits and deletes tasks; kind filter narrows the list', async () => {
+    const w = await mountPage('tasks')
+    await w.get('[data-testid="marketing-task-create"]').trigger('click')
+    await flushPromises()
+    // Title first: the condition is missing → validation stops before the request.
+    setInput(document.querySelector('#task-title'), 'Fresh task')
+    await flushPromises()
+    await clickDialogButton(/保存|Save/)
+    expect(rewardsApi.createTask).not.toHaveBeenCalled()
+
+    w.findComponent(MarketingConditionEditor).vm.$emit('update:modelValue', {
+      driver: 'github_star',
+      params: {},
+    })
+    await flushPromises()
+    await clickDialogButton(/保存|Save/)
+    expect(rewardsApi.createTask).toHaveBeenCalledWith({
+      kind: 'github_star',
+      params: {},
+      title: 'Fresh task',
+      description: '',
+      is_enabled: true,
+    })
+
+    await openRowMenu(w, 'First task')
+    await clickMenuItem(/编辑|Edit/)
+    await clickDialogButton(/保存|Save/)
+    expect(rewardsApi.updateTask).toHaveBeenCalledWith(7, expect.objectContaining({ kind: 'github_star' }))
+
+    await openRowMenu(w, 'First task')
+    await clickMenuItem(/删除|Delete/)
+    expect(rewardsApi.deleteTask).toHaveBeenCalledWith(7)
+
+    document.querySelector<HTMLElement>('[data-testid="marketing-tasks-kind"]')!.click()
+    await flushPromises()
+    w.findAllComponents(FilterSelect)[0]!.vm.$emit('update:modelValue', 'github_star')
+    await flushPromises()
+    expect(w.findAll('tbody tr')).toHaveLength(2)
+    w.unmount()
+  }, 60_000)
+
+  it('edits and deletes activities; gift filter keeps rows in sync', async () => {
+    const w = await mountPage('activities')
+    await openRowMenu(w, 'Welcome activity')
+    await clickMenuItem(/编辑|Edit/)
+    await clickDialogButton(/保存|Save/)
+    expect(rewardsApi.updateActivity).toHaveBeenCalledWith(9, expect.objectContaining({
+      gift_id: 1,
+      task_ids: [7],
+      popup: true,
+    }))
+
+    await openRowMenu(w, 'Welcome activity')
+    await clickMenuItem(/删除|Delete/)
+    expect(rewardsApi.deleteActivity).toHaveBeenCalledWith(9)
+
+    document.querySelector<HTMLElement>('[data-testid="marketing-activities-gift"]')!.click()
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-testid="marketing-activities-gift-option-1"]')!.click()
+    await flushPromises()
+    expect(w.findAll('tbody tr')).toHaveLength(1)
+    w.unmount()
+  }, 60_000)
+
+  it('toggles and deletes a code batch; state filter narrows the list', async () => {
+    const w = await mountPage('codes')
+    await w.get('[data-testid="code-enabled-3"]').trigger('click')
+    await flushPromises()
+    expect(rewardsApi.updateCodeBatch).toHaveBeenCalledWith(3, false)
+
+    await openRowMenu(w, 'Spring codes')
+    await clickMenuItem(/删除|Delete/)
+    expect(rewardsApi.deleteCodeBatch).toHaveBeenCalledWith(3)
+
+    document.querySelector<HTMLElement>('[data-testid="marketing-codes-state"]')!.click()
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-testid="marketing-codes-state-option-active"]')!.click()
+    await flushPromises()
+    expect(w.findAll('tbody tr')).toHaveLength(1)
     w.unmount()
   }, 60_000)
 })

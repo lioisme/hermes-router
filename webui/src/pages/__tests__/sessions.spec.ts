@@ -89,4 +89,14 @@ describe('SessionsPage', () => {
     expect(vi.mocked(authApi.revokeSessions)).toHaveBeenCalledWith(['s-other'], 'revoke')
     expect(vi.mocked(notifySuccess)).toHaveBeenCalled()
   })
+
+  it('deletes selected sessions and reports success', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[data-testid="sessions-select-s-other"]').trigger('click')
+    await wrapper.get('[data-testid="sessions-delete"]').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(authApi.revokeSessions)).toHaveBeenCalledWith(['s-other'], 'delete')
+    expect(vi.mocked(notifySuccess)).toHaveBeenCalledWith('sessions.deletedOk')
+  })
 })
