@@ -15,7 +15,6 @@ pub mod secrets;
 pub mod settings;
 pub mod users;
 // 业主令⑧:兑换码管理读模型(铸币日累计) —— handler 零 SQL。
-pub mod redeem_admin;
 // 发件池批量写模型(集合查询/启停/删除) —— handler 零 SQL。
 pub mod mail_senders_batch;
 // MAGNESIUM_V1 D5(业主令⑤):管理端用户分析聚合(增长/活跃/邮箱/第三方;零 schema 变更)

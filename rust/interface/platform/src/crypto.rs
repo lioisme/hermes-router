@@ -29,7 +29,6 @@ pub fn sha256_hex(data: &[u8]) -> String {
 /// [`credential_secret`](hermes-router:credential:{id});本模块 `decrypt` 仅存量
 /// 重加密钩子([`cipher_domain`])只读消费,`encrypt` 仅负控夹具构造引用
 /// (旧域密文形态),禁新增调用点。
-pub mod cipher_domain;
 
 pub mod channel_secret {
     use super::{crypto, CryptoError};

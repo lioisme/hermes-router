@@ -579,14 +579,6 @@ impl AppState {
     /// (启动钩子;幂等 = WHERE 自空转,零标记位;迁移 139/2082 建列后首航
     /// 清算历史行,code 明文列就地置 NULL)。失败不阻断启动(明文原样保留,
     /// 下次启动重试;禁半回填态)。
-    pub async fn backfill_redeem_code_ciphers(&self) -> Result<usize, sqlx::Error> {
-        let master_key = self.master_secret();
-        hermes_router_platform::crypto::cipher_domain::backfill_redeem_code_ciphers(
-            &self.platform.pool,
-            &master_key,
-        )
-        .await
-    }
 
     /// 从 DB 装载生效模板集热重建覆盖快照(ORBIT_V1 D2)。
     /// 返回生效槽位数;无生效集 = 0(纯内置默认)。

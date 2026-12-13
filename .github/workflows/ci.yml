@@ -637,6 +637,9 @@ jobs:
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:2017/ready && break || sleep 2
           done
+          if ! curl -sf http://127.0.0.1:2017/ready >/dev/null; then
+            docker compose logs --no-color || true
+          fi
           curl -sf http://127.0.0.1:2017/health | grep -q '"status":"ok"' || exit 1
           curl -sf http://127.0.0.1:2017/health | grep -q '"webui":"embedded"' || exit 1
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/)" = "200" ] || exit 1

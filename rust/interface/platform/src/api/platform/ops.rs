@@ -382,7 +382,7 @@ fn secret_digest(s: &str) -> String {
 
 /// `POST /admin/rotate-secret`(PINNACLE_V1 D0):主密钥轮换 = 五表六列密文
 /// (`channel_credentials` / `payment_providers` 两列 / `upstream_oauth_flows` /
-/// `mail_outbox` / `wallet_redeem_codes`)事务内重密封 → 内存热换 →
+/// `mail_outbox` / `gift_codes`)事务内重密封 → 内存热换 →
 /// OAuth/SenderPool 热装载 → 密钥文件同步。
 ///
 /// 守卫矩阵:仅**初始管理员**(全局最高危操作,ORBIT D6 同源);
@@ -496,7 +496,7 @@ async fn rotate_secret_handler(
         oauth_providers = report.oauth_providers,
         upstream_oauth_flows = report.upstream_oauth_flows,
         mail_outbox = report.mail_outbox,
-        wallet_redeem_codes = report.wallet_redeem_codes,
+        gift_codes = report.gift_codes,
         oauth_binding_tokens = report.oauth_binding_tokens,
         file_synced,
         "master secret rotated (zero secret material logged)"
@@ -512,7 +512,7 @@ async fn rotate_secret_handler(
             "payment_providers": report.payment_providers,
             "upstream_oauth_flows": report.upstream_oauth_flows,
             "mail_outbox": report.mail_outbox,
-            "wallet_redeem_codes": report.wallet_redeem_codes,
+            "gift_codes": report.gift_codes,
             "oauth_binding_tokens": report.oauth_binding_tokens,
         },
         "file_synced": file_synced,

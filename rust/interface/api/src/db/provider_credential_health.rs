@@ -646,17 +646,22 @@ mod tests {
         .await
         .unwrap();
         record_success(&pool, 1, 100).await.unwrap();
-        let first: Option<i64> = sqlx::query_scalar("SELECT validated_at FROM provider_credentials WHERE id = 1")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let first: Option<i64> =
+            sqlx::query_scalar("SELECT validated_at FROM provider_credentials WHERE id = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(first, Some(100));
         record_success(&pool, 1, 101).await.unwrap();
-        let second: Option<i64> = sqlx::query_scalar("SELECT validated_at FROM provider_credentials WHERE id = 1")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(second, Some(101), "success must advance past the 60s health throttle");
+        let second: Option<i64> =
+            sqlx::query_scalar("SELECT validated_at FROM provider_credentials WHERE id = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            second,
+            Some(101),
+            "success must advance past the 60s health throttle"
+        );
     }
-
 }

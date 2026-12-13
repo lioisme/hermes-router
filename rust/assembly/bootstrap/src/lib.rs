@@ -228,20 +228,6 @@ impl HermesRouterContext {
         // 幂等扫描(WHERE code_hash IS NULL 自空转,零标记位);首航清算历史行
         // 并就地置 code = NULL(列退役留待后续批次);失败明文原样保留,
         // 下次启动重试(禁半回填态)。
-        match state.backfill_redeem_code_ciphers().await {
-            Ok(n) if n > 0 => {
-                tracing::info!(
-                    rows = n,
-                    "redeem codes backfilled to code_hash+code_cipher(+hint); plaintext column nulled"
-                )
-            }
-            Ok(_) => {}
-            Err(e) => tracing::error!(
-                error = %e,
-                "failed to backfill redeem code ciphers; plaintext rows left as-is \
-                 (fail-closed, retries on next boot)"
-            ),
-        }
         // FERRUM_V1 D3:内置接入点启动对齐随单驱动退役(universal 无内置模板)。
         // PORTAL_V3 D9:启动时从 DB 装载启用发件账号热重建发送池
         // (解密失败/主密钥缺失的账号 fail-closed 跳过,见 db::mail_senders)。

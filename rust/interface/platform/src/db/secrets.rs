@@ -8,7 +8,7 @@
 //! * `payment_providers.secret_cipher`+`private_key_cipher` → `hermes-router:payment:{id}`(crypto::payment_secret;BISMUTH 第五域);
 //! * `upstream_oauth_flows.payload` → `hermes-router:upstreamflow:{id}`(crypto::UPSTREAM_FLOW_AAD_PREFIX;DARMSTADIUM D6/F3 漏注册补齐 —— 漏注册 = 轮换后挂起流不可解);
 //! * `mail_outbox.payload` → `hermes-router:mailoutbox:{id}`(account::mail_outbox::PAYLOAD_AAD_PREFIX;DARMSTADIUM D6/F3 扩面 —— 验证码载荷);
-//! * `wallet_redeem_codes.code_cipher` → `hermes-router:redeem:{code_hash}`(crypto::redeem_secret;DARMSTADIUM D7/F4 兑换码密文化 —— hash 仅查表索引)。
+//! * `gift_codes.code_cipher` → `hermes-router:redeem:{code_hash}`(crypto::redeem_secret;DARMSTADIUM D7/F4 兑换码密文化 —— hash 仅查表索引)。
 //!
 //! 纪律:
 //! * **事务内执行**——任一行旧钥解密失败即整体回滚(fail-closed,零半迁移态);
@@ -36,7 +36,7 @@ pub struct RotateReport {
     /// DARMSTADIUM_V1 D6/F3:邮件出站载荷域(出参契约扩位)
     pub mail_outbox: usize,
     /// DARMSTADIUM_V1 D7/F4:钱包兑换码域(出参契约扩位)
-    pub wallet_redeem_codes: usize,
+    pub gift_codes: usize,
     /// WO-162 令②:用户绑定平台访问令牌域(出参契约扩位)
     pub oauth_binding_tokens: usize,
 }
@@ -375,15 +375,15 @@ impl CipherDomainRotator for MailOutboxDomain {
     }
 }
 
-/// 域 8:钱包兑换码(DARMSTADIUM_V1 D7/F4:明文列退役 → hash+cipher;AAD =
+/// 域 8:礼品兑换码(DARMSTADIUM_V1 D7/F4:明文列退役 → hash+cipher;AAD =
 /// `hermes-router:redeem:{code_hash}`,hash 插入前已知唯一身份)。NULL 密文行 =
 /// 回填钩子未及(fail-closed 明文保留态),跳过不视为失败(与 api_keys NULL 同律;
 /// 回填钩子 serving 前清账,serving 态无 NULL)。
-struct WalletRedeemCodesDomain;
+struct GiftCodesDomain;
 #[async_trait::async_trait]
-impl CipherDomainRotator for WalletRedeemCodesDomain {
+impl CipherDomainRotator for GiftCodesDomain {
     fn domain(&self) -> &'static str {
-        "wallet_redeem_codes"
+        "gift_codes"
     }
     async fn rotate(
         &self,
@@ -393,7 +393,7 @@ impl CipherDomainRotator for WalletRedeemCodesDomain {
         new_secret: &str,
     ) -> Result<usize, RotateError> {
         let rows: Vec<(i64, String, Vec<u8>)> = sqlx::query_as(
-            "SELECT id, code_hash, code_cipher FROM wallet_redeem_codes \
+            "SELECT id, code_hash, code_cipher FROM gift_codes \
              WHERE code_cipher IS NOT NULL AND code_hash IS NOT NULL ORDER BY id",
         )
         .fetch_all(&mut **tx)
@@ -406,7 +406,7 @@ impl CipherDomainRotator for WalletRedeemCodesDomain {
                         domain: self.domain(),
                         row: id.to_string(),
                     })?;
-            sqlx::query("UPDATE wallet_redeem_codes SET code_cipher = ? WHERE id = ?")
+            sqlx::query("UPDATE gift_codes SET code_cipher = ? WHERE id = ?")
                 .bind(&resealed)
                 .bind(id)
                 .execute(&mut **tx)
@@ -472,7 +472,7 @@ fn domain_registry() -> Vec<Box<dyn CipherDomainRotator>> {
         Box::new(PaymentProvidersDomain),
         Box::new(UpstreamOAuthFlowsDomain),
         Box::new(MailOutboxDomain),
-        Box::new(WalletRedeemCodesDomain),
+        Box::new(GiftCodesDomain),
         Box::new(OAuthBindingTokensDomain),
     ]
 }
@@ -497,7 +497,7 @@ pub async fn rotate_all(
             "payment_providers" => report.payment_providers = n,
             "upstream_oauth_flows" => report.upstream_oauth_flows = n,
             "mail_outbox" => report.mail_outbox = n,
-            "wallet_redeem_codes" => report.wallet_redeem_codes = n,
+            "gift_codes" => report.gift_codes = n,
             "oauth_binding_tokens" => report.oauth_binding_tokens = n,
             other => unreachable!("unregistered rotate report field: {other}"),
         }
@@ -518,7 +518,7 @@ pub async fn count_cipher_rows(pool: &sqlx::SqlitePool) -> sqlx::Result<i64> {
          (SELECT COUNT(*) FROM payment_providers WHERE secret_cipher IS NOT NULL) + \
          (SELECT COUNT(*) FROM upstream_oauth_flows) + \
          (SELECT COUNT(*) FROM mail_outbox) + \
-         (SELECT COUNT(*) FROM wallet_redeem_codes WHERE code_cipher IS NOT NULL) + \
+         (SELECT COUNT(*) FROM gift_codes WHERE code_cipher IS NOT NULL) + \
          (SELECT COUNT(*) FROM oauth_binding_tokens)",
     )
     .fetch_one(pool)
@@ -541,7 +541,7 @@ mod count_tests {
             "CREATE TABLE payment_providers (id INTEGER PRIMARY KEY, secret_cipher BLOB)",
             "CREATE TABLE upstream_oauth_flows (id TEXT PRIMARY KEY, payload BLOB, expires_at INTEGER)",
             "CREATE TABLE mail_outbox (id TEXT PRIMARY KEY, payload BLOB, status TEXT)",
-            "CREATE TABLE wallet_redeem_codes (id INTEGER PRIMARY KEY, code_hash TEXT, code_cipher BLOB)",
+            "CREATE TABLE gift_codes (id INTEGER PRIMARY KEY, code_hash TEXT, code_cipher BLOB)",
             "CREATE TABLE oauth_binding_tokens (user_id TEXT, provider TEXT, token_cipher BLOB, updated_at INTEGER, PRIMARY KEY (user_id, provider))",
         ] {
             sqlx::query(ddl).execute(&pool).await.expect("ddl");
@@ -586,12 +586,10 @@ mod count_tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query(
-            "INSERT INTO wallet_redeem_codes (code_hash, code_cipher) VALUES ('h1', x'08')",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
+        sqlx::query("INSERT INTO gift_codes (code_hash, code_cipher) VALUES ('h1', x'08')")
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query("INSERT INTO oauth_binding_tokens VALUES ('u1', 'github', x'09', 1)")
             .execute(&pool)
             .await

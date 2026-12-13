@@ -1047,9 +1047,7 @@ async fn redeem_code(
     // Financial write: an Idempotency-Key replay returns the first response and
     // must not consume the code twice.
     let key = crate::db::idempotency::IdempotencyKey::from_parts(
-        headers
-            .get("idempotency-key")
-            .and_then(|v| v.to_str().ok()),
+        headers.get("idempotency-key").and_then(|v| v.to_str().ok()),
         "POST",
         "rewards/codes/redeem",
         &json!({ "code": normalized }).to_string(),
