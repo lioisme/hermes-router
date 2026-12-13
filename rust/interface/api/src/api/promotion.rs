@@ -13,7 +13,7 @@
 use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header::CACHE_CONTROL, HeaderValue, StatusCode};
+use axum::http::{header::CACHE_CONTROL, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
@@ -1034,16 +1034,54 @@ struct RedeemCodeBody {
 async fn redeem_code(
     State(app): State<BusinessState>,
     auth: AuthContext,
+    headers: HeaderMap,
     _ip: crate::client_ip::ClientIp,
     Json(body): Json<RedeemCodeBody>,
-) -> Result<Json<Value>, GatewayError> {
+) -> Result<Response, GatewayError> {
     let normalized = hermes_core_primitives::crockford::normalize(&body.code);
     if normalized.len() != 20 {
         return Err(code_invalid());
     }
     let hash = hermes_router_platform::crypto::sha256_hex(normalized.as_bytes());
     let now = hermes_core_primitives::time::now_epoch();
+    // Financial write: an Idempotency-Key replay returns the first response and
+    // must not consume the code twice.
+    let key = crate::db::idempotency::IdempotencyKey::from_parts(
+        headers
+            .get("idempotency-key")
+            .and_then(|v| v.to_str().ok()),
+        "POST",
+        "rewards/codes/redeem",
+        &json!({ "code": normalized }).to_string(),
+    )
+    .map_err(|code| {
+        GatewayError::bad_request("idempotency key must be at most 200 chars").with_code(code)
+    })?;
     let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if let Some(guard) = &key {
+        match crate::db::idempotency::begin(
+            &mut tx,
+            &auth.user_id,
+            crate::db::idempotency::SCOPE_REDEEM,
+            guard.key(),
+            guard.request_fingerprint(),
+            TimeStamp(now),
+        )
+        .await?
+        {
+            crate::db::idempotency::BeginOutcome::Replay { status, body } => {
+                tx.commit().await?;
+                return Ok(crate::utils::idempotency_replayed(status, body));
+            }
+            crate::db::idempotency::BeginOutcome::Conflict => {
+                return Err(GatewayError::conflict(
+                    "this Idempotency-Key was already used with a different request",
+                )
+                .with_code("idempotency_key_conflict"));
+            }
+            crate::db::idempotency::BeginOutcome::Fresh => {}
+        }
+    }
     let out = hermes_router_reward::redeem_code_tx(&mut tx, &auth.user_id, &hash, now)
         .await
         .map_err(|error| match error {
@@ -1109,12 +1147,24 @@ async fn redeem_code(
         }
         _ => return Err(gift_unsupported()),
     }
-    tx.commit().await?;
-    Ok(Json(json!({
+    let snapshot = json!({
         "gift": gift_json(&out.gift, None, &HashMap::new()),
         "cards": cards,
         "balance_micros": balance_micros,
-    })))
+    });
+    if let Some(guard) = &key {
+        crate::db::idempotency::complete(
+            &mut tx,
+            &auth.user_id,
+            crate::db::idempotency::SCOPE_REDEEM,
+            guard.key(),
+            200,
+            &snapshot,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(Json(snapshot).into_response())
 }
 
 async fn list_issues(

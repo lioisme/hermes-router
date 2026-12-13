@@ -170,44 +170,63 @@ async fn wallet_adjust_same_key_replays_without_double_credit() {
     assert_eq!(ledger, 1);
 }
 
-// ─── 兑换码核销幂等(GERMANIUM_V1 V-019:AGENTS 声明与实现对齐)──────────────
+// ─── 礼品码核销幂等(2026-12-13 promotion merge)────────────────────────────
 
-/// 同键重放 = 同一响应、零第二笔流水;**异键**打同一码仍须 409 `redeem_used`
-/// —— 幂等缓存不得吞掉消费守卫(否则「重放」与「重花」在数据上无法区分)。
+async fn create_balance_code(state: &AppState, admin_token: &str, amount_micros: i64) -> String {
+    let (s, gift) = req(
+        state,
+        "POST",
+        "/api/v1/admin/marketing/gifts",
+        Some(admin_token),
+        None,
+        Some(json!({
+            "kind": "balance",
+            "title": "idempotency gift",
+            "amount_micros": amount_micros,
+            "valid_days": 0,
+        })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{gift}");
+    let gift_id = gift["id"].as_i64().unwrap();
+    let (s, batch) = req(
+        state,
+        "POST",
+        "/api/v1/admin/marketing/codes",
+        Some(admin_token),
+        None,
+        Some(json!({"gift_id": gift_id, "title": "idem", "quantity": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{batch}");
+    batch["codes"][0].as_str().unwrap().to_string()
+}
+
+/// 同键重放 = 同一响应、零第二笔流水;换键重花同一码仍须 409。
 #[tokio::test]
 async fn redeem_same_key_replays_without_double_credit() {
     let (state, pool, _dir) = app().await;
     let (admin_token, user_token, user_id) = seed_admin_and_user(&state, &pool).await;
-    let (s, b) = req(
-        &state,
-        "POST",
-        "/api/v1/admin/redeem-codes",
-        Some(&admin_token),
-        None,
-        Some(json!({"count": 1, "value": 5.0})),
-    )
-    .await;
-    assert_eq!(s, StatusCode::CREATED, "{b}");
-    let code = b["codes"][0].as_str().unwrap().to_string();
+    let code = create_balance_code(&state, &admin_token, 5_000_000).await;
 
     let (s1, _, b1) = req_raw(
         &state,
         "POST",
-        "/api/v1/wallet/redeem",
+        "/api/v1/rewards/codes/redeem",
         Some(&user_token),
         Some("idem-redeem-1"),
         Some(json!({"code": code})),
     )
     .await;
     assert_eq!(s1, StatusCode::OK, "{b1}");
-    assert_eq!(b1["balance"], 5.0, "{b1}");
+    assert_eq!(b1["balance_micros"], 5_000_000, "{b1}");
 
-    // 同键同体(此处刻意改大小写:归一后指纹相同 ⇒ 排版差异不得绕过重放)
+    // 同键同体(大小写/分组差异归一后指纹相同 ⇒ 必须回放)
     let upper: String = code.chars().map(|c| c.to_ascii_uppercase()).collect();
     let (s2, headers, b2) = req_raw(
         &state,
         "POST",
-        "/api/v1/wallet/redeem",
+        "/api/v1/rewards/codes/redeem",
         Some(&user_token),
         Some("idem-redeem-1"),
         Some(json!({"code": upper})),
@@ -222,7 +241,6 @@ async fn redeem_same_key_replays_without_double_credit() {
     );
     assert_eq!(b1, b2, "回放同一响应");
     let ledger: i64 = sqlx::query_scalar(
-        // WO-153 令③:核销流水独立成 `redeem` 域(topup = 真金白银充值)
         "SELECT COUNT(*) FROM wallet_transactions WHERE user_id = ? AND kind = 'redeem'",
     )
     .bind(&user_id)
@@ -232,42 +250,31 @@ async fn redeem_same_key_replays_without_double_credit() {
     assert_eq!(ledger, 1, "重放零第二笔入账流水");
     assert_eq!(balance_micros(&pool, &user_id).await, 5_000_000);
 
-    // 换键重花同一码:必须仍 409(守卫不被缓存吞掉)
+    // 换键重花同一码:同一用户已领取 ⇒ 409;守卫不被缓存吞掉。
     let (s3, b3) = req(
         &state,
         "POST",
-        "/api/v1/wallet/redeem",
+        "/api/v1/rewards/codes/redeem",
         Some(&user_token),
         Some("idem-redeem-2"),
         Some(json!({"code": code})),
     )
     .await;
     assert_eq!(s3, StatusCode::CONFLICT, "{b3}");
-    assert_eq!(b3["error"]["code"], "redeem_used", "{b3}");
+    assert_eq!(b3["error"]["code"], "reward_already_claimed", "{b3}");
 }
 
-/// 失败不入缓存:同键首次打到未知码(404)后,用同键换正确码必须能成功核销 ——
-/// 若失败响应被缓存,该键就被一次误输永久烧掉。
+/// 失败不入缓存:同键首次打到未知码(404)后,用同键换正确码必须能成功核销。
 #[tokio::test]
 async fn redeem_failure_is_not_cached_under_same_key() {
     let (state, _pool, _dir) = app().await;
     let (admin_token, user_token, _user_id) = seed_admin_and_user(&state, &_pool).await;
-    let (s, b) = req(
-        &state,
-        "POST",
-        "/api/v1/admin/redeem-codes",
-        Some(&admin_token),
-        None,
-        Some(json!({"count": 1, "value": 3.0})),
-    )
-    .await;
-    assert_eq!(s, StatusCode::CREATED, "{b}");
-    let code = b["codes"][0].as_str().unwrap().to_string();
+    let code = create_balance_code(&state, &admin_token, 3_000_000).await;
 
     let (s1, b1) = req(
         &state,
         "POST",
-        "/api/v1/wallet/redeem",
+        "/api/v1/rewards/codes/redeem",
         Some(&user_token),
         Some("idem-redeem-3"),
         Some(json!({"code": "ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ"})),
@@ -279,12 +286,12 @@ async fn redeem_failure_is_not_cached_under_same_key() {
     let (s2, b2) = req(
         &state,
         "POST",
-        "/api/v1/wallet/redeem",
+        "/api/v1/rewards/codes/redeem",
         Some(&user_token),
         Some("idem-redeem-3"),
         Some(json!({"code": code})),
     )
     .await;
     assert_eq!(s2, StatusCode::OK, "失败键必须可复用: {b2}");
-    assert_eq!(b2["value"], 3.0, "{b2}");
+    assert_eq!(b2["balance_micros"], 3_000_000, "{b2}");
 }

@@ -17,7 +17,6 @@ export const economyEndpoints = {
   // FERRUM_V1 D7:提现(申请/本人单列表/详情;单活动单 + 余额校验在服务端)
   walletWithdrawals: '/api/v1/wallet/withdrawals',
   // PRISM_V1 D6:兑换码核销(仅 JWT;per-user 节流)
-  walletRedeem: '/api/v1/wallet/redeem',
 
   // BISMUTH_V1:支付域(通道目录 / 充值单创建与查询,仅 JWT;
   // 回调腿 /payments/notify 免鉴权,不走前端)

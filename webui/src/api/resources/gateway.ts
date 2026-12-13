@@ -23,7 +23,6 @@ import type {
   GatewayModelsDto,
   CatalogModelsDto,
   WalletBalanceDto,
-  WalletRedeemDto,
   AnalyticsRankings,
   AnalyticsGranularity,
   AnalyticsRankMetric,
@@ -107,10 +106,6 @@ export const gatewayApi = {
   /** PRISM_V1 D6:兑换码核销(事务内条件核销 + 入账;稳定 code redeem_invalid/used/inactive)。
    *  STACK_V1 SD-05 **刻意不发 Idempotency-Key**:一枚码只可能被核销一次(条件 UPDATE
    *  守卫 ⇒ 重发即 409 redeem_used),重复入账在数据层已不可达,幂等键无对象可护。 */
-  async walletRedeem(code: string): Promise<WalletRedeemDto> {
-    const { data } = await http.post<WalletRedeemDto>(endpoints.walletRedeem, { code })
-    return data
-  },
   // ── FERRUM_V1 D7:提现(仅 JWT;人工打款 MVP)──
   /** 申请提现(USD 十进制;余额扣减 + 单活动单)。409 `withdrawal_active_exists`。 */
   async requestWithdrawal(amount: number, idempotencyKey: string): Promise<WithdrawalDto> {

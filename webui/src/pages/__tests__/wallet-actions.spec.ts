@@ -48,7 +48,6 @@ vi.mock('@/api', async (importOriginal) => ({
   gatewayApi: {
     wallet: vi.fn(async () => ({ balance: 12.5 })),
     walletTransactions: vi.fn(async () => ({ transactions: [], total: 0 })),
-    walletRedeem: vi.fn(),
     requestWithdrawal: vi.fn(),
   },
 }))

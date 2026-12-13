@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test'
 import { adminApi, adminToken, apiLogin, env, gotoApp, collectConsoleErrors } from '../fixtures/helpers'
-import type { RedeemCodeDto, RedeemCodePageDto, RedeemCodeClaimsPageDto, RedeemCodesCreateDto, RedeemCodeStatsEnvelope } from '../../src/api/types'
 
 /**
  * J17 管理域巡览(admin)。
@@ -56,124 +55,68 @@ test.describe('J17 管理域巡览', () => {
   })
 })
 
-test.describe('J17-S04 兑换码真实网关验收', () => {
-  test('两枚兑换码：全量在库统计不随列表筛选 + alice 核销显示用户名与已核销计数', async ({ page }) => {
+test.describe('J17-S04 gift code batch', () => {
+  test('creates a balance batch, reveals, redeems and reads claims', async ({ page }) => {
     const admin = adminApi(page, await adminToken(page))
-    const memo = `j17-s04-${env.runId}-${Date.now()}`
-    const path = '/console/redeem-codes'
-    const statsPanel = page.getByTestId('redeem-code-stats')
-    const statsValues = statsPanel.locator('[data-slot="card-title"]').filter({ hasNotText: '在库兑换码统计' })
-
-    async function ownCodes(): Promise<RedeemCodeDto[]> {
-      const codes: RedeemCodeDto[] = []
-      for (let pageNumber = 1; ; pageNumber += 1) {
-        const response = await admin.get(`/api/v1/admin/redeem-codes?page=${pageNumber}&page_size=20`)
-        expect(response.status(), '真实网关兑换码列表').toBe(200)
-        const list = await response.json() as RedeemCodePageDto
-        codes.push(...list.redeem_codes.filter(code => code.memo === memo))
-        if (pageNumber * list.page_size >= list.total) return codes
-      }
-    }
-
-    async function expectStats() {
-      await expect(statsValues).toHaveCount(4)
-      const response = await admin.get('/api/v1/admin/redeem-codes/stats')
-      expect(response.status(), '真实网关全量在库统计').toBe(200)
-      const { stats } = await response.json() as RedeemCodeStatsEnvelope
-      expect(stats.total).toBe(stats.used + stats.unused + stats.inactive)
-      await expect(statsPanel.locator('[data-slot="card-title"]').first()).toHaveText('在库兑换码统计')
-      const counts = [stats.total, stats.used, stats.unused, stats.inactive]
-      await expect(statsValues).toHaveText(counts.map(value => new Intl.NumberFormat('zh-CN').format(value)))
-      return stats
-    }
-
+    const uniq = `${env.runId}-${Date.now()}`
+    const title = `j17-code-${uniq}`
+    let batchId = 0
+    let giftId = 0
     try {
-      const response = await admin.post('/api/v1/admin/redeem-codes', { count: 2, value: 0.01, memo })
-      expect(response.status(), '仅创建本测试的两枚兑换码').toBe(201)
-      const issued = await response.json() as RedeemCodesCreateDto
-      expect(issued.created).toBe(2)
-      expect(issued.codes).toHaveLength(2)
-      const created = await ownCodes()
-      expect(created).toHaveLength(2)
-      for (const code of created) {
-        expect(code).toMatchObject({ status: 'unused', is_active: true, redeemed_at: null, redeemed_by_username: null })
-      }
-
-      // 停用一枚，筛选列表与全量在库统计必然是不同集合。
-      const inactive = created[0]!
-      const disabled = await admin.patch(`/api/v1/admin/redeem-codes/${inactive.id}`, { is_active: false })
-      expect(disabled.status()).toBe(200)
-      await gotoApp(page, path)
-      const before = await expectStats()
-      await expect(statsPanel.locator('[data-slot="card-description"]')).toHaveText(['已发', '已核销', '未核销', '已停用'])
-      for (const code of created) {
-        await expect(page.getByRole('row').filter({ has: page.getByRole('checkbox', { name: code.code, exact: true }) })).toBeVisible()
-      }
-      await page.getByRole('combobox', { name: '状态筛选', exact: true }).click()
-      const filteredResponse = page.waitForResponse(response => {
-        const url = new URL(response.url())
-        return response.request().method() === 'GET' && url.pathname === '/api/v1/admin/redeem-codes' && url.searchParams.get('status') === 'inactive'
+      const giftRes = await admin.post('/api/v1/admin/marketing/gifts', {
+        kind: 'balance',
+        title: `j17-gift-${uniq}`,
+        amount_micros: 10_000,
+        valid_days: 0,
       })
-      await page.getByRole('option', { name: '已停用', exact: true }).click()
-      const filtered = await filteredResponse
-      expect(filtered.status()).toBe(200)
-      const filteredList = await filtered.json() as RedeemCodePageDto
-      expect(filteredList.total).toBe(before.inactive)
-      expect(filteredList.total).toBeLessThan(before.total)
-      await expect(page.getByRole('row').filter({ has: page.getByRole('checkbox', { name: inactive.code, exact: true }) })).toBeVisible()
-      expect(await expectStats(), '筛选不改变全量当前库统计').toEqual(before)
+      expect(giftRes.status(), await giftRes.text()).toBe(200)
+      giftId = (await giftRes.json()).id as number
+
+      const batchRes = await admin.post('/api/v1/admin/marketing/codes', {
+        gift_id: giftId,
+        title,
+        quantity: 2,
+      })
+      expect(batchRes.status(), await batchRes.text()).toBe(200)
+      const created = await batchRes.json() as { id: number, codes: string[] }
+      batchId = created.id
+      expect(created.codes).toHaveLength(2)
+
+      const listRes = await admin.get('/api/v1/admin/marketing/codes?page=1&page_size=50')
+      expect(listRes.status(), 'real gateway code batch list').toBe(200)
+      const list = await listRes.json() as { data: Array<{ id: number, title: string, quantity: number, redeemed: number }> }
+      const row = list.data.find(item => item.id === batchId)!
+      expect(row).toMatchObject({ title, quantity: 2, redeemed: 0 })
+
+      const itemsRes = await admin.get(`/api/v1/admin/marketing/codes/${batchId}/items`)
+      expect(itemsRes.status(), 'batch code items').toBe(200)
+      const items = await itemsRes.json() as { data: Array<{ id: number }> }
+      expect(items.data).toHaveLength(2)
+
+      const revealRes = await admin.get(`/api/v1/admin/marketing/code-items/${items.data[0]!.id}/reveal`)
+      expect(revealRes.status(), 'reveal one code').toBe(200)
+      const reveal = await revealRes.json() as { code: string }
+      expect(created.codes).toContain(reveal.code)
 
       const { access_token } = await apiLogin(page, env.users.user, env.users.password)
-      const active = created[1]!
-      const revealed = await admin.get(`/api/v1/admin/redeem-codes/${active.id}/reveal`)
-      expect(revealed.status()).toBe(200)
-      const { code } = await revealed.json() as { code: string }
-      const redeemed = await page.request.post('/api/v1/wallet/redeem', {
+      const redeemed = await page.request.post('/api/v1/rewards/codes/redeem', {
         headers: { Authorization: `Bearer ${access_token}` },
-        data: { code },
+        data: { code: reveal.code },
       })
-      expect(redeemed.status(), 'alice 通过真实用户 JWT 核销').toBe(200)
-      const updated = (await ownCodes()).find(code => code.id === active.id)!
-      expect(updated).toMatchObject({ status: 'used', is_active: true, redeemed_by: env.ids.alice, redeemed_by_username: env.users.user })
-      expect(updated.redeemed_at).not.toBeNull()
+      expect(redeemed.status(), await redeemed.text()).toBe(200)
 
-      // WO-127 批4 U4-3(令⑯):claims 端点 = 该码全部核销记录(时间序正排)
-      const claimsRes = await admin.get(`/api/v1/admin/redeem-codes/${active.id}/claims`)
-      expect(claimsRes.status(), '真实网关核销明细').toBe(200)
-      const claimsPageDto = await claimsRes.json() as RedeemCodeClaimsPageDto
-      expect(claimsPageDto.total).toBe(1)
-      expect(claimsPageDto.page).toBe(1)
-      expect(claimsPageDto.claims).toHaveLength(1)
-      expect(claimsPageDto.claims[0]).toMatchObject({ code_id: active.id, user_id: env.ids.alice, username: env.users.user, value: 0.01 })
-      expect(claimsPageDto.claims[0]!.redeemed_at).not.toBeNull()
+      const claimsRes = await admin.get(`/api/v1/admin/marketing/code-items/${items.data[0]!.id}/claims`)
+      expect(claimsRes.status(), 'real gateway code claims').toBe(200)
+      const claims = await claimsRes.json() as { total: number, data: Array<{ user_id: string }> }
+      expect(claims.total).toBe(1)
+      expect(claims.data[0]!.user_id).toBe(env.ids.alice)
 
-      await gotoApp(page, path)
-      const row = page.getByRole('row').filter({ has: page.getByRole('checkbox', { name: updated.code, exact: true }) })
-      await expect(row).toBeVisible()
-      await expect(page.getByRole('columnheader', { name: '使用者', exact: true })).toBeVisible()
-      await expect(row.getByRole('cell').nth(4)).toHaveText(env.users.user)
-      await expect(row.getByRole('cell').nth(2)).toHaveText('已核销')
-      // WO-127 批4 U4-3(令⑯):点兑换人格开核销明细 Dialog(懒加载全部记录)
-      await row.getByTestId('redeem-claims-trigger').click()
-      const claimsDialog = page.getByRole('dialog')
-      await expect(claimsDialog.getByText('核销记录', { exact: true })).toBeVisible()
-      await expect(claimsDialog.getByText(updated.code, { exact: true })).toBeVisible()
-      const claimCells = claimsDialog.getByRole('cell')
-      await expect(claimCells).toHaveCount(3)
-      await expect(claimCells.nth(0)).toHaveText(env.users.user)
-      await expect(claimCells.nth(2)).toContainText('0.01')
-      const after = await expectStats()
-      expect(after.total).toBe(before.total)
-      // J08 可并行核销种子码，精确对账 DOM/API，增量至少包含本例这一枚。
-      expect(after.used).toBeGreaterThanOrEqual(before.used + 1)
-      expect(after.unused).toBeLessThanOrEqual(before.unused - 1)
-      expect(after.inactive).toBe(before.inactive)
+      await gotoApp(page, '/console/marketing?tab=codes')
+      await expect(page.locator('body')).toContainText(title)
     }
     finally {
-      // 只按本例唯一备注发现并清理自己的码；不回滚核销流水、不改用户或数据库。
-      const removed = await Promise.all((await ownCodes()).map(code => admin.delete(`/api/v1/admin/redeem-codes/${code.id}`)))
-      for (const response of removed) expect(response.ok(), '仅删除本测试创建码').toBe(true)
-      expect(await ownCodes(), '本测试创建码已清理').toEqual([])
+      if (batchId) await admin.delete(`/api/v1/admin/marketing/codes/${batchId}`)
+      if (giftId) await admin.delete(`/api/v1/admin/marketing/gifts/${giftId}`)
     }
   })
 })

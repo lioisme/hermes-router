@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Breaking:** marketing and redemption are now one surface with four
+  abstractions: gifts (balance / tokens / subscription-reserved), tasks,
+  activities and gift-code batches. Reward items, gates, drops and the separate
+  redeem-code page are retired; existing reward and code rows are migrated by
+  `hermes-router migrate` (schema 30 → 31). Gifts are fulfilled as wallet credit
+  or quota cards, code batches carry gift, quantity and expiry.
+- **Breaking:** every login now creates a `user_sessions` row (schema 31 → 32).
+  Access and refresh JWTs carry `sid`; refresh rotates its `jti`; logout revokes
+  the current session; users can list, batch-revoke and delete sessions at
+  `/sessions`. Tokens issued before the upgrade are rejected; users sign in once
+  again.
+- A successful upstream response now counts as a validation pass: the credential
+  validation time is the last successful call (second granularity), including
+  explicit validation and enable paths.
+- The debug console no longer sends a 1024-token output cap by default; it
+  surfaces `finish_reason=length` with a continue action, shows explicit empty
+  responses instead of `…`, edits messages back in the composer and fills the
+  viewport height.
+- All data filters use the provider-style searchable single-select
+  (`FilterSelect`); `filter_uniformity.mjs` enforces the rule.
+- The `blian_` model prefix is classified as its underlying vendor.
+
 - HTTP responsibility is now one core decision (`user` / `upstream` / `gateway`):
   user errors such as context length, max tokens, unsupported reasoning effort
   or parameters terminate without rematch and are never billed; upstream errors

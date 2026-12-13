@@ -2324,7 +2324,6 @@ export interface PaymentSettleEnvelope { settled: boolean; outcome?: string }
 /** 通道探测:`probe_code` = PSP 对未知单的业务码(「服务在、单不在」= 通道可用) */
 export interface PaymentProbeEnvelope { ok: boolean; probe_code?: number }
 export interface WalletBalanceDto { balance: number }
-export interface WalletRedeemDto { balance: number; value: number }
 export interface WalletPageDto {
   balance: number
   transactions: WalletTransactionDto[]
