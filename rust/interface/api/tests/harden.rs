@@ -749,25 +749,25 @@ async fn refresh_replay_rejected_with_stable_code() {
     assert_eq!(status, StatusCode::OK, "{body2}");
     let new_refresh = body2["refresh_token"].as_str().unwrap().to_string();
 
-    // IRIDIUM_V1 D1.1/D1.2(ADR-IR-01/02):refresh 无状态化后**旧令牌重放合法**
-    // —— 服务端不持有逐会话状态,refresh 自包含且长期有效;多端/多标签页并发
-    // 刷新不再互相踩踏。吊销语义改由 `token_version`(改密/禁用/批量撤销)承担。
+    // 2026-12-13 会话实体(业主令⑨):旧 jti 重放 = 会话被盗信号 ⇒ 整会话吊销;
+    // 轮换出的新 refresh 也随之失效(不再是 IRIDIUM 期的无状态多端并存)。
     let (status, body3) = post_auth(
         &state,
         "/api/v1/auth/refresh",
         json!({"refresh_token": refresh}),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{body3}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body3}");
+    assert_eq!(body3["error"]["code"], "session_revoked", "{body3}");
 
-    // 新 refresh 同样可用(多端并存)
-    let (status, _) = post_auth(
+    let (status, body) = post_auth(
         &state,
         "/api/v1/auth/refresh",
         json!({"refresh_token": new_refresh}),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "session revoked: {body}");
+    assert_eq!(body["error"]["code"], "session_revoked", "{body}");
 
     // 伪造 token → 401 + refresh_invalid
     let (status, body4) = post_auth(

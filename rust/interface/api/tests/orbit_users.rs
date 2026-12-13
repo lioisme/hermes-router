@@ -194,6 +194,9 @@ async fn delete_user_physical_cascade_and_logs_retained() {
     .await
     .unwrap();
 
+    // 删除前先签发一枚用户令牌(session 行随用户级联删除;删后无法再建会话)。
+    let user_token = access_token(&state, &user_id);
+
     // 初始管理员执行删除(操作者可以是初始管理员自己,目标不能是)
     let (st, body) = req(
         &state,
@@ -229,12 +232,12 @@ async fn delete_user_physical_cascade_and_logs_retained() {
     assert_eq!(logs, 1, "调用日志行零丢失");
     assert_eq!(attributed, 0, "归因置空");
 
-    // 已删用户旧令牌 → 401(auth 回查用户缺失)
+    // 已删用户旧令牌 → 401(auth 回查会话/用户缺失)
     let (st, _) = req(
         &state,
         "GET",
         "/api/v1/usage/summary",
-        Some(&access_token(&state, &user_id)),
+        Some(&user_token),
         None,
     )
     .await;

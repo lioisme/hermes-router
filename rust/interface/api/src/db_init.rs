@@ -989,6 +989,147 @@ pub async fn quick_check(pool: &SqlitePool) -> bool {
 mod boot_guard_tests {
     use super::*;
 
+    /// 30→31/31→32 是**破坏性**迁移(删旧营销/兑换码表),在「当前基线 + 伪装旧
+    /// user_version」上直接跑会先撞 `no such table: reward_tasks`。本夹具把基线
+    /// 改回 generation 30 的形状:删掉新表,重建旧营销/兑换码表(空数据即可)与
+    /// 旧 `quota_cards` 列形;随后整条升级链可原样执行。
+    const LEGACY_V30_FIXTURE: &str = r#"
+DROP TABLE gift_issues;
+DROP TABLE gift_code_claims;
+DROP TABLE gift_codes;
+DROP TABLE gift_code_batches;
+DROP TABLE activity_claims;
+DROP TABLE activity_tasks;
+DROP TABLE activities;
+DROP TABLE tasks;
+DROP TABLE gift_models;
+DROP TABLE gifts;
+DROP TABLE user_sessions;
+DROP TABLE virtual_model_route_health;
+DROP TABLE quota_cards;
+
+CREATE TABLE quota_cards (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_uid      TEXT NOT NULL UNIQUE,
+    user_id       TEXT NOT NULL,
+    item_id       INTEGER,
+    claim_id      INTEGER,
+    title         TEXT NOT NULL DEFAULT '',
+    tokens_total  INTEGER NOT NULL,
+    tokens_used   INTEGER NOT NULL DEFAULT 0,
+    valid_from    INTEGER NOT NULL,
+    expires_at    INTEGER,
+    revoked_at    INTEGER,
+    created_at    INTEGER NOT NULL
+);
+
+CREATE TABLE reward_items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    code        TEXT NOT NULL,
+    title       TEXT NOT NULL DEFAULT '',
+    tokens      INTEGER,
+    valid_days  INTEGER NOT NULL DEFAULT 30,
+    is_enabled  INTEGER NOT NULL DEFAULT 1,
+    deleted_at  INTEGER,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+CREATE TABLE reward_item_models (
+    item_id          INTEGER NOT NULL,
+    virtual_model_id INTEGER NOT NULL,
+    PRIMARY KEY (item_id, virtual_model_id)
+);
+CREATE TABLE reward_gates (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    code        TEXT NOT NULL,
+    gate_kind   TEXT NOT NULL,
+    params      TEXT NOT NULL DEFAULT '{}',
+    title       TEXT NOT NULL DEFAULT '',
+    is_enabled  INTEGER NOT NULL DEFAULT 1,
+    deleted_at  INTEGER,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+CREATE TABLE reward_tasks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    code        TEXT NOT NULL,
+    title       TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    starts_at   INTEGER,
+    ends_at     INTEGER,
+    daily_limit INTEGER,
+    is_enabled  INTEGER NOT NULL DEFAULT 1,
+    deleted_at  INTEGER,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+CREATE TABLE reward_task_grants (
+    task_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    PRIMARY KEY (task_id, item_id)
+);
+CREATE TABLE reward_task_gates (
+    task_id INTEGER NOT NULL,
+    gate_id INTEGER NOT NULL,
+    PRIMARY KEY (task_id, gate_id)
+);
+CREATE TABLE reward_drops (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    code        TEXT NOT NULL,
+    title       TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    starts_at   INTEGER,
+    ends_at     INTEGER,
+    daily_limit INTEGER,
+    is_enabled  INTEGER NOT NULL DEFAULT 1,
+    deleted_at  INTEGER,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+CREATE TABLE reward_drop_grants (
+    drop_id INTEGER NOT NULL,
+    item_id INTEGER NOT NULL,
+    PRIMARY KEY (drop_id, item_id)
+);
+CREATE TABLE reward_drop_gates (
+    drop_id INTEGER NOT NULL,
+    gate_id INTEGER NOT NULL,
+    PRIMARY KEY (drop_id, gate_id)
+);
+CREATE TABLE reward_claims (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_uid  TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    task_id    INTEGER,
+    drop_id    INTEGER,
+    evidence   TEXT NOT NULL DEFAULT '{}',
+    claimed_at INTEGER NOT NULL
+);
+CREATE TABLE wallet_redeem_codes (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    code_hash    TEXT NOT NULL,
+    code_cipher  BLOB,
+    code_hint    TEXT NOT NULL DEFAULT '',
+    value_micros INTEGER NOT NULL,
+    max_uses     INTEGER NOT NULL DEFAULT 1,
+    is_active    INTEGER NOT NULL DEFAULT 1,
+    created_by   TEXT,
+    created_at   INTEGER NOT NULL
+);
+CREATE TABLE wallet_redeem_code_claims (
+    code_id     INTEGER NOT NULL,
+    user_id     TEXT,
+    redeemed_at INTEGER NOT NULL
+);
+"#;
+
+    async fn seed_v30_fixture(conn: &mut sqlx::SqliteConnection) {
+        sqlx::raw_sql(LEGACY_V30_FIXTURE)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+    }
+
     /// UNQUADBIUM T1:全新初始化 → 守卫通过;代次不一致拒启。
     #[tokio::test]
     async fn fresh_init_passes_guard_and_generation_mismatch_refuses() {
@@ -1145,6 +1286,7 @@ mod boot_guard_tests {
             sqlx::SqliteConnection::connect_with(&baseline_connect_options(&config, false))
                 .await
                 .unwrap();
+        seed_v30_fixture(&mut conn).await;
         sqlx::raw_sql(
             "DROP TABLE model_tags;
              ALTER TABLE model_catalog_sources ADD COLUMN proxy_kind TEXT NOT NULL DEFAULT 'generic';
@@ -1216,6 +1358,7 @@ mod boot_guard_tests {
             sqlx::SqliteConnection::connect_with(&baseline_connect_options(&config, false))
                 .await
                 .unwrap();
+        seed_v30_fixture(&mut conn).await;
         sqlx::raw_sql("DROP TABLE video_tasks; PRAGMA user_version = 18;")
             .execute(&mut conn)
             .await
