@@ -50,6 +50,7 @@ import { usePublicConfigStore } from '@/stores/public-config'
 import { useUiStore } from '@/stores/ui'
 import {
   BatchToolbar,
+  BatchRowCheckbox,
   DatePicker,
   FilterBar,
   FilterSelect,
@@ -947,12 +948,13 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in visibleGifts" :key="row.id" v-memo="[row, giftBatch.selected.value.has(row.id), rowBusy]">
+                  <TableRow v-for="row in visibleGifts" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
-                      <Checkbox
-                        :model-value="giftBatch.isSelected(row.id)"
-                        :aria-label="row.code"
-                        @update:model-value="() => giftBatch.toggle(row.id)"
+                      <BatchRowCheckbox
+                        :ids="giftBatch.selected.value"
+                        :id="row.id"
+                        :label="row.code"
+                        @toggle="giftBatch.toggle(row.id)"
                       />
                     </TableCell>
                     <TableCell :class="COL.name.cls">
@@ -1060,12 +1062,13 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in visibleTasks" :key="row.id" v-memo="[row, taskBatch.selected.value.has(row.id), rowBusy]">
+                  <TableRow v-for="row in visibleTasks" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
-                      <Checkbox
-                        :model-value="taskBatch.isSelected(row.id)"
-                        :aria-label="row.code"
-                        @update:model-value="() => taskBatch.toggle(row.id)"
+                      <BatchRowCheckbox
+                        :ids="taskBatch.selected.value"
+                        :id="row.id"
+                        :label="row.code"
+                        @toggle="taskBatch.toggle(row.id)"
                       />
                     </TableCell>
                     <TableCell :class="COL.name.cls">
@@ -1180,12 +1183,13 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in visibleActivities" :key="row.id" v-memo="[row, activityBatch.selected.value.has(row.id), rowBusy]">
+                  <TableRow v-for="row in visibleActivities" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
-                      <Checkbox
-                        :model-value="activityBatch.isSelected(row.id)"
-                        :aria-label="row.code"
-                        @update:model-value="() => activityBatch.toggle(row.id)"
+                      <BatchRowCheckbox
+                        :ids="activityBatch.selected.value"
+                        :id="row.id"
+                        :label="row.code"
+                        @toggle="activityBatch.toggle(row.id)"
                       />
                     </TableCell>
                     <TableCell :class="COL.name.cls">
@@ -1315,12 +1319,13 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in visibleCodeBatches" :key="row.id" v-memo="[row, codeBatch.selected.value.has(row.id), rowBusy]">
+                  <TableRow v-for="row in visibleCodeBatches" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
-                      <Checkbox
-                        :model-value="codeBatch.isSelected(row.id)"
-                        :aria-label="row.batch_uid"
-                        @update:model-value="() => codeBatch.toggle(row.id)"
+                      <BatchRowCheckbox
+                        :ids="codeBatch.selected.value"
+                        :id="row.id"
+                        :label="row.batch_uid"
+                        @toggle="codeBatch.toggle(row.id)"
                       />
                     </TableCell>
                     <TableCell :class="COL.name.cls">

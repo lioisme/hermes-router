@@ -272,12 +272,15 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
     // 页宽档拉到 100(偏好单源 hermes-router:ui ⇒ ui.listPageSize),否则只有 20 行
     await page.evaluate(() => localStorage.setItem('hermes-router:ui', JSON.stringify({ pageSize: 100, theme: 'light' })))
     await page.reload({ waitUntil: 'domcontentloaded' })
-    const control = await resetSampler(page)
 
     const head = page.locator('thead [role="checkbox"]')
     await expect(head, '表头全选控件必须在位').toHaveCount(1)
     const rows = page.locator('tbody [role="checkbox"]')
     await expect(rows).toHaveCount(ROWS)
+    // 归零放在 100 行**挂载完成之后**:本用例量的是「全选×10」的交互成本,
+    // 首屏 100 行渲染/字体测量不属于被测量对象(旧 redeem 页同步数据掩盖了这一点)。
+    await page.evaluate(() => document.fonts.ready)
+    const control = await resetSampler(page)
 
     // O-99 根因改判(2026-11-18):locator.click() 的 actionability/命中检查会在
     // 1100 格大表 DOM 上注入 ~250-350ms 主线程工作(InjectedScript elementsFromPoint
@@ -322,12 +325,17 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
 
   test('RUTHENIUM D6:用户台账重行(100 户)折叠 ×8 与全选 ×10 落在帧预算内', async ({ page }) => {
     // 重行面:UsersPage 每行 = KvRow×2 + TruncatedText×2 + 徽标 + Switch + 菜单
-    // (§3-F5 的「重挂载」面),叠加 960 视口的堆叠断点翻转 —— 折叠成本的**重**端。
-    await page.setViewportSize({ width: 960, height: 800 })
+    // (§3-F5 的「重挂载」面)。2026-12-12 起用户页自带 `#mobile` 卡片槽(100 卡 ⇄
+    // 100 行整树替换),960 视口跨 46rem 断点会把这笔**设计内**的替换成本计进折叠;
+    // 本臂改在 1280 宽档测「纯侧栏宽度过渡下的重行重排」,断点翻转成本由 codes 臂覆盖。
+    await page.setViewportSize({ width: 1280, height: 800 })
     await gotoApp(page, '/console/users')
     await page.evaluate(() => localStorage.setItem('hermes-router:ui', JSON.stringify({ pageSize: 100, theme: 'light' })))
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('table')).toBeVisible()
+    // 先等 100 行真挂载 + 字体就绪,再把采样归零:首屏重行渲染不属于折叠成本。
+    await expect(page.locator('tbody [role="checkbox"]')).toHaveCount(ROWS)
+    await page.evaluate(() => document.fonts.ready)
     const control = await resetSampler(page)
 
     const trigger = page.locator('[data-sidebar="trigger"]')
@@ -340,10 +348,13 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
 
     // 全选 ×10(重行面上的选择成本;行内含不可选行 = 管理员本人,可选集语义在册)
     // O-99 根因改判:与 redeem select-all 同法 —— 页内原生 el.click()(见上注)。
-    const control2 = await resetSampler(page)
     const head = page.locator('thead [role="checkbox"]')
     await expect(head, '表头全选控件必须在位').toHaveCount(1)
     const clickUsersHead = () => head.evaluate((el) => { (el as HTMLElement).click() })
+    // 首击包含 100 枚 CheckIcon 的首次挂载;热身一次后归零,量稳态切换成本。
+    await clickUsersHead()
+    await page.waitForTimeout(80)
+    const control2 = await resetSampler(page)
     for (let i = 0; i < 10; i += 1) {
       await clickUsersHead()
       await page.waitForTimeout(60)

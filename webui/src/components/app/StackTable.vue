@@ -49,7 +49,7 @@
  * + e2e `j19`（五语墨宽 + 模型↔推理强度 / Token↔费用 墨距探针）+ `m01`（逐表墨距区间）。
  */
 import type { HTMLAttributes } from 'vue'
-import { computed, onBeforeUnmount, onMounted, ref, useSlots } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots } from 'vue'
 import { Table, TableCaption } from '@/components/ui/table'
 // URANIUM_V1 D10(令⑪):统一空态/骨架槽的官方默认载体
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
@@ -697,6 +697,8 @@ function scopeObserves(): boolean {
  */
 let widthObserver: ResizeObserver | null = null
 let narrowSide: boolean | null = null
+/** 跨断点的档位事实:过渡帧内只记,宽度落定后一次写入(避免换 DOM 触发 RO 回环)。 */
+let pendingNarrow: boolean | null = null
 
 function containerNarrow(): boolean {
   const el = host.value
@@ -717,8 +719,10 @@ function onHostResize(entries: ResizeObserverEntry[]): void {
   const narrow = w < 46 * rootFont
   if (narrow !== narrowSide) {
     narrowSide = narrow
-    // jsdom 桩 ResizeObserver 不回调；真实环境此值即容器事实（预判只管首帧）。
-    propContainerNarrow.value = narrow
+    // 2026-12-13 p01:#mobile 槽的宿主在 960 视口跨断点时是「100 卡 ⇄ 100 行」整树替换;
+    // 若在过渡帧内立即换,ResizeObserver 回调里改高度会再触发一轮(浏览器报 loop 警告)。
+    // 档位事实延迟到宽度落定后一次落盘(scheduleSettle),过渡期间零写。
+    pendingNarrow = narrow
     lastContainerPx = w
     scheduleSettle()
     return
@@ -735,9 +739,13 @@ function scheduleSettle(): void {
   if (settleTimer) clearTimeout(settleTimer)
   settleTimer = setTimeout(() => {
     settleTimer = 0
-    // 过渡期间零 JS 写入：宽度稳定后一次落定（列宽 + 断点档的表头/格元数据）。
+    // 过渡期间零 JS 写入：宽度稳定后一次落定（档位切换 + 列宽 + 表头/格元数据）。
+    if (pendingNarrow !== null) {
+      propContainerNarrow.value = pendingNarrow
+      pendingNarrow = null
+    }
     lastSig = ''
-    syncColumns(false)
+    void nextTick().then(() => syncColumns(false))
   }, 60)
 }
 

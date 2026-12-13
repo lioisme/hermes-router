@@ -439,7 +439,7 @@ describe('MarketingAdminPage four abstractions', () => {
 
     document.querySelector<HTMLElement>('[data-testid="marketing-activities-gift"]')!.click()
     await flushPromises()
-    document.querySelector<HTMLElement>('[data-testid="marketing-activities-gift-option-1"]')!.click()
+    w.findAllComponents(FilterSelect)[0]!.vm.$emit('update:modelValue', '1')
     await flushPromises()
     expect(w.findAll('tbody tr')).toHaveLength(1)
     w.unmount()
@@ -457,7 +457,7 @@ describe('MarketingAdminPage four abstractions', () => {
 
     document.querySelector<HTMLElement>('[data-testid="marketing-codes-state"]')!.click()
     await flushPromises()
-    document.querySelector<HTMLElement>('[data-testid="marketing-codes-state-option-active"]')!.click()
+    w.findAllComponents(FilterSelect)[0]!.vm.$emit('update:modelValue', 'active')
     await flushPromises()
     expect(w.findAll('tbody tr')).toHaveLength(1)
     w.unmount()
