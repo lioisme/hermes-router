@@ -20,7 +20,7 @@ import { t } from '@/locales'
 import { formatPercent } from '@/lib/format'
 import { formatQty } from '@/lib/number'
 import { chartSeriesColor } from '@/lib/chart'
-import { RANGE_LABEL, RANGE_ORDER, type RangeKey } from '@/lib/ranges'
+import { RANGE_ORDER, type RangeKey } from '@/lib/ranges'
 import type { TrendSeries } from '@/lib/domain/trend'
 import {
   activityRows as toActivityRows,
@@ -34,10 +34,10 @@ import {
   CardSkeleton,
   ChartCard,
   FilterBar,
-  FilterSelect,
   LoadingOverlay,
   MailDomainPie,
   PieChart,
+  RangeToggle,
   StatCards,
   TrendChart,
   type StatItem,
@@ -45,7 +45,6 @@ import {
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 
 const range = ref<RangeKey>('30d')
-const rangeFilterOptions = computed(() => RANGE_ORDER.analytics.map(key => ({ value: key, label: t(RANGE_LABEL[key]) })))
 const daysOf = (key: RangeKey): 7 | 30 | 90 => (key === '7d' ? 7 : key === '90d' ? 90 : 30)
 const handle = useAsyncData(
   signal => usersApi.analytics(daysOf(range.value), signal),
@@ -101,12 +100,10 @@ const oauthItems = computed(() => (data.value ? toOauthItems(data.value) : []))
 <template>
   <div class="relative flex flex-col gap-4">
     <FilterBar class="sm:justify-end">
-      <FilterSelect
-        :model-value="range"
-        :options="rangeFilterOptions"
-        :label="t('logs.filterDateRange')"
-        testid="users-analytics-range"
-        @update:model-value="(v) => { range = v as RangeKey }"
+      <RangeToggle
+        v-model="range"
+        :ranges="RANGE_ORDER.analytics"
+        test-id-prefix="users-analytics-range"
       />
     </FilterBar>
 

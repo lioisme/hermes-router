@@ -12,7 +12,7 @@ test.describe('J7 账单明细', () => {
     const errors = collectConsoleErrors(page)
     await gotoApp(page, '/billing')
 
-    await expect(page.getByTestId('billing-range-filter')).toHaveText(/7/)
+    await expect(page.getByTestId('billing-range-7d')).toHaveText(/7/)
     await expect(page.getByTestId('billing-model-filter')).toBeVisible()
 
     const row = page.getByTestId('model-call-row').first()

@@ -21,9 +21,10 @@
  */
 import { computed, ref } from 'vue'
 import AuthShell from '@/components/layout/AuthShell.vue'
-import { FilterBar, FilterSelect, PageHeader, SearchInput } from '@/lib/components'
+import { FilterBar, PageHeader, SearchInput } from '@/lib/components'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   Empty,
   EmptyHeader,
@@ -52,10 +53,6 @@ const CATEGORY_KEY: Record<string, MessageKey> = {
   Model: 'ecosystem.categoryModel',
   Application: 'ecosystem.categoryApplication',
 }
-const categoryOptions = computed(() => [
-  { value: 'all', label: t('ecosystem.categoryAll') },
-  ...VENDOR_CATEGORIES.map(c => ({ value: c, label: t(CATEGORY_KEY[c]!) })),
-])
 
 /** 字标轨:zh 语种优先中文横标(上游 `-text-cn`),其余语种走通用字标 */
 function wordmarkOf(e: (typeof all)[number]): string | null {
@@ -100,13 +97,30 @@ function wordmarkOf(e: (typeof all)[number]): string | null {
             :placeholder="t('ecosystem.search')"
             testid="vendor-catalog-search"
           />
-          <FilterSelect
-            :model-value="category === '' ? 'all' : category"
-            :options="categoryOptions"
-            :label="t('ecosystem.categoryAll')"
-            testid="vendor-catalog-cat"
-            @update:model-value="(v) => { category = (v === 'all' ? '' : v) as VendorCategory | '' }"
-          />
+          <ToggleGroup
+            type="single"
+            size="sm"
+            class="gap-1"
+            :model-value="category"
+            @update:model-value="(v) => { category = (v ?? '') as VendorCategory | '' }"
+          >
+            <ToggleGroupItem
+              value=""
+              class="px-2.5 py-1 text-xs"
+              data-testid="vendor-catalog-cat-all"
+            >
+              {{ t('ecosystem.categoryAll') }}
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              v-for="c in VENDOR_CATEGORIES"
+              :key="c"
+              :value="c"
+              class="px-2.5 py-1 text-xs"
+              :data-testid="`vendor-catalog-cat-${c}`"
+            >
+              {{ t(CATEGORY_KEY[c]!) }}
+            </ToggleGroupItem>
+          </ToggleGroup>
           <Badge variant="secondary" class="tabular-nums" data-testid="vendor-catalog-count">
             {{ filtered.length }}
           </Badge>

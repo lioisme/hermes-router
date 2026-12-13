@@ -42,15 +42,6 @@ function rankingsRequests(page: Page): URL[] {
   return seen
 }
 
-/** 数据筛选器 = Popover + Command:先开触发钮,再点选项。 */
-async function pickFilter(page: Page, testid: string, value: string) {
-  await page.locator(`[data-testid="${testid}"]`).click()
-  const option = page.locator(`[data-testid="${testid}-option-${value}"]`)
-  await expect(option).toBeVisible()
-  // 选项列表随取数更新会整体重挂;actionability 重试会撞 detach ⇒ 直接派发 click。
-  await option.dispatchEvent('click')
-}
-
 test.describe('TK 排行榜(普通用户态)', () => {
   test('真取数 + 三榜真渲染:一次请求、单列卡与图在场、SVG 真出图、sr 等值表在场', async ({ page }) => {
     const errors = collectConsoleErrors(page)
@@ -140,10 +131,10 @@ test.describe('TK 排行榜(普通用户态)', () => {
     // ⑤ 切时间档 = 重取且粒度随档对齐(近一年 = 月桶;近 24 小时 = hour 桶,R-01)
     // SILICON_V1 D4 改判:档位词面「今天」→「近 24 小时」,窗口由**本地日历日**改为
     // **滚动 24 小时**(`now-86400 .. now`)⇒ 请求 from 必须落在 `now-86400` 附近。
-    await pickFilter(page, 'ranking-range', '365d')
+    await page.locator('[data-testid="ranking-range-365d"]').click()
     await expect.poll(() => reqs.some(r => r.searchParams.get('granularity') === 'month'), { message: '切近一年未换月桶' }).toBe(true)
     const before24h = Math.floor(Date.now() / 1000)
-    await pickFilter(page, 'ranking-range', '24h')
+    await page.locator('[data-testid="ranking-range-24h"]').click()
     await expect.poll(() => reqs.some(r => r.searchParams.get('granularity') === 'hour'), { message: '切近 24 小时未换小时桶' }).toBe(true)
     const last = reqs[reqs.length - 1]!
     expect(last.searchParams.get('granularity'), '近 24 小时档 = hour 粒度').toBe('hour')
@@ -154,7 +145,7 @@ test.describe('TK 排行榜(普通用户态)', () => {
     ).toBeLessThanOrEqual(120)
 
     // ⑥ 切口径档 = 重取且 rank_by 随口径回显(YTTRIUM D3;V223 扩面)
-    await pickFilter(page, 'ranking-metric', 'calls')
+    await page.locator('[data-testid="ranking-metric-calls"]').click()
     await expect.poll(() => reqs.some(r => r.searchParams.get('metric') === 'calls'), { message: '切调用量口径未换参数' }).toBe(true)
 
     expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)
@@ -182,13 +173,13 @@ test.describe('TK 排行榜(普通用户态)', () => {
     }
     await hover('初始')
     for (const range of ['365d', '24h', '7d', '30d']) {
-      await pickFilter(page, 'ranking-range', range)
+      await page.locator(`[data-testid="ranking-range-${range}"]`).click()
       await page.waitForTimeout(400) // 等重取 + 图表重绘
       await plot.scrollIntoViewIfNeeded()
       await hover(`切到 ${range}`)
     }
     for (const metric of ['calls', 'tokens']) {
-      await pickFilter(page, 'ranking-metric', metric)
+      await page.locator(`[data-testid="ranking-metric-${metric}"]`).click()
       await page.waitForTimeout(400)
       await plot.scrollIntoViewIfNeeded()
       await hover(`切到 ${metric} 口径`)

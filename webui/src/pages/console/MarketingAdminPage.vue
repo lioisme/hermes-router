@@ -1199,7 +1199,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                       </div>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
-                      <div class="flex min-w-0 flex-col">
+                      <div class="flex w-full min-w-0 flex-col">
                         <TruncatedText :text="row.gift?.title || t('marketing.unnamedGift')" />
                         <span class="text-xs text-muted-foreground">{{ giftValueText(row.gift) }}</span>
                       </div>
@@ -1329,13 +1329,13 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                       />
                     </TableCell>
                     <TableCell :class="COL.name.cls">
-                      <div class="flex min-w-0 flex-col">
-                        <TruncatedText :text="row.title || row.batch_uid" class="text-sm font-medium" />
-                        <span class="truncate text-xs text-muted-foreground">{{ row.batch_uid }}</span>
+                      <div class="flex w-full min-w-0 flex-col">
+                        <TruncatedText :text="row.title || row.batch_uid" class="w-full text-sm font-medium" />
+                        <TruncatedText :text="row.batch_uid" class="w-full text-xs text-muted-foreground" />
                       </div>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
-                      <div class="flex min-w-0 flex-col">
+                      <div class="flex w-full min-w-0 flex-col">
                         <TruncatedText :text="row.gift?.title || t('marketing.unnamedGift')" />
                         <span class="text-xs text-muted-foreground">{{ giftValueText(row.gift) }}</span>
                       </div>

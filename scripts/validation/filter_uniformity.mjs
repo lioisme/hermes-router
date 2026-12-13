@@ -2,12 +2,13 @@
 /**
  * filter_uniformity.mjs — 数据筛选器统一静态门禁。
  *
- * 判据:`<FilterBar>` 块内只准出现统一筛选器 `FilterSelect`(及 SearchInput /
- * DateRangePicker / Button 等非下拉件)。出现 `<Select` / `<NativeSelect` /
- * `<ToggleGroup` / `<RangeToggle` = 红 —— 这些是表单字段或图表视图切换的件,
- * 数据筛选不得再手拼。
+ * 判据:`<FilterBar>` 块内的**下拉筛选**只准用统一筛选器 `FilterSelect`(及
+ * SearchInput / DateRangePicker / Button 等非下拉件)。出现 `<Select` /
+ * `<NativeSelect` = 红。
  *
- * 覆盖面 = 所有页面与业务组件;筛选行统一为 FilterSelect(图表视图切换除外)。
+ * 2026-12-13 业主更正:统一的是「菜单形态」(提供商式可搜索单选);原有的
+ * **时间档/分类/视图分段控件**保持原状 ⇒ `RangeToggle` 与 `ToggleGroup` 在
+ * FilterBar 内合法,不得再被本门禁判红。
  *
  * 扫描面 = `webui/src/pages/**` + `webui/src/components/{app,console,layout,oauth}/**`
  * (vendored `components/ui/**` 不在判据面;`__tests__` 跳过)。
@@ -33,7 +34,7 @@ const DIRS = [
 const WHITELIST = []
 const FILTER_BAR = /<FilterBar\b[^>]*>([\s\S]*?)<\/FilterBar>/g
 /** 精确标签名:前缀不符不得命中(`Select` 不会吃掉 `SelectTrigger`)。 */
-const BANNED = /<(Select|NativeSelect|ToggleGroup|RangeToggle)(?=[\s/>])/g
+const BANNED = /<(Select|NativeSelect)(?=[\s/>])/g
 
 export function stripComments(src) {
   return src
@@ -79,8 +80,8 @@ function load() {
 if (process.argv.includes('--self-test')) {
   const samples = [
     ['FilterBar 内裸 Select', '<FilterBar><Select v-model="x" /></FilterBar>', true],
-    ['FilterBar 内 RangeToggle', '<FilterBar><RangeToggle v-model="x" /></FilterBar>', true],
-    ['FilterBar 内 ToggleGroup', '<FilterBar><ToggleGroup><ToggleGroupItem /></ToggleGroup></FilterBar>', true],
+    ['FilterBar 内 RangeToggle(分段合法)', '<FilterBar><RangeToggle v-model="x" /></FilterBar>', false],
+    ['FilterBar 内 ToggleGroup(分段合法)', '<FilterBar><ToggleGroup><ToggleGroupItem /></ToggleGroup></FilterBar>', false],
     ['FilterBar 内 NativeSelect', '<FilterBar><NativeSelect /></FilterBar>', true],
     ['FilterBar 内 FilterSelect', '<FilterBar><FilterSelect v-model="x" /></FilterBar>', false],
     ['Select 在 FilterBar 外', '<div><Select /></div><FilterBar><SearchInput /></FilterBar>', false],

@@ -25,7 +25,7 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { t } from '@/locales'
 import { defaultRangeYmd, formatDateTime, formatLatency, EMPTY_VALUE } from '@/lib/format'
 import { TOKEN_SERIES } from '@/lib/domain/trend'
-import { RANGE_LABEL, RANGE_ORDER, calendarRangeYmd, isRollingRange, rollingWindowEpoch, type RangeKey } from '@/lib/ranges'
+import { RANGE_ORDER, calendarRangeYmd, isRollingRange, rollingWindowEpoch, type RangeKey } from '@/lib/ranges'
 import { usageFilters } from '@/lib/domain/usage'
 import { formatNumber, formatUsd } from '@/lib/money'
 import { callStatusBadge, settlementStatusBadge } from '@/lib/status'
@@ -36,7 +36,7 @@ import { CopyButton } from '@/lib/components'
 import { KvGroup } from '@/lib/components'
 import { KvRow } from '@/lib/components'
 import { PageHeader } from '@/lib/components'
-import { PagerBar, FilterBar, FilterSelect } from '@/lib/components'
+import { PagerBar, FilterBar, FilterSelect, RangeToggle } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
 import { ModelIcon } from '@/lib/components'
 import { AmountPair } from '@/lib/components'
@@ -76,7 +76,6 @@ watch(range, (v) => {
 const modelFilter = ref('')
 /** FERRUM_V1 D8:三值方向筛选(全部/消费模型/生产模型;缺省全部). */
 const direction = ref<UsageDirection>('all')
-const rangeFilterOptions = computed(() => RANGE_OPTIONS.map(key => ({ value: key, label: t(RANGE_LABEL[key]) })))
 const directionFilterOptions = computed(() => [
   { value: 'all', label: t('billing.directionAll') },
   { value: 'consumed', label: t('billing.directionConsumed') },
@@ -166,13 +165,11 @@ function statusOf(log: CallLogDto) {
       <!-- UNHEXBIUM W1(令①):页级筛选行唯一容器 = FilterBar(旧形态住 CardHeader 裸 flex 层) -->
       <CardContent class="flex flex-col gap-4 pt-6">
         <FilterBar>
-          <!-- 时间档 = 统一数据筛选器(FilterSelect) -->
-          <FilterSelect
-            :model-value="range"
-            :options="rangeFilterOptions"
-            :label="t('logs.filterDateRange')"
-            testid="billing-range-filter"
-            @update:model-value="(v) => { range = v as RangeKey }"
+          <!-- 时间档 = `RangeToggle` 单源(SILICON_V1 D10.4;恢复原时间口径) -->
+          <RangeToggle
+            v-model="range"
+            :ranges="RANGE_OPTIONS"
+            test-id-prefix="billing-range"
           />
           <!-- SPECTRUM D6:区间单组件(AURORA D6 口径;非自定义档置灰常驻) -->
           <DateRangePicker

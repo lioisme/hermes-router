@@ -71,10 +71,12 @@ paths redirect to the current route.
 - **Lists expose the identity first.** Marketing tables show the human title
   first and the generated code second; task and gift chips render every linked
   entry, with a detail dialog for descriptions, progress and expiry.
-- **Filters share one control.** Every list filter uses `FilterSelect`
-  (searchable single-select, `webui/src/components/app/FilterSelect.vue`) with
-  the same visual and keyboard behavior; do not use a bare `Select` or
-  `ToggleGroup` for filtering.
+- **Dropdown filters share one menu.** Every dropdown-style list filter uses
+  `FilterSelect` (searchable single-select,
+  `webui/src/components/app/FilterSelect.vue`) with the same visual and keyboard
+  behavior; do not use a bare `Select` for filtering. Segmented controls keep
+  their original form: time ranges stay `RangeToggle`, chart view/metric and
+  category switches stay `ToggleGroup` (owner correction 2026-12-13).
 - **Sorting is server-side and typed.** The user list accepts
   `sort=username|balance&order=asc|desc`; the header button exposes `aria-sort`.
 - **Settings are domain-split.** `console/settings` is organized into site,
