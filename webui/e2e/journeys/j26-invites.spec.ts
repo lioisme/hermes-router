@@ -56,7 +56,8 @@ test.describe('J26 邀请机制', () => {
     await page.locator('#reg-confirm').fill('Passw0rd123')
     await expect(page.locator('#reg-invite')).toHaveValue(code)
     await page.getByRole('button', { name: /创建|注册/ }).first().click()
-    await expect(page).toHaveURL(/\/usage$/, { timeout: 15_000 })
+    // 注册写库 + 自动登录 + 首帧;满载矩阵下 15s 会误杀(实测 28s)。
+    await expect(page).toHaveURL(/\/usage$/, { timeout: 30_000 })
 
     // ④ 管理台只剩**只读台账**(V114):旧路径落台账、零铸码入口、关系行可寻
     // 台账属管理员面:注册完的 j26inv 是普通用户 ⇒ 必须以管理员身份回访旧书签

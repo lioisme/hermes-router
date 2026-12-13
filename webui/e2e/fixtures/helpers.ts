@@ -141,7 +141,8 @@ export function collectConsoleErrors(page: Page) {
 
 /** 直连 `/auth/login` 取 token 对(不触碰浏览器存储)。 */
 export async function apiLogin(page: Page, username: string, password: string): Promise<{ access_token: string, refresh_token: string }> {
-  const res = await page.request.post('/api/v1/auth/login', { data: { username, password } })
+  // debug 网关的 Argon2(64MiB×3) 在 4 worker 并发登录时会超过默认 10s 动作预算。
+  const res = await page.request.post('/api/v1/auth/login', { data: { username, password }, timeout: 30_000 })
   expect(res.status(), `login ${username}: ${res.status()}`).toBe(200)
   return res.json()
 }

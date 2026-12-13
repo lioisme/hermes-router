@@ -43,7 +43,8 @@ test.describe('J46 marketing activities and gift codes', () => {
 
     await gotoApp(page, '/rewards')
     const card = page.getByRole('button', { name: new RegExp(title) })
-    await expect(card).toBeVisible()
+    // 活动列表 = 真实网关往返;满载矩阵下首屏可慢于默认 8s。
+    await expect(card).toBeVisible({ timeout: 20_000 })
     await card.click()
     await expect(card).toHaveClass(/is-revealed/, { timeout: 10_000 })
     expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)
@@ -70,7 +71,8 @@ test.describe('J46 marketing activities and gift codes', () => {
     expect(codes).toHaveLength(1)
 
     await gotoApp(page, '/rewards')
-    await page.getByTestId('rewards-redeem-input').fill(codes[0])
+    // 满载矩阵下 actionTimeout(10s) 会先于默认 expect 超时;给输入框显式预算。
+    await page.getByTestId('rewards-redeem-input').fill(codes[0], { timeout: 20_000 })
     await page.getByTestId('rewards-redeem-submit').click()
     await expect(page.getByTestId('rewards-redeem-result')).toBeVisible({ timeout: 10_000 })
     expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)

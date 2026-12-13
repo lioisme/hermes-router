@@ -124,6 +124,8 @@ test.describe('OPAL_V1 D4 公开门户首页', () => {
   })
 
   test('态④ · 五语键对等:页题/标语/CTA/关于逐语在场', async ({ page }) => {
+    // 五语 × (重载 + 懒词典 + 首帧标题 + 整腿重试);并行满载下单语可耗 ~10s,45s 必误杀。
+    test.setTimeout(120_000)
     // IC-05 对账臂:期望串表必须**恰好**覆盖语种全集(加第六语而忘登记 = 静默少覆盖)
     expect(Object.keys(LANDING_TEXT).sort()).toEqual([...ALL_LANGS].sort())
 
