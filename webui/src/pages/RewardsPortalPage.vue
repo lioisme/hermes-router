@@ -17,6 +17,7 @@ import {
   type RewardIssueDto,
 } from '@/api'
 import { t, type MessageKey } from '@/locales'
+import { usePublicConfigStore } from '@/stores/public-config'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { formatNumber, formatUsd } from '@/lib/money'
 import { formatDateTime, EMPTY_VALUE } from '@/lib/format'
@@ -27,13 +28,14 @@ import { oauthApi } from '@/oauth/api'
 import { useUiStore } from '@/stores/ui'
 import {
   ActivityCard,
+  QrCode,
   CardSkeleton,
   KvRow,
   LoadingOverlay,
   PageHeader,
   PagerBar,
   QuotaCardsTable,
-  RewardGatesDialog,
+  ActivityTasksDialog,
   StackTable,
   StatCards,
   TablePanelSkeleton,
@@ -68,6 +70,7 @@ import {
 import { COL } from '@/lib/columns'
 
 const ui = useUiStore()
+const config = usePublicConfigStore()
 
 const activitiesHandle = useAsyncData(signal => rewardsApi.activities(signal))
 const activities = computed(() => activitiesHandle.data.value ?? [])
@@ -362,6 +365,17 @@ function issueStatusText(row: RewardIssueDto): string {
             {{ t('rewards.redeemAction') }}
           </Button>
         </form>
+        <div
+          v-if="config.redeemCodeUrl"
+          class="mt-4 flex flex-col items-start gap-2 sm:flex-row sm:items-center"
+          data-testid="rewards-redeem-qr"
+        >
+          <QrCode :value="config.redeemCodeUrl" :alt="t('rewards.redeemWhere')" :size="120" />
+          <div class="flex flex-col gap-1 text-sm">
+            <span class="font-medium">{{ t('rewards.redeemWhere') }}</span>
+            <span v-if="config.redeemCodeNote" class="text-muted-foreground" data-testid="rewards-redeem-note">{{ config.redeemCodeNote }}</span>
+          </div>
+        </div>
         <div v-if="redeemResult" class="mt-4 flex flex-wrap items-center gap-2 text-sm" data-testid="rewards-redeem-result">
           <Badge variant="secondary"><MorphIcon :icon="Ticket" reducedMotion="user" data-icon="inline-start" />{{ redeemResult.gift.title || redeemResult.gift.code }}</Badge>
           <span class="tabular-nums">{{ redeemedValue() }}</span>
@@ -527,10 +541,10 @@ function issueStatusText(row: RewardIssueDto): string {
       </DialogContent>
     </Dialog>
 
-    <RewardGatesDialog
+    <ActivityTasksDialog
       v-model:open="tasksOpen"
       :title="tasksTitle"
-      :gates="tasksConditions"
+      :tasks="tasksConditions"
     />
 
     <Dialog

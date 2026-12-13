@@ -67,7 +67,7 @@ export { default as LegalSettingsCard } from '@/components/console/LegalSettings
 // WO-165 令②⑥⑪:营销条件编辑器/事实行(manifest 驱动,零 kind 分支)
 export { default as MarketingConditionEditor } from '@/components/app/MarketingConditionEditor.vue'
 export { default as MarketingConditionSummary } from '@/components/app/MarketingConditionSummary.vue'
-export { default as RewardGatesDialog } from '@/components/app/RewardGatesDialog.vue'
+export { default as ActivityTasksDialog } from '@/components/app/ActivityTasksDialog.vue'
 export { default as LoadingOverlay } from '@/components/app/LoadingOverlay.vue'
 export { default as MetricTwoLine } from '@/components/app/MetricTwoLine.vue'
 export { default as MobileCard } from '@/components/app/MobileCard.vue'
@@ -212,7 +212,7 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   MobileCardList: 'components/app/MobileCardList.vue',
   MarketingConditionEditor: 'components/app/MarketingConditionEditor.vue',
   MarketingConditionSummary: 'components/app/MarketingConditionSummary.vue',
-  RewardGatesDialog: 'components/app/RewardGatesDialog.vue',
+  ActivityTasksDialog: 'components/app/ActivityTasksDialog.vue',
   ModelCallsCard: 'components/app/ModelCallsCard.vue',
   ModelIcon: 'components/app/ModelIcon.vue',
   MultiSelectCombobox: 'components/app/MultiSelectCombobox.vue',
