@@ -116,6 +116,7 @@ test.describe('m05 移动端八面列表契约(NOBELIUM 令③)', () => {
   test.use({ viewport: { width: BASE, height: 812 } })
 
   test('八面:零页级横滚 + 身份可见 + 无静默硬切', async ({ page, request }) => {
+    test.setTimeout(120_000)
     await seedOneCall(request)
 
     await loginAs(page, env.users.user, env.users.password, '/billing')

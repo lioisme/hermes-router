@@ -66,8 +66,7 @@ test.describe('用户分析 (MAGNESIUM_V1)', () => {
     expect(geometry.ok, `distribution card must not clip charts/legends: ${JSON.stringify(geometry)}`).toBe(true)
 
     // 区间切换:图表常驻(不回到骨架);7 天后 KPI 仍在。
-    await page.getByTestId('users-analytics-range').click()
-    await page.getByTestId('users-analytics-range-option-7d').click()
+    await page.getByTestId('users-analytics-range-7d').click()
     await expect(page.getByTestId('users-analytics-growth')).toBeVisible()
     await expect(page.getByText('总用户').first()).toBeVisible()
   })

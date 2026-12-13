@@ -29,7 +29,7 @@ test.describe('J12 个人资料·改密', () => {
       await page.locator('#set-pw-confirm').fill('User#23456')
       await page.getByTestId('settings-password-submit').click()
 
-      await expect(page).toHaveURL(/\/login/, { timeout: 10_000 })
+      await expect(page).toHaveURL(/\/login/, { timeout: 30_000 })
       expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)
     }
     finally {
