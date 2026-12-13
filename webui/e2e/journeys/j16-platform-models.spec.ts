@@ -116,7 +116,7 @@ test.describe('J16d 凭证/营销工具栏同排', () => {
   })
 
   test('营销管理：搜索与新建同排', async ({ page }) => {
-    await loginAs(page, env.users.admin, env.users.adminPassword, '/console/marketing')
+    await loginAs(page, env.users.admin, env.users.adminPassword, '/console/marketing?tab=tasks')
     const search = page.getByTestId('marketing-tasks-search')
     await expect(search).toBeVisible({ timeout: 10_000 })
     const actions = page.getByTestId('filter-bar-actions').first()

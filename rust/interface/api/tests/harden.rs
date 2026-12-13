@@ -749,16 +749,29 @@ async fn refresh_replay_rejected_with_stable_code() {
     assert_eq!(status, StatusCode::OK, "{body2}");
     let new_refresh = body2["refresh_token"].as_str().unwrap().to_string();
 
-    // 2026-12-13 会话实体(业主令⑨):旧 jti 重放 = 会话被盗信号 ⇒ 整会话吊销;
-    // 轮换出的新 refresh 也随之失效(不再是 IRIDIUM 期的无状态多端并存)。
+    // 并发刷新宽限:轮换后 30s 内旧 jti 仍可换一对(多标签/多端同刷不互踩)。
     let (status, body3) = post_auth(
         &state,
         "/api/v1/auth/refresh",
         json!({"refresh_token": refresh}),
     )
     .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body3}");
-    assert_eq!(body3["error"]["code"], "session_revoked", "{body3}");
+    assert_eq!(status, StatusCode::OK, "{body3}");
+    assert!(body3["refresh_token"].is_string(), "{body3}");
+
+    // 超出宽限的旧 jti 重放 = 盗用信号 ⇒ 整会话吊销;轮换出的新 refresh 同失效。
+    sqlx::query("UPDATE user_sessions SET last_seen_at = last_seen_at - 60")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (status, body4) = post_auth(
+        &state,
+        "/api/v1/auth/refresh",
+        json!({"refresh_token": refresh}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body4}");
+    assert_eq!(body4["error"]["code"], "session_revoked", "{body4}");
 
     let (status, body) = post_auth(
         &state,

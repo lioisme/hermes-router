@@ -197,14 +197,18 @@ export async function run(ctx) {
     ok(r.json.access_token && r.json.refresh_token !== lg.json.refresh_token, 'new pair rotated');
   });
 
-  await t.case('AUTH-15', 'refresh 重放 → 吊销会话(轮换重放检测;2026-12-13 会话实体)', async () => {
+  await t.case('AUTH-15', 'refresh 并发宽限 30s;超出后重放吊销会话', async () => {
     const lg = await login('ta001');
     const rt = lg.json.refresh_token;
     const first = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } });
     status(first, 200);
     const fresh = first.json.refresh_token;
-    // 旧 jti 重放 = 会话被盗信号 ⇒ 整会话吊销(不只是拒绝本次)。
+    // 多标签/多端同刷:轮换后 30s 内旧 jti 仍可换一对,不吊销会话。
     let r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } });
+    status(r, 200, '宽限内并发刷新 200'); ok(r.json.access_token, '宽限内出对');
+    // 超出宽限的旧 jti = 盗用信号 ⇒ 整会话吊销(轮换出的新 token 同失效)。
+    await sleep(31_000);
+    r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } });
     status(r, 401); code(r, 'session_revoked');
     r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: fresh } });
     status(r, 401, '会话已吊销,轮换后的新 token 同样失效'); code(r, 'session_revoked');

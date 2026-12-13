@@ -13,9 +13,9 @@ const ADMIN_ROUTES = [
   // WO-127 批4 U4-2(令⑥):目录面板迁回设置页,模型页仅 platform/upstream 两 Tab
   // ⇒ 深链镜像探针改用在役 Tab(旧 ?view=catalog 归一回落 platform,不再作巡览锚)。
   '/console/models?view=upstream',
-  // UNPENTPENTIUM_V1 令③:收款与兑换码分域 ⇒ 兑换码为独立一级条目
-  // `/console/redeem-codes`;旧 commerce 段全部 redirect 护书签(WO-155 改锚)。
-  '/console/redeem-codes',
+  // 2026-12-13 营销合并:礼品/任务/活动/兑换码 = `/console/marketing`;
+  // 旧 `/console/redeem-codes` 只剩书签 redirect(不上栏,也不再作为巡览锚)。
+  '/console/marketing',
   '/console/users',
   '/console/mail',
   '/console/settings',

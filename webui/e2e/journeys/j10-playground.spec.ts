@@ -112,7 +112,7 @@ test.describe('J10 体验场', () => {
       .toBe(1)
     // 取消路径:重新进入编辑态并取消,零副作用
     await page.getByTestId('pg-edit-msg').click()
-    await expect(page.getByTestId('pg-prompt')).toHaveValue('hello')
+    await expect(page.getByTestId('pg-prompt')).toHaveValue('hello edited')
     await page.getByTestId('pg-edit-cancel').click()
     await expect(page.getByTestId('pg-prompt')).toHaveValue('')
 

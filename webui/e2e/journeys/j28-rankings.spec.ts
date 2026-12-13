@@ -45,7 +45,10 @@ function rankingsRequests(page: Page): URL[] {
 /** 数据筛选器 = Popover + Command:先开触发钮,再点选项。 */
 async function pickFilter(page: Page, testid: string, value: string) {
   await page.locator(`[data-testid="${testid}"]`).click()
-  await page.locator(`[data-testid="${testid}-option-${value}"]`).click()
+  const option = page.locator(`[data-testid="${testid}-option-${value}"]`)
+  await expect(option).toBeVisible()
+  // 选项列表随取数更新会整体重挂;actionability 重试会撞 detach ⇒ 直接派发 click。
+  await option.dispatchEvent('click')
 }
 
 test.describe('TK 排行榜(普通用户态)', () => {

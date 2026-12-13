@@ -882,10 +882,10 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
 
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger value="gifts">{{ t('marketing.tabGifts') }}</TabsTrigger>
-        <TabsTrigger value="tasks">{{ t('marketing.tabTasks') }}</TabsTrigger>
-        <TabsTrigger value="activities">{{ t('marketing.tabActivities') }}</TabsTrigger>
-        <TabsTrigger value="codes">{{ t('marketing.tabCodes') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="gifts">{{ t('marketing.tabGifts') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="tasks">{{ t('marketing.tabTasks') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="activities">{{ t('marketing.tabActivities') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="codes">{{ t('marketing.tabCodes') }}</TabsTrigger>
       </TabsList>
 
       <!-- Gifts -->

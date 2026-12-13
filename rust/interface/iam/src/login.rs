@@ -13,6 +13,10 @@ use hermes_router_account::settings;
 use hermes_router_account::store;
 use hermes_router_account::AccountError;
 use serde::Deserialize;
+
+/// 并发刷新宽限窗口:同一会话的旧 jti 在轮换后该时长内仍可换新对(多标签/多端)。
+const REFRESH_REUSE_GRACE_SECS: i64 = 30;
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct LoginRequest {
     /// 用户名或邮箱(两者皆唯一)
@@ -288,7 +292,6 @@ pub(crate) async fn refresh(
             )
         })?;
     if session.user_id != verdict.user_id
-        || session.refresh_jti != verdict.jti
         || session.revoked_at.is_some()
         || session.expires_at <= now
     {
@@ -311,6 +314,40 @@ pub(crate) async fn refresh(
     let access_ttl = hermes_router_account::settings::jwt_access_ttl_secs(&iam.pool)
         .await
         .unwrap_or(900);
+    if session.refresh_jti != verdict.jti {
+        // 并发刷新宽限(多标签/多端):先到者已轮换 jti,30s 内后到的旧 jti 不是盗用
+        // 信号。按**当前** jti 补发一对令牌,避免合法并发把整会话吊销。
+        if now.saturating_sub(session.last_seen_at) <= REFRESH_REUSE_GRACE_SECS {
+            let access =
+                iam.jwt
+                    .issue_access(&user.id, user.token_version, &verdict.sid, access_ttl)?;
+            let refresh = iam.jwt.issue_refresh(
+                &user.id,
+                user.token_version,
+                &verdict.sid,
+                &session.refresh_jti,
+                refresh_ttl,
+            )?;
+            return Ok(Json(TokenPair {
+                access_token: access,
+                refresh_token: refresh,
+                token_type: "bearer",
+                expires_in: access_ttl,
+            }));
+        }
+        let _ = hermes_router_identity_types::session_store::revoke(
+            &iam.pool,
+            &verdict.sid,
+            "refresh_replayed",
+            now,
+        )
+        .await;
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "session_revoked",
+            "session revoked; please login again",
+        ));
+    }
     let new_jti = hermes_router_identity_types::session_store::new_id();
     let rotated = hermes_router_identity_types::session_store::rotate(
         &iam.pool,

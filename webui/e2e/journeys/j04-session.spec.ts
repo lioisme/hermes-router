@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { gotoApp, collectConsoleErrors } from '../fixtures/helpers'
+import { env, gotoApp, collectConsoleErrors } from '../fixtures/helpers'
 
 /**
  * J4 登录/登出/会话恢复(user)。
@@ -26,8 +26,21 @@ test.describe('J4 登录/登出/会话恢复', () => {
     expect(after, '刷新后 access 仍在').toBeTruthy()
   })
 
-  test('登出清 token 并回到登录页', async ({ page }) => {
+  test('登出清 token 并回到登录页', async ({ page, request }) => {
+    // 2026-12-13 会话实体:logout 会吊销**当前 sid**。共享 storage state 的会话
+    // 必须留给其余 journey ⇒ 先登录取一枚一次性会话,再在页面里换成它。
+    const login = await request.post('/api/v1/auth/login', {
+      data: { username: env.users.user, password: env.users.password },
+    })
+    expect(login.status(), await login.text()).toBe(200)
+    const pair = await login.json()
     await gotoApp(page, '/usage')
+    await page.evaluate(([access, refresh]) => {
+      localStorage.setItem('hermes-router:access', access)
+      localStorage.setItem('hermes-router:refresh', refresh)
+    }, [pair.access_token, pair.refresh_token])
+    await page.reload({ waitUntil: 'domcontentloaded' })
+
     // 用户菜单 → 退出登录(确认弹窗)
     const menu = page.getByRole('button', { name: /账号|用户|alice/i }).first()
     await menu.click()

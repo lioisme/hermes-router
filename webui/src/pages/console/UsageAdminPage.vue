@@ -485,10 +485,10 @@ function badgeOf(log: CallLogDto) {
          移入 Tab 的区块保持原缩进（vue/html-indent 不启用；零 whitespace churn）。 -->
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger value="overview" data-testid="usage-tab-overview">
+        <TabsTrigger class="h-9!" value="overview" data-testid="usage-tab-overview">
           {{ t('adminUsage.tabOverview') }}
         </TabsTrigger>
-        <TabsTrigger value="logs" data-testid="usage-tab-logs">
+        <TabsTrigger class="h-9!" value="logs" data-testid="usage-tab-logs">
           {{ t('adminUsage.tabLogs') }}
         </TabsTrigger>
       </TabsList>

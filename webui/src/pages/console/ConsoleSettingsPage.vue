@@ -1172,7 +1172,7 @@ onMounted(async () => {
          TabsContent 页(用户管理/邮件/识别管理)天然承载,本项不放松 CHROMIUM 判据 -->
     <Tabs v-model="section" class="max-w-full">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger
+        <TabsTrigger class="h-9!"
           v-for="s in SETTINGS_SECTIONS"
           :key="s"
           :value="s"

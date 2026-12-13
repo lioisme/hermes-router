@@ -2232,7 +2232,7 @@ async fn admin_model_options(
     _admin: AdminContext,
 ) -> Result<Json<Value>, GatewayError> {
     let rows = sqlx::query_as::<_, (i64, String)>(
-        "SELECT id, name FROM virtual_models WHERE deleted_at IS NULL ORDER BY name",
+        "SELECT id, name FROM virtual_models WHERE is_active = 1 ORDER BY name",
     )
     .fetch_all(&app.pool)
     .await

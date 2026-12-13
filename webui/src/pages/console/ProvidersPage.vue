@@ -225,8 +225,8 @@ function actionsOf(row: ProviderInstance) {
          镜像,TC-06/TC-08 合规);实例详情三面独立页不回退(PROTACTINIUM D3)。 -->
     <Tabs v-model="tab" class="gap-6">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger value="instances">{{ t('provider.tabProviders') }}</TabsTrigger>
-        <TabsTrigger value="credentials">{{ t('provider.tabCredentials') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="instances">{{ t('provider.tabProviders') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="credentials">{{ t('provider.tabCredentials') }}</TabsTrigger>
       </TabsList>
       <TabsContent value="instances">
     <!-- MENDELEVIUM_V1 D4(令⑦):板块就绪 = 列表 ∧ 驱动元数据双源合取。 -->

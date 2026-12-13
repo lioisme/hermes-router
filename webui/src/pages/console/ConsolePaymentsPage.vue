@@ -452,7 +452,7 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
     <PageHeader :title="t('nav.payments')" />
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap">
-        <TabsTrigger
+        <TabsTrigger class="h-9!"
           v-for="tabKey in TABS"
           :key="tabKey"
           :value="tabKey"
