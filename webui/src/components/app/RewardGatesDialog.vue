@@ -6,7 +6,7 @@
  * 标题、说明、进度与达成状态都在本对话框内呈现。
  */
 import { t } from '@/locales'
-import type { RewardGateProgressDto } from '@/api'
+import type { RewardConditionDto } from '@/api'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import MarketingConditionSummary from './MarketingConditionSummary.vue'
@@ -14,7 +14,7 @@ import MarketingConditionSummary from './MarketingConditionSummary.vue'
 withDefaults(defineProps<{
   open: boolean
   title: string
-  gates: RewardGateProgressDto[]
+  gates: RewardConditionDto[]
 }>(), {
   title: '',
 })

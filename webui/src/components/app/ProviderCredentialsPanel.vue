@@ -6,7 +6,6 @@
  * 与全平台审核（`instanceId == null`，可筛选提供商与提交者）。
  * 密文明文永不出列表；reveal 是唯一且逐次审计的出口。
  */
-import type { AcceptableValue } from '@/components/ui/select'
 import { CircleCheck, Eye, Gift, Info, Plus, RotateCcw, SquarePen, Trash2, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { computed, ref, watch } from 'vue'
@@ -20,7 +19,7 @@ import { t } from '@/locales'
 import { providerName } from '@/lib/domain/driverLabels'
 import { COL } from '@/lib/columns'
 import { DIALOG_WIDTH } from '@/lib/dialog'
-import { BatchToolbar, CapacityStatus, DriverIcon, DriverWebsiteLink, FilterBar, HealthBadge, KeyPlaintextDialog, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, PagerBar, RowActions, SearchInput, StackTable, TruncatedText, UpstreamOAuthFlowPanel } from '@/lib/components'
+import { BatchToolbar, CapacityStatus, DriverIcon, DriverWebsiteLink, FilterBar, FilterSelect, HealthBadge, KeyPlaintextDialog, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, PagerBar, RowActions, SearchInput, StackTable, TruncatedText, UpstreamOAuthFlowPanel } from '@/lib/components'
 import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import PasswordInput from '@/components/app/PasswordInput.vue'
 import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
@@ -69,6 +68,10 @@ const instances = computed<ProviderInstance[]>(() => instancesHandle.data.value?
 /** 全局审核的本地筛选（'' = 全部）；单提供商视图恒等于宿主 id。 */
 const filterInstance = ref('')
 const filterSubmitter = ref('')
+const instanceFilterOptions = computed(() => [
+  { value: 'all', label: t('provider.allProviders') },
+  ...instances.value.map(i => ({ value: String(i.id), label: providerName(i) })),
+])
 
 const effectiveInstance = computed<string | null>(() =>
   props.instanceId ?? (filterInstance.value === '' ? null : filterInstance.value),
@@ -498,29 +501,26 @@ async function runBatch(op: BatchOp) {
     <CardContent class="flex flex-col gap-3 pt-6">
       <!-- UNHEXBIUM W1(令①):筛选行唯一容器 = FilterBar;尺寸一律官方缺省档 -->
       <FilterBar>
-        <Select
+        <FilterSelect
           v-if="instanceId == null"
           :model-value="filterInstance === '' ? 'all' : filterInstance"
-          @update:model-value="(v: AcceptableValue) => {
-            filterInstance = v === 'all' ? '' : String(v)
+          :options="instanceFilterOptions"
+          :label="t('provider.providerFilter')"
+          testid="provider-credentials-provider-filter"
+          @update:model-value="(v) => {
+            filterInstance = v === 'all' ? '' : v
             credentialsHandle.run()
           }"
         >
-          <SelectTrigger class="w-full sm:w-56" :aria-label="t('provider.providerFilter')">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all" class="text-xs">{{ t('provider.allProviders') }}</SelectItem>
-            <!-- COPERNICIUM_V1 S03(G10-T1,令⑭):实例筛选下拉挂 DriverIcon(呈现律
-                 V248;与本文件行列 :294 及 UpstreamModelsPanel/CredentialsPage 同构位同款) -->
-            <SelectItem v-for="i in instances" :key="i.id" :value="i.id" class="text-xs">
-              <span class="flex items-center gap-2">
-                <DriverIcon :icon-key="i.icon_key ?? null" :label="providerName(i)" size="size-4" />
-                {{ providerName(i) }}
-              </span>
-            </SelectItem>
-          </SelectContent>
-        </Select>
+          <template #icon="{ option }">
+            <DriverIcon
+              v-if="option && option.value !== 'all'"
+              :icon-key="instances.find(i => String(i.id) === option.value)?.icon_key ?? null"
+              :label="providerName(instances.find(i => String(i.id) === option.value))"
+              size="size-4"
+            />
+          </template>
+        </FilterSelect>
         <SearchInput
           v-model="filterSubmitter"
           :placeholder="t('users.searchPlaceholder')"

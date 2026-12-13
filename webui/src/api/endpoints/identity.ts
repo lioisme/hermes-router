@@ -21,6 +21,9 @@ export const identityEndpoints = {
   emailOtpVerify: '/api/v1/auth/email-otp/verify',
   refresh: '/api/v1/auth/refresh',
   me: '/api/v1/auth/me',
+  logout: '/api/v1/auth/logout',
+  sessions: '/api/v1/auth/sessions',
+  sessionsBatch: '/api/v1/auth/sessions/batch',
   // RHODIUM_V1 D9(业主要求⑨):本人安全事件时间线(与 admin 面同投影同形状)
   meAuthEvents: '/api/v1/auth/me/auth-events',
   // PORTAL_V3 D4/D5:验证码三流程 + 自助资料(链接式 /auth/verify 已退役)

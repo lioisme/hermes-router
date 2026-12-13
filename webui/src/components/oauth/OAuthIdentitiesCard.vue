@@ -18,7 +18,6 @@ import { MorphIcon } from 'morphicons/vue'
 import { computed, onMounted, ref } from 'vue'
 import { z } from 'zod'
 import type { OAuthIdentityDto } from '@/api'
-import type { AcceptableValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -31,15 +30,8 @@ import {
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import TruncatedText from '@/components/app/TruncatedText.vue'
-import { FilterBar, StackTable } from '@/lib/components'
+import { FilterBar, FilterSelect, StackTable } from '@/lib/components'
 import { COL } from '@/lib/columns'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   TableBody,
   TableCell,
@@ -105,6 +97,11 @@ const firstLoad = computed(() =>
 // SEABORGIUM_V1 D2(令②):平台卡网格 → 单一表格列表,两段分组并入台账 + 状态筛选
 // (全部/已关联/可关联);只读态(管理员看他人)恒为已关联集,无筛选/操作列。
 const statusFilter = ref<'all' | 'linked' | 'available'>('all')
+const statusOptions = computed(() => [
+  { value: 'all', label: t('common.all') },
+  { value: 'linked', label: t('oauth.groupLinked') },
+  { value: 'available', label: t('oauth.groupAvailable') },
+])
 const filteredRows = computed(() => {
   const rows = displayRows.value
   if (props.readonly || statusFilter.value === 'all') return rows
@@ -175,23 +172,13 @@ async function confirmLink(): Promise<void> {
              行级刷新随 D10 移除。 -->
         <div class="flex flex-col gap-3">
           <FilterBar v-if="!readonly">
-            <Select
+            <FilterSelect
               :model-value="statusFilter"
-              data-testid="oauth-status-select"
-              @update:model-value="(v: AcceptableValue) => (statusFilter = v as 'all' | 'linked' | 'available')"
-            >
-              <SelectTrigger
-                class="w-full sm:w-40"
-                :aria-label="t('oauth.statusFilter')"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{{ t('common.all') }}</SelectItem>
-                <SelectItem value="linked">{{ t('oauth.groupLinked') }}</SelectItem>
-                <SelectItem value="available">{{ t('oauth.groupAvailable') }}</SelectItem>
-              </SelectContent>
-            </Select>
+              :options="statusOptions"
+              :label="t('oauth.statusFilter')"
+              testid="oauth-status-select"
+              @update:model-value="(v) => { statusFilter = v as 'all' | 'linked' | 'available' }"
+            />
           </FilterBar>
           <!-- UNPENTENNIUM D1:widget 形态(Telegram)绑定装配位 —— 载荷桥接
                既有 /auth 回调页,登录/绑定闭环全复用 -->

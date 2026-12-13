@@ -189,5 +189,7 @@ export default defineConfig({
     project('j46', 'admin.json', /j46-.*\.spec\.ts/),
     // 2026-12-12 业主令①⑨:列表骨架统一几何(admin 态)。
     project('j47', 'admin.json', /j47-.*\.spec\.ts/),
+    // 2026-12-13 业主令⑨:用户会话列表/当前标记(user 态)。
+    project('j48', 'user.json', /j48-.*\.spec\.ts/),
   ],
 })

@@ -226,6 +226,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/SettingsPage.vue'),
         meta: { titleKey: 'nav.settings' },
       },
+      {
+        path: 'sessions',
+        component: () => import('@/pages/SessionsPage.vue'),
+        meta: { titleKey: 'nav.sessions' },
+      },
       // ── 管理后台(PORTAL_V1 §5.3 商业命名路由;旧路径 redirect 兼容书签)──
       // CERIUM_V1 D6(业主令⑥「要求删除管理总览界面」):`/console` 总览页整链退役,
       // 旧书签 redirect 到管理域首个一级条目。UNTRIPENTIUM_V1(133次令③):
@@ -399,32 +404,30 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
-        // WO-153 令③/④:兑换码 = **独立一级条目**(业主裁决 Q3:收款与兑换码分属两域)。
-        // 旧「商贸」宿主(CommerceAdminPage)退役 —— 它的三个 Tab 恰好是两个域:
-        // 兑换码(本页)+ 支付参数(归 /console/payments,外部收款的治理面)。
+        // Gift codes now live inside the marketing surface (gift / task /
+        // activity / gift code).
         path: 'console/redeem-codes',
-        component: () => import('@/pages/console/RedeemCodesAdminPage.vue'),
-        meta: { requiresAdmin: true, titleKey: 'nav.adminRedeemCodes' },
+        redirect: { path: '/console/marketing', query: { tab: 'codes' } },
       },
       {
         // 书签护腿:旧商业治理宿主一律 redirect 到新落点(深链不 404)。
         // 纯 redirect 腿**不挂** `requiresAdmin` —— 管理守卫在落点路由上执行;
         // 挂了反而让「零孤儿」判据把书签当成功能面(与 admin-nav 臂的 alias 口径同律)。
         path: 'console/commerce',
-        redirect: { path: '/console/redeem-codes' },
+        redirect: { path: '/console/marketing', query: { tab: 'codes' } },
       },
       {
         path: 'console/commerce/redeem-codes',
-        redirect: { path: '/console/redeem-codes' },
+        redirect: { path: '/console/marketing', query: { tab: 'codes' } },
       },
       {
-        // 计划/订阅台账已物理退役(FERRUM D5)⇒ 旧书签直达兑换码新落点(不经中间跳)。
+        // Plans/subscriptions ledgers retired; old bookmarks land on gift codes.
         path: 'console/plans',
-        redirect: '/console/redeem-codes',
+        redirect: { path: '/console/marketing', query: { tab: 'codes' } },
       },
       {
         path: 'console/subscriptions/:tab?',
-        redirect: '/console/redeem-codes',
+        redirect: { path: '/console/marketing', query: { tab: 'codes' } },
       },
       {
         // BROMINE_V1 D8（令⑨）：旧 invites 路径只护书签（Tab = 同界面视图）。

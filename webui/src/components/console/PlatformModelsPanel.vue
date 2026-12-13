@@ -21,9 +21,8 @@ import { ModelIcon } from '@/lib/components'
 import { COL } from '@/lib/columns'
 import { PriceCell, PricingModeBadge } from '@/lib/components'
 import { copyText } from '@/lib/copy'
-import { PagerBar, FilterBar, SearchInput, TagLibraryDialog } from '@/lib/components'
+import { PagerBar, FilterBar, FilterSelect, SearchInput, TagLibraryDialog } from '@/lib/components'
 import { BatchToolbar } from '@/lib/components'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -75,6 +74,10 @@ watch(searchQuery, () => searchDebounce.start())
 // WO-141 令⑬:厂商筛选(服务端名称派生归因;选项 = 信封 vendors 全量,稳定自洽)
 const filterVendor = ref('')
 const vendors = computed(() => listHandle.data.value?.vendors ?? [])
+const vendorFilterOptions = computed(() => [
+  { value: 'all', label: t('models.filterAllVendors') },
+  ...vendors.value.map(v => ({ value: v.key, label: v.label })),
+])
 watch(filterVendor, () => { page.value = 1; reload() })
 const listHandle = useAsyncData(signal => virtualModelsApi.virtualModels(page.value, pageSize.value, searchDebounced.value === '' ? undefined : searchDebounced.value, filterVendor.value === '' ? undefined : filterVendor.value, signal), { arrayKey: 'virtual_models' })
 const models = computed(() => listHandle.data.value?.virtual_models ?? [])
@@ -234,31 +237,21 @@ function openTags(): void {
     <Card>
       <CardContent class="flex flex-col gap-4 pt-6">
         <FilterBar>
-          <Select
+          <FilterSelect
             :model-value="filterVendor === '' ? 'all' : filterVendor"
-            @update:model-value="(v: unknown) => { filterVendor = v === 'all' ? '' : String(v ?? '') }"
+            :options="vendorFilterOptions"
+            :label="t('models.filterAllVendors')"
+            testid="platform-models-vendor-filter"
+            @update:model-value="(v) => { filterVendor = v === 'all' ? '' : v }"
           >
-            <SelectTrigger
-              class="w-full sm:w-40"
-              data-testid="platform-models-vendor-filter"
-              :aria-label="t('models.filterAllVendors')"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{{ t('models.filterAllVendors') }}</SelectItem>
-              <SelectItem
-                v-for="v in vendors"
-                :key="v.key"
-                :value="v.key"
-              >
-                <span class="flex items-center gap-2">
-                  <ModelIcon :model-vendor-key="v.key" size="size-4" />
-                  <span>{{ v.label }}</span>
-                </span>
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            <template #icon="{ option }">
+              <ModelIcon
+                v-if="option && option.value !== 'all'"
+                :model-vendor-key="option.value"
+                size="size-4"
+              />
+            </template>
+          </FilterSelect>
           <SearchInput
             v-model="searchQuery"
             :placeholder="t('virtualModels.searchPlaceholder')"

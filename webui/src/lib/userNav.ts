@@ -22,6 +22,7 @@ import {
   Gift,
   KeyRound,
   MessageSquareText,
+  MonitorSmartphone,
   ScrollText,
   ShieldCheck,
   Settings,
@@ -80,6 +81,7 @@ export const USER_NAV: readonly UserNavEntry[] = [
   { key: 'checkout', to: '/checkout', labelKey: 'checkout.title', icon: CreditCard, sidebar: false },
   { key: 'profile', to: '/id/:username', labelKey: 'nav.profile', icon: CircleUserRound, sidebar: false },
   { key: 'settings', to: '/settings', labelKey: 'nav.settings', icon: Settings, sidebar: false },
+  { key: 'sessions', to: '/sessions', labelKey: 'nav.sessions', icon: MonitorSmartphone, sidebar: false },
 ] as const
 
 /** 侧栏条目(声明序;`sidebar` 过滤由调用方给)。 */

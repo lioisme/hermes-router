@@ -18,12 +18,14 @@
 
 import { defineAsyncComponent } from 'vue'
 
+export { default as ActivityCard } from '@/components/app/ActivityCard.vue'
 export { default as ActivityHeatmap } from '@/components/app/ActivityHeatmap.vue'
 export { default as AmountPair } from '@/components/app/AmountPair.vue'
 export { default as AppTooltip } from '@/components/app/AppTooltip.vue'
 // UNQUADUNIUM_V1 令②③:全站提示/图标钮工厂(HintIcon = 指标口径;TooltipIconButton = 图标动作)
 export { default as HintIcon } from '@/components/app/HintIcon.vue'
 export { default as FilterBar } from '@/components/app/FilterBar.vue'
+export { default as FilterSelect } from '@/components/app/FilterSelect.vue'
 export { default as TooltipIconButton } from '@/components/app/TooltipIconButton.vue'
 export { default as BarChart } from '@/components/app/BarChart.vue'
 export { default as BatchToolbar } from '@/components/app/BatchToolbar.vue'
@@ -91,8 +93,6 @@ export { default as QrCode } from '@/components/app/QrCode.vue'
 export { default as QuotaCardsTable } from '@/components/app/QuotaCardsTable.vue'
 export { default as RangeToggle } from '@/components/app/RangeToggle.vue'
 export { default as RankingBoard } from '@/components/app/RankingBoard.vue'
-// WO-166 令①:奖励投放权益卡(dock 与奖励中心同件;质感卡面 + 开卡动效)
-export { default as RewardDropCard } from '@/components/app/RewardDropCard.vue'
 export { default as RowActions } from '@/components/app/RowActions.vue'
 export { default as SearchInput } from '@/components/app/SearchInput.vue'
 export { default as SecretTextarea } from '@/components/app/SecretTextarea.vue'
@@ -148,8 +148,6 @@ export { default as TagLibraryDialog } from '@/components/console/TagLibraryDial
 export { default as WalletLedgerPanel } from '@/components/console/WalletLedgerPanel.vue'
 export { default as ProfileEditHost } from '@/components/account/ProfileEditHost.vue'
 export { default as ProtocolsCard } from '@/components/console/ProtocolsCard.vue'
-export { default as RedeemCodesPanel } from '@/components/console/RedeemCodesPanel.vue'
-export { default as RedeemLinkCard } from '@/components/console/RedeemLinkCard.vue'
 export { default as ReservedUsernamesCard } from '@/components/console/ReservedUsernamesCard.vue'
 export { default as SettingsGroup } from '@/components/console/SettingsGroup.vue'
 export { default as UsersPanel } from '@/components/console/UsersPanel.vue'
@@ -165,10 +163,12 @@ export type { StatItem } from '@/components/app/StatCards.vue'
 
 /** 名 → 相对路径(`src/` 起;对账 spec 与文件系统 1:1 互证)。 */
 export const BUSINESS_COMPONENTS: Record<string, string> = {
+  ActivityCard: 'components/app/ActivityCard.vue',
   ActivityHeatmap: 'components/app/ActivityHeatmap.vue',
   AmountPair: 'components/app/AmountPair.vue',
   AppTooltip: 'components/app/AppTooltip.vue',
   FilterBar: 'components/app/FilterBar.vue',
+  FilterSelect: 'components/app/FilterSelect.vue',
   HintIcon: 'components/app/HintIcon.vue',
   TooltipIconButton: 'components/app/TooltipIconButton.vue',
   BarChart: 'components/app/BarChart.vue',
@@ -231,7 +231,6 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   QuotaCardsTable: 'components/app/QuotaCardsTable.vue',
   RangeToggle: 'components/app/RangeToggle.vue',
   RankingBoard: 'components/app/RankingBoard.vue',
-  RewardDropCard: 'components/app/RewardDropCard.vue',
   RowActions: 'components/app/RowActions.vue',
   SearchInput: 'components/app/SearchInput.vue',
   SecretTextarea: 'components/app/SecretTextarea.vue',
@@ -277,8 +276,6 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   WalletLedgerPanel: 'components/console/WalletLedgerPanel.vue',
   ProfileEditHost: 'components/account/ProfileEditHost.vue',
   ProtocolsCard: 'components/console/ProtocolsCard.vue',
-  RedeemCodesPanel: 'components/console/RedeemCodesPanel.vue',
-  RedeemLinkCard: 'components/console/RedeemLinkCard.vue',
   ReservedUsernamesCard: 'components/console/ReservedUsernamesCard.vue',
   SettingsGroup: 'components/console/SettingsGroup.vue',
   UsersPanel: 'components/console/UsersPanel.vue',

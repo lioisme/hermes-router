@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import SiteHeader from '@/components/layout/SiteHeader.vue'
-import RewardDropDock from '@/components/layout/RewardDropDock.vue'
+import ActivityDock from '@/components/layout/ActivityDock.vue'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { resetConfirm } from '@/composables/useConfirm'
 import { t } from '@/locales'
@@ -93,7 +93,7 @@ watch(
         </div>
       </div>
     </SidebarInset>
-    <!-- WO-165 令⑨:左下角可领取投放卡(仅控制台;奖励中心页自隐藏) -->
-    <RewardDropDock />
+    <!-- Popup activity dock (console only; hidden on the activity center page). -->
+    <ActivityDock />
   </SidebarProvider>
 </template>

@@ -21,12 +21,11 @@ import type { ProviderFormState } from '@/lib/providerForm'
 import { initialFormState, toCreateBody, validProviderCapacity } from '@/lib/providerForm'
 import { draftErrors, draftFormError } from '@/lib/domain/endpointDraft'
 import { driverName, missingRequiredFields } from '@/lib/domain/driverLabels'
-import { CardSkeleton, DriverCard, FilterBar, PageHeader, ProviderConfigForm, SearchInput } from '@/lib/components'
+import { CardSkeleton, DriverCard, FilterBar, FilterSelect, PageHeader, ProviderConfigForm, SearchInput } from '@/lib/components'
 import { filterDrivers } from '@/lib/domain/driverFilters'
 import { DRIVER_TAG_ORDER, driverTagBadge } from '@/lib/domain/driverTags'
 import type { DriverTag, DriverType } from '@/api'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { notifyError, notifySuccess, notifyWarn } from '@/lib/notify'
 import { Card, CardContent } from '@/components/ui/card'
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
@@ -39,6 +38,16 @@ const drivers = computed<ProviderDriver[]>(() => driversHandle.data.value ?? [])
 const driverQuery = ref('')
 const driverTypeFilter = ref<DriverType | 'all'>('all')
 const driverTagFilter = ref<DriverTag | 'all'>('all')
+const driverTypeOptions = computed(() => [
+  { value: 'all', label: t('provider.driverTypeAll') },
+  { value: 'openapi', label: t('provider.driverTypeOpenapi') },
+  { value: 'web', label: t('provider.driverTypeWeb') },
+  { value: 'agent', label: t('provider.driverTypeAgent') },
+])
+const driverTagOptions = computed(() => [
+  { value: 'all', label: t('provider.driverTagAll') },
+  ...DRIVER_TAG_ORDER.map(tag => ({ value: tag, label: driverTagBadge(tag).label })),
+])
 const visibleDrivers = computed(() => filterDrivers(drivers.value, {
   q: driverQuery.value,
   type: driverTypeFilter.value,
@@ -146,26 +155,20 @@ async function submit() {
       <Card>
         <CardContent class="flex flex-col gap-4">
           <FilterBar>
-            <Select v-model="driverTypeFilter">
-              <SelectTrigger class="w-full sm:w-44" :aria-label="t('provider.driverTypeAll')" data-testid="driver-type-filter">
-                <SelectValue :placeholder="t('provider.driverTypeAll')" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{{ t('provider.driverTypeAll') }}</SelectItem>
-                <SelectItem value="openapi">{{ t('provider.driverTypeOpenapi') }}</SelectItem>
-                <SelectItem value="web">{{ t('provider.driverTypeWeb') }}</SelectItem>
-                <SelectItem value="agent">{{ t('provider.driverTypeAgent') }}</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select v-model="driverTagFilter">
-              <SelectTrigger class="w-full sm:w-44" :aria-label="t('provider.driverTagAll')" data-testid="driver-tag-filter">
-                <SelectValue :placeholder="t('provider.driverTagAll')" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{{ t('provider.driverTagAll') }}</SelectItem>
-                <SelectItem v-for="tag in DRIVER_TAG_ORDER" :key="tag" :value="tag">{{ driverTagBadge(tag).label }}</SelectItem>
-              </SelectContent>
-            </Select>
+            <FilterSelect
+              :model-value="driverTypeFilter"
+              :options="driverTypeOptions"
+              :label="t('provider.driverTypeAll')"
+              testid="driver-type-filter"
+              @update:model-value="(v) => { driverTypeFilter = v as DriverType | 'all' }"
+            />
+            <FilterSelect
+              :model-value="driverTagFilter"
+              :options="driverTagOptions"
+              :label="t('provider.driverTagAll')"
+              testid="driver-tag-filter"
+              @update:model-value="(v) => { driverTagFilter = v as DriverTag | 'all' }"
+            />
             <SearchInput v-model="driverQuery" :placeholder="t('provider.driverSearch')" testid="driver-search" />
             <template v-if="hasDriverFilter" #reset>
               <Button variant="ghost" data-testid="driver-filter-clear" @click="clearDriverFilters">{{ t('provider.clearFilters') }}</Button>

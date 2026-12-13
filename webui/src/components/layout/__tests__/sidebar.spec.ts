@@ -142,7 +142,7 @@ describe('AppSidebar 分组与折叠形态 (CAESIUM_V1 D11/D14)', () => {
     expect(ascending(business), `业务管理链序破坏: ${JSON.stringify(business)}`).toBe(true)
     const general = indexesIn(html, t('nav.generalSection'), null, [
       t('nav.adminUsers'),
-      t('nav.adminRedeemCodes'),
+      t('nav.marketing'),
       t('nav.payments'),
       t('nav.systemSettings'),
     ])

@@ -378,6 +378,30 @@ describe('CredentialsPage 实例可见性与停用呈现 (WO-111 G9-T2 令㉑ ·
   })
 })
 
+// FILTER_UNIFORMITY:提供商筛选 = 统一 FilterSelect(Popover+Command 单选);
+// 选中仍写回 filterInstance、回第一页并按实例重取。
+describe('CredentialsPage 提供商筛选 (FilterSelect)', () => {
+  it('缺省「全部」;选中实例 → 谓词写回 + 回第一页', async () => {
+    const w = mountInHost(CredentialsPage)
+    await flushPromises()
+    const trigger = w.find('[data-testid="credential-provider-filter"]')
+    expect(trigger.exists(), '提供商筛选触发钮必须在位').toBe(true)
+    expect(trigger.text().trim()).toBe(t('provider.allProviders'))
+    const vm = w.findComponent(CredentialsPage).vm as unknown as {
+      filterInstance: string
+      credPage: number
+    }
+    vm.credPage = 3
+    const filter = w.findComponent({ name: 'FilterSelect' })
+    expect(filter.exists(), '筛选行必须用统一 FilterSelect').toBe(true)
+    await filter.vm.$emit('update:modelValue', String(instance.id))
+    await flushPromises()
+    expect(vm.filterInstance, '选中实例必须写回查询谓词').toBe(String(instance.id))
+    expect(vm.credPage, '筛选变更必须回第一页').toBe(1)
+    w.unmount()
+  })
+})
+
 // UNBIOCTIUM 批2(令③,WO-118 令⑤同类钉面):页码/页宽载荷必须写回 state ——
 // 旧形 `@update:page="() => run()"` 吞载荷,credPage 恒 1(点页不翻页)。
 describe('CredentialsPage 分页器写回 (WO-127 批2 令③)', () => {

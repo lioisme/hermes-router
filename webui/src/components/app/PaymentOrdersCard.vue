@@ -14,14 +14,13 @@ import { formatDateTime } from '@/lib/format'
 import { remainingLabel } from '@/lib/domain/payment'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { useCountdown } from '@/composables/useCountdown'
-import { FilterBar, LoadingOverlay, PagerBar, StackTable, TablePanelSkeleton, TruncatedText } from '@/lib/components'
+import { FilterBar, FilterSelect, LoadingOverlay, PagerBar, StackTable, TablePanelSkeleton, TruncatedText } from '@/lib/components'
 import { COL } from '@/lib/columns'
 import { useUiStore } from '@/stores/ui'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   TableBody,
   TableCell,
@@ -40,6 +39,11 @@ const orders = ref<PaymentOrderListItemDto[]>([])
 const ordersTotal = ref(0)
 const page = ref(1)
 const statusFilter = ref<'all' | 'pending' | 'history'>('all')
+const statusOptions = computed(() => [
+  { value: 'all', label: t('common.all') },
+  { value: 'pending', label: t('payment.status.pending') },
+  { value: 'history', label: t('payment.historyTitle') },
+])
 // WO-166 令④:首帧即骨架(禁 loading=false 首帧走空/错态)
 const loading = ref(true)
 const loadedOnce = ref(false)
@@ -127,25 +131,13 @@ onMounted(() => void loadOrders())
     </CardHeader>
     <CardContent class="relative flex flex-col gap-4">
       <FilterBar>
-        <Select
+        <FilterSelect
           :model-value="statusFilter"
-          @update:model-value="(v: unknown) => (statusFilter = v as typeof statusFilter)"
-        >
-          <SelectTrigger class="w-full sm:w-44" data-testid="payment-status-filter" :aria-label="t('payment.statusFilter')">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">
-              {{ t('common.all') }}
-            </SelectItem>
-            <SelectItem value="pending">
-              {{ t('payment.status.pending') }}
-            </SelectItem>
-            <SelectItem value="history">
-              {{ t('payment.historyTitle') }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
+          :options="statusOptions"
+          :label="t('payment.statusFilter')"
+          testid="payment-status-filter"
+          @update:model-value="(v) => { statusFilter = v as typeof statusFilter }"
+        />
       </FilterBar>
 
       <TablePanelSkeleton

@@ -13,7 +13,6 @@
  * FERMIUM_V1 D5(令⑥)：管理能力 = **平台模型同档** —— `q` 模糊 + 服务端分页 +
  * 批量启停/删除（被引用拒删）+ 行内启停 + 复制名称 + 引用查看。
  */
-import type { AcceptableValue } from '@/components/ui/select'
 import { useTimeoutFn } from '@vueuse/core'
 import { Copy, Download, Eraser, Network, Plus, SquarePen, Trash2 } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
@@ -31,7 +30,7 @@ import { DIALOG_WIDTH } from '@/lib/dialog'
 import { PAGE_SIZE_DEFAULT, SEARCH_DEBOUNCE_MS } from '@/lib/list'
 import { copyText } from '@/lib/copy'
 import { groupCatalogModels, type CatalogGroup } from '@/lib/domain/catalog'
-import { BatchToolbar, DriverIcon, FilterBar, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable } from '@/lib/components'
+import { BatchToolbar, DriverIcon, FilterBar, FilterSelect, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable } from '@/lib/components'
 import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { notifyError, notifySuccess, notifyWarn } from '@/lib/notify'
@@ -77,6 +76,10 @@ const hasBuiltinSnapshot = computed(() => effectiveDriver.value?.catalog_source 
 
 /** 全局视图的本地筛选（'' = 全部）；单提供商视图恒等于宿主 id。 */
 const filterInstance = ref('')
+const instanceFilterOptions = computed(() => [
+  { value: 'all', label: t('provider.allProviders') },
+  ...instances.value.map(i => ({ value: String(i.id), label: providerName(i) })),
+])
 const effectiveInstance = computed<string | null>(() =>
   props.instanceId ?? (filterInstance.value === '' ? null : filterInstance.value),
 )
@@ -393,28 +396,23 @@ function instanceLabel(id: string): string {
     <CardContent class="flex flex-col gap-3 pt-6">
       <!-- UNHEXBIUM W1(令①):筛选行唯一容器 = FilterBar;尺寸一律官方缺省档 -->
       <FilterBar>
-        <Select
+        <FilterSelect
           v-if="instanceId == null"
           :model-value="filterInstance === '' ? 'all' : filterInstance"
-          @update:model-value="(v: AcceptableValue) => {
-            filterInstance = v === 'all' ? '' : String(v)
-          }"
+          :options="instanceFilterOptions"
+          :label="t('provider.providerFilter')"
+          testid="upstream-models-provider-filter"
+          @update:model-value="(v) => { filterInstance = v === 'all' ? '' : v }"
         >
-          <SelectTrigger class="w-full sm:w-56" :aria-label="t('provider.providerFilter')">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all" class="text-xs">{{ t('provider.allProviders') }}</SelectItem>
-            <!-- LANTHANUM D10(TG12「所有提供商展示位置显示驱动图标」):实例筛选下拉
-                 挂 DriverIcon(与 CredentialsPage/映射对话框同构位同款,呈现律 V248) -->
-            <SelectItem v-for="i in instances" :key="i.id" :value="i.id" class="text-xs">
-              <span class="flex items-center gap-2">
-                <DriverIcon :icon-key="i.icon_key ?? null" :label="providerName(i)" size="size-4" />
-                {{ providerName(i) }}
-              </span>
-            </SelectItem>
-          </SelectContent>
-        </Select>
+          <template #icon="{ option }">
+            <DriverIcon
+              v-if="option && option.value !== 'all'"
+              :icon-key="instances.find(i => String(i.id) === option.value)?.icon_key ?? null"
+              :label="providerName(instances.find(i => String(i.id) === option.value))"
+              size="size-4"
+            />
+          </template>
+        </FilterSelect>
         <!-- FERMIUM_V1 D5(令⑥):搜索框(平台模型同款,300ms 防抖服务端 q) -->
         <SearchInput
           v-model="searchQuery"

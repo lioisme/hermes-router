@@ -67,7 +67,8 @@ test.describe('SILICON 呈现终局(第四十二次业主后令)', () => {
 
     // 切「近 24 小时」档(24 桶小时柱 ⇒ 内容宽 864px > 视口 ⇒ 横滚条出现 ⇒ 几何变化)
     const seen = rankingsRequests(page)
-    await page.locator('[data-testid="ranking-range-24h"]').click()
+    await page.locator('[data-testid="ranking-range"]').click()
+    await page.locator('[data-testid="ranking-range-option-24h"]').click()
     await expect.poll(() => seen.filter(r => r.searchParams.get('granularity') === 'hour').length, { message: '切近 24 小时未换小时桶' }).toBeGreaterThan(0)
     await page.waitForTimeout(400)
     for (const dim of ['model', 'model_vendor', 'client']) {
@@ -77,10 +78,11 @@ test.describe('SILICON 呈现终局(第四十二次业主后令)', () => {
 
   test('AC-3b 缺省档词面 = 「近 24 小时」而非「今天」(V274)', async ({ page }) => {
     await loginAs(page, env.users.admin, env.users.adminPassword, '/rankings')
-    const btn = page.locator('[data-testid="ranking-range-24h"]')
+    await page.locator('[data-testid="ranking-range"]').click()
+    const btn = page.locator('[data-testid="ranking-range-option-24h"]')
     await expect(btn, '档位键必须是 24h(SILICON D4 改判)').toHaveCount(1)
     await expect(btn).toContainText(/24/)
-    await expect(page.locator('[data-testid="ranking-range-today"]'), '旧「今天」档必须物理退役').toHaveCount(0)
+    await expect(page.locator('[data-testid="ranking-range-option-today"]'), '旧「今天」档必须物理退役').toHaveCount(0)
   })
 
   test('AC-7 流动墙两轨位移符号相反(第一排向左 / 第二排向右)', async ({ page }) => {

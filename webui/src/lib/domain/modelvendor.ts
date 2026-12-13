@@ -60,7 +60,7 @@ export const MODEL_VENDOR_KEYS: readonly ModelVendorKey[] = [
 
 /** 聚合商/托管转发前缀(与 Rust `AGGREGATOR_PREFIXES` 逐项同序)。 */
 const AGGREGATOR_PREFIXES: readonly string[] = [
-  'aihubmix-', 'aihub-', 'ahm-', 'alicloud-', 'azure-', 'baidu-', 'cbs-', 'cc-',
+  'blian-', 'blian_', 'aihubmix-', 'aihub-', 'ahm-', 'alicloud-', 'azure-', 'baidu-', 'cbs-', 'cc-',
   'sf-', 'web-', 'deepinfra-', 'groq-', 'nvidia-', 'sophnet-', 'siliconflow-',
   'chutes-', 'huoshan-', 'coding-', 'dmxapi-', 'perplexity-', 'ai21-', 'openai-',
   'dmxapi_', 'aistudio_', 'databricks-', 'cerebras-', 'z-ai-', 'umans-',

@@ -17,7 +17,6 @@ import { amountModeOf, directionKeyOf } from '@/lib/direction'
  * **SEABORGIUM_V1 D8(第一百零三次业主令⑧)**:DUBNIUM D1 曾把「累计生产/消费」
  * 两向 KPI 承接回账单页头;本令改判**移除两卡、账单页仅留表格列表**(方向筛选保留为表列控件)。
  */
-import type { AcceptableValue } from '@/components/ui/select'
 import { computed, ref, watch } from 'vue'
 import { notifyError } from '@/lib/notify'
 import { gatewayApi } from '@/api'
@@ -26,19 +25,18 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { t } from '@/locales'
 import { defaultRangeYmd, formatDateTime, formatLatency, EMPTY_VALUE } from '@/lib/format'
 import { TOKEN_SERIES } from '@/lib/domain/trend'
-import { RANGE_ORDER, calendarRangeYmd, isRollingRange, rollingWindowEpoch, type RangeKey } from '@/lib/ranges'
+import { RANGE_LABEL, RANGE_ORDER, calendarRangeYmd, isRollingRange, rollingWindowEpoch, type RangeKey } from '@/lib/ranges'
 import { usageFilters } from '@/lib/domain/usage'
 import { formatNumber, formatUsd } from '@/lib/money'
 import { callStatusBadge, settlementStatusBadge } from '@/lib/status'
 import { DETAIL_GROUP_LABEL } from '@/lib/domain/metrics'
 import { DateRangePicker } from '@/lib/components'
 import { ModelCallsCard } from '@/lib/components'
-import { RangeToggle } from '@/lib/components'
 import { CopyButton } from '@/lib/components'
 import { KvGroup } from '@/lib/components'
 import { KvRow } from '@/lib/components'
 import { PageHeader } from '@/lib/components'
-import { PagerBar, FilterBar } from '@/lib/components'
+import { PagerBar, FilterBar, FilterSelect } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
 import { ModelIcon } from '@/lib/components'
 import { AmountPair } from '@/lib/components'
@@ -53,7 +51,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { useUiStore } from '@/stores/ui'
 
@@ -79,6 +76,13 @@ watch(range, (v) => {
 const modelFilter = ref('')
 /** FERRUM_V1 D8:三值方向筛选(全部/消费模型/生产模型;缺省全部). */
 const direction = ref<UsageDirection>('all')
+const rangeFilterOptions = computed(() => RANGE_OPTIONS.map(key => ({ value: key, label: t(RANGE_LABEL[key]) })))
+const directionFilterOptions = computed(() => [
+  { value: 'all', label: t('billing.directionAll') },
+  { value: 'consumed', label: t('billing.directionConsumed') },
+  { value: 'produced', label: t('billing.directionProduced') },
+  { value: 'called', label: t('billing.directionCalled') },
+])
 const detail = ref<CallLogDto | null>(null)
 
 const resolvedWindow = computed<{ dateFrom?: string, dateTo?: string, fromEpoch?: number, toEpoch?: number } | null>(() => {
@@ -103,6 +107,10 @@ const resolvedWindow = computed<{ dateFrom?: string, dateTo?: string, fromEpoch?
 // 为什么不复用 `/api/v1/catalog/models` 之外再拉一次 `/api/v1/v1/models`：两面的集合关系
 // 是「目录面 ⊇ 方言面」（ADR-ZN-03），筛选器要的是**更大**的那一面。
 const modelsHandle = useAsyncData(signal => gatewayApi.catalogModels({ signal }))
+const modelFilterOptions = computed(() => [
+  { value: 'all', label: t('common.all') },
+  ...(modelsHandle.data.value?.data ?? []).map(m => ({ value: m.name, label: m.name })),
+])
 
 // TERBIUM_V1 D1(令③):个人账单只标注 Key(用户面 `/api/v1/usage/logs` 白名单不含
 // `username`,本人语义由 Key 承载)⇒ 会话 displayName 引用整链退役。
@@ -158,11 +166,13 @@ function statusOf(log: CallLogDto) {
       <!-- UNHEXBIUM W1(令①):页级筛选行唯一容器 = FilterBar(旧形态住 CardHeader 裸 flex 层) -->
       <CardContent class="flex flex-col gap-4 pt-6">
         <FilterBar>
-          <!-- 时间档 = `RangeToggle` 单源(SILICON_V1 D10.4) -->
-          <RangeToggle
-            v-model="range"
-            :ranges="RANGE_OPTIONS"
-            test-id-prefix="billing-range"
+          <!-- 时间档 = 统一数据筛选器(FilterSelect) -->
+          <FilterSelect
+            :model-value="range"
+            :options="rangeFilterOptions"
+            :label="t('logs.filterDateRange')"
+            testid="billing-range-filter"
+            @update:model-value="(v) => { range = v as RangeKey }"
           />
           <!-- SPECTRUM D6:区间单组件(AURORA D6 口径;非自定义档置灰常驻) -->
           <DateRangePicker
@@ -175,64 +185,30 @@ function statusOf(log: CallLogDto) {
           />
           <!-- MENDELEVIUM_V1 D4(令⑦):筛选项源 = modelsHandle;未就绪前禁用
                (同卡两源分时就绪,禁「空筛选项可点」)。 -->
-          <Select
+          <FilterSelect
             :model-value="modelFilter === '' ? 'all' : modelFilter"
+            :options="modelFilterOptions"
+            :label="t('billing.columnModel')"
             :disabled="!modelsHandle.loadedOnce.value"
-            @update:model-value="(v: AcceptableValue) => (modelFilter = v === 'all' ? '' : String(v))"
+            testid="billing-model-filter"
+            @update:model-value="(v) => { modelFilter = v === 'all' ? '' : v }"
           >
-            <SelectTrigger
-              class="w-full sm:w-44"
-              data-testid="billing-model-filter"
-              :aria-label="t('billing.columnModel')"
-            >
-              <!-- RECTIFY_V2 D6:"全部"为显式选中值,不用 placeholder 表达 -->
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem
-                value="all"
-                class="text-xs"
-              >
-                {{ t('common.all') }}
-              </SelectItem>
-              <SelectItem
-                v-for="m in modelsHandle.data.value?.data ?? []"
-                :key="m.id"
-                :value="m.name"
-                class="font-mono text-xs"
-              >
-                <ModelIcon :name="m.name" size="size-3.5" />
-                {{ m.name }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            <template #icon="{ option }">
+              <ModelIcon
+                v-if="option && option.value !== 'all'"
+                :name="option.value"
+                size="size-3.5"
+              />
+            </template>
+          </FilterSelect>
           <!-- FERRUM_V1 D8:方向筛选(全部/消费模型/生产模型) -->
-          <Select
+          <FilterSelect
             :model-value="direction"
-            @update:model-value="(v: AcceptableValue) => (direction = String(v) as UsageDirection)"
-          >
-            <SelectTrigger
-              class="w-full sm:w-36"
-              data-testid="billing-direction-filter"
-              :aria-label="t('billing.filterDirection')"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" class="text-xs">
-                {{ t('billing.directionAll') }}
-              </SelectItem>
-              <SelectItem value="consumed" class="text-xs">
-                {{ t('billing.directionConsumed') }}
-              </SelectItem>
-              <SelectItem value="produced" class="text-xs">
-                {{ t('billing.directionProduced') }}
-              </SelectItem>
-              <SelectItem value="called" class="text-xs">
-                {{ t('billing.directionCalled') }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            :options="directionFilterOptions"
+            :label="t('billing.filterDirection')"
+            testid="billing-direction-filter"
+            @update:model-value="(v) => { direction = v as UsageDirection }"
+          />
         </FilterBar>
         <!-- CRAFT_V1 D10:内容常驻,刷新 overlay;骨架仅首载 -->
         <div class="relative">

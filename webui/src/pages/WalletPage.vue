@@ -1,11 +1,10 @@
 <script setup lang="ts">
 /**
- * 钱包页(ZENITH D11):余额 / 兑换码核销 / 完整流水(服务端分页,时间倒序)。
- * 数据源(仅 JWT,AURUM_V1 D3):GET /v1/wallet、GET /v1/wallet/transactions、
- * POST /v1/wallet/redeem。
+ * 钱包页(ZENITH D11):余额 / 完整流水(服务端分页,时间倒序)。
+ * 数据源(仅 JWT,AURUM_V1 D3):GET /v1/wallet、GET /v1/wallet/transactions。
  * 金额展示单源 formatUsd(R11);流水表体 = 统一件 WalletTransactionsTable
- * (UNTRITRIUM 批2 B2:与管理面交易流水 Tab 同件同款,kind/着色单源随件);
- * 兑换成功 = 余额快照就地更新 + 流水局部重取,零整页刷新。
+ * (UNTRITRIUM 批2 B2:与管理面交易流水 Tab 同件同款,kind/着色单源随件)。
+ * Gift codes are redeemed in the activity center; this page links there.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -18,7 +17,7 @@ import { t } from '@/locales'
 import { formatUsd } from '@/lib/money'
 import { newIdempotencyKey } from '@/lib/idempotency'
 import { useAsyncData } from '@/composables/useAsyncData'
-import { LoadingOverlay, NumberInput, PageHeader, PagerBar, QrCode, TablePanelSkeleton, WalletTransactionsTable } from '@/lib/components'
+import { LoadingOverlay, NumberInput, PageHeader, PagerBar, TablePanelSkeleton, WalletTransactionsTable } from '@/lib/components'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -41,7 +40,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useUiStore } from '@/stores/ui'
 import { usePublicConfigStore } from '@/stores/public-config'
@@ -90,34 +88,7 @@ watch(() => txHandle.error.value, (err) => {
  *  静默显示原始键串;现由穷尽映射 + 三向闭集门禁保证每枚枚举值都有词条)。
  *  UNTRITRIUM 批2 B2:表体上收统一件,kind 词条/着色随件(单源不搬家)。 */
 
-// ── 兑换码核销(无效/已用/停用稳定 code 由 apiErrorMessage 归一)──
-const redeemCode = ref('')
-const redeemBusy = ref(false)
-
-async function submitRedeem() {
-  const code = redeemCode.value.trim()
-  if (!code) return
-  redeemBusy.value = true
-  try {
-    const res = await gatewayApi.walletRedeem(code)
-    // SPECTRUM D5 exempt(承 ZENITH D1 豁免,补标记):walletRedeem 响应不含流水行快照,
-    // 余额以响应就地更新;流水区局部重取(回第 1 页),零整页刷新
-    balance.value = res.balance
-    // SUMMIT D3(业主要求③,F7 整改):兑换即回写会话余额(旧缺口 = 资料页旧余额)
-    session.patchMe({ balance: res.balance })
-    notifySuccess('wallet.redeemSuccess', { value: formatUsd(res.value) })
-    redeemCode.value = ''
-    page.value = 1
-    void txHandle.run()
-  }
-  catch (e) {
-    notifyError(e)
-  }
-  finally {
-    redeemBusy.value = false
-  }
-}
-
+// Gift codes are redeemed in the activity center (single redemption surface).
 
 // ── 提现(FERRUM_V1 D7;URANIUM D3 令③⑤改判)────────────────────────────
 // 入口收敛余额卡按钮;单活动单与余额校验是服务端权威(409 `withdrawal_active_exists`
@@ -163,14 +134,14 @@ async function submitWithdrawal() {
 // 回退(`?? true`)—— 三口径并存正是「开关显示开着、点进去 403」的根因。
 const publicConfig = usePublicConfigStore()
 const topupEnabled = computed(() => publicConfig.publicConfig.topup_enabled)
-// MOSCOVIUM_V1 D7(令⑦):兑换码获取地址二维码(管理员设置;URL 空 = 零新增元素;
-// 说明空 = 回落内置词典提示)。出码单源 = QrCode(本地编码,零第三方)。
-const redeemCodeUrl = computed(() => publicConfig.redeemCodeUrl)
-const redeemCodeNote = computed(() => publicConfig.redeemCodeNote)
 const withdrawEnabled = computed(() => publicConfig.publicConfig.withdraw_enabled)
 
 function goCheckout() {
   void router.push('/checkout')
+}
+
+function goRewards() {
+  void router.push('/rewards')
 }
 
 
@@ -241,7 +212,7 @@ onMounted(() => {
       </CardContent>
     </Card>
 
-    <!-- 兑换码核销 -->
+    <!-- Gift code redemption moved to the activity center (single surface). -->
     <Card>
       <CardHeader>
         <CardTitle>
@@ -249,43 +220,9 @@ onMounted(() => {
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <!-- MOSCOVIUM_V1 D7(令⑦):获取地址二维码 + 说明(管理员在系统设置配置;
-             未配置 = 本块整体不渲染,零新增元素)。 -->
-        <div
-          v-if="redeemCodeUrl"
-          class="mb-4 flex flex-wrap items-center gap-4"
-          data-testid="wallet-redeem-qr"
-        >
-          <QrCode
-            :value="redeemCodeUrl"
-            :alt="t('wallet.redeemQrAlt')"
-            :size="160"
-            class="size-40 shrink-0 rounded-md border bg-card"
-          />
-          <p v-if="redeemCodeNote" class="min-w-0 flex-1 text-sm text-muted-foreground" data-testid="wallet-redeem-note">
-            {{ redeemCodeNote }}
-          </p>
-        </div>
-        <form
-          class="flex flex-wrap items-center gap-2"
-          novalidate
-          @submit.prevent="submitRedeem"
-        >
-          <Input
-            v-model="redeemCode"
-            :placeholder="t('wallet.redeemPlaceholder')"
-            data-testid="wallet-redeem-input"
-            autocomplete="off"
-            class="w-full max-w-xs font-mono"
-          />
-          <Button
-            type="submit"
-            data-testid="wallet-redeem-submit"
-            :disabled="redeemBusy || !redeemCode.trim()"
-          >
-            {{ t('wallet.redeemAction') }}
-          </Button>
-        </form>
+        <Button data-testid="wallet-redeem-link" variant="outline" @click="goRewards">
+          {{ t('wallet.redeemGo') }}
+        </Button>
       </CardContent>
     </Card>
 

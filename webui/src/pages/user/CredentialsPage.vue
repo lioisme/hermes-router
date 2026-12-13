@@ -8,7 +8,6 @@
  * 单源 —— 手贴 Key/Token/账密逐类型表单;铸造类走授权流,授权码/设备码/扫码
  * （QrCode 单源出码）/短信（手机号 + 轮询完成）,不伪造粘贴入口）。
  */
-import type { AcceptableValue } from '@/components/ui/select'
 import { Eye, KeyRound, Plus, SquarePen, Trash2 } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { computed, ref, watch } from 'vue'
@@ -23,7 +22,7 @@ import { providerName } from '@/lib/domain/driverLabels'
 import { COL } from '@/lib/columns'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { newIdempotencyKey } from '@/lib/idempotency'
-import { BatchToolbar, DriverConfigForm, FilterBar, MobileCard, MobileCardField, MobileCardList, SearchInput, DriverIcon, DriverWebsiteLink, HealthBadge, PageHeader, PagerBar, PasswordInput, RowActions, StackTable, StatusSwitchCell, TablePanelSkeleton, TruncatedText, UpstreamOAuthFlowPanel, VisibilityCell } from '@/lib/components'
+import { BatchToolbar, DriverConfigForm, FilterBar, FilterSelect, MobileCard, MobileCardField, MobileCardList, SearchInput, DriverIcon, DriverWebsiteLink, HealthBadge, PageHeader, PagerBar, PasswordInput, RowActions, StackTable, StatusSwitchCell, TablePanelSkeleton, TruncatedText, UpstreamOAuthFlowPanel, VisibilityCell } from '@/lib/components'
 import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
 import { credentialAcquisitionLabel, credentialAcquisitionVisual } from '@/lib/domain/credentialAcquisition'
 import { notifyError, notifySuccess } from '@/lib/notify'
@@ -51,6 +50,10 @@ function instanceOf(id: string): ProviderInstanceUserView | undefined {
 }
 
 const filterInstance = ref('')
+const instanceFilterOptions = computed(() => [
+  { value: 'all', label: t('provider.allProviders') },
+  ...instances.value.map(i => ({ value: String(i.id), label: providerName(i) })),
+])
 const credQuery = ref('')
 // WO-123 令⑨:服务端分页(实例筛选随查询下发,筛选变更回页 1;5s 轮询 = 重取当前视图)。
 const ui = useUiStore()
@@ -314,42 +317,22 @@ async function submitRename() {
       <CardContent class="flex flex-col gap-4">
         <!-- 板块内工具栏:筛选只服务本凭证表,不放到页面级。 -->
         <FilterBar>
-          <Select
-            :model-value="filterInstance === '' ? 'all' : String(filterInstance)"
-            @update:model-value="(v: AcceptableValue) => (filterInstance = v === 'all' ? '' : String(v))"
+          <FilterSelect
+            :model-value="filterInstance === '' ? 'all' : filterInstance"
+            :options="instanceFilterOptions"
+            :label="t('provider.providerFilter')"
+            testid="credential-provider-filter"
+            @update:model-value="(v) => { filterInstance = v === 'all' ? '' : v }"
           >
-            <SelectTrigger class="w-full sm:w-56 text-xs" :aria-label="t('provider.providerFilter')">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" class="text-xs">{{ t('provider.allProviders') }}</SelectItem>
-              <!-- WO-111 G9-T2(令㉑):筛选 = 读面,不受「接受提交」开关越界禁用(正交律
-                   —— 停收实例的存量凭证仍可筛选查看);整停实例挂停用徽标如实呈现。 -->
-              <SelectItem
-                v-for="i in instances"
-                :key="i.id"
-                :value="String(i.id)"
-                class="text-xs"
-              >
-                <!-- WO-118 令③:实例筛选下拉对齐创建对话框(实例 = 驱动图标) -->
-                <span class="inline-flex items-center gap-2">
-                  <DriverIcon
-                    :icon-key="i.icon_key ?? null"
-                    :label="providerName(i)"
-                    size="size-4"
-                  />
-                  {{ providerName(i) }}
-                  <Badge
-                    v-if="i.is_active === false"
-                    variant="secondary"
-                    class="text-muted-foreground"
-                  >
-                    {{ t('status.inactive') }}
-                  </Badge>
-                </span>
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            <template #icon="{ option }">
+              <DriverIcon
+                v-if="option && option.value !== 'all'"
+                :icon-key="instanceOf(option.value)?.icon_key ?? null"
+                :label="providerName(instanceOf(option.value))"
+                size="size-4"
+              />
+            </template>
+          </FilterSelect>
                   <SearchInput v-model="credQuery" :placeholder="t('provider.driverSearch')" testid="credential-search" />
           <template #actions>
             <Button :disabled="instances.length === 0" data-testid="credential-add" @click="openCreate">

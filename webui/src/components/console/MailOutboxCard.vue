@@ -22,13 +22,13 @@ import { notifyError, notifySuccess } from '@/lib/notify'
 import PagerBar from '@/components/app/PagerBar.vue'
 import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import FilterBar from '@/components/app/FilterBar.vue'
+import FilterSelect from '@/components/app/FilterSelect.vue'
 import TruncatedText from '@/components/app/TruncatedText.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { COL } from '@/lib/columns'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import AppTooltip from '@/components/app/AppTooltip.vue'
 import StackTable from '@/components/app/StackTable.vue'
 import {
@@ -50,6 +50,9 @@ const { ask } = useConfirm()
 const page = ref(1)
 const pageSize = computed({ get: () => ui.listPageSize, set: v => { ui.listPageSize = v; page.value = 1 } })
 const filter = ref<OutboxFilter>('all')
+const filterOptions = computed(() =>
+  FILTERS.map(f => ({ value: f, label: t(`mailHub.outboxFilter.${f}` as MessageKey) })),
+)
 
 const list = useAsyncData(
   signal => mailApi.mailOutbox(filter.value, page.value, pageSize.value, signal),
@@ -110,26 +113,13 @@ async function purge(): Promise<void> {
     <CardContent class="flex flex-col gap-4 pt-6">
       <FilterBar>
         <!-- V65/HORIZON D6:可选筛选用显式「全部」值,禁 placeholder 充当全选 -->
-        <Select
+        <FilterSelect
           :model-value="filter"
+          :options="filterOptions"
+          :label="t('mailHub.outboxStatusFilter')"
+          testid="mail-outbox-status-filter"
           @update:model-value="(v) => onFilter(v as OutboxFilter)"
-        >
-          <SelectTrigger
-            class="w-full sm:w-36"
-            :aria-label="t('mailHub.outboxStatusFilter')"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem
-              v-for="f in FILTERS"
-              :key="f"
-              :value="f"
-            >
-              {{ t(`mailHub.outboxFilter.${f}` as MessageKey) }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
+        />
         <template #actions>
           <Button
             variant="outline"

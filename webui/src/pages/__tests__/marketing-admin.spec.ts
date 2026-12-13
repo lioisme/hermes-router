@@ -1,80 +1,102 @@
 import { flushPromises } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { mountInHost } from '@/tests/host'
-import { formatNumber } from '@/lib/money'
-import type { RewardDropAdminDto, RewardTaskAdminDto } from '@/api'
+import type {
+  GiftCodeBatchDto,
+  GiftDto,
+  MarketingActivityAdminDto,
+  MarketingTaskDto,
+} from '@/api'
 
 /**
- * 营销管理页 v25:任务/投放行内启停 + 内嵌门槛/奖励展示 + 限额列。
- * rewardsApi 全 mock,零真实网络。
+ * Marketing admin (gifts / tasks / activities / gift codes):
+ * four tabs, gift kind payloads, activity creation (multi-task + single gift
+ * + popup), code batch creation and batch enable/disable/delete.
  */
-const gate = {
+const giftBalance: GiftDto = {
   id: 1,
-  code: 'gt_1',
-  title: 'Star gate',
-  description: 'Star the repository to unlock',
-  kind: 'github_star',
-  params: { repo: 'acme/app' },
-  is_enabled: true,
-  created_at: '',
-  updated_at: '',
-}
-
-const item = {
-  id: 1,
-  code: 'rw_1',
-  kind: 'quota_card' as const,
-  title: 'Starter',
-  tokens: 1000,
+  code: 'gift_balance',
+  kind: 'balance',
+  title: 'Ten dollars',
+  description: '',
+  amount_micros: 10_000_000,
+  tokens: null,
+  plan_code: null,
   valid_days: 30,
-  stock_total: null,
-  stock_used: 0,
-  stock_remaining: null,
   is_enabled: true,
   models: [],
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+}
+
+const giftTokens: GiftDto = {
+  id: 2,
+  code: 'gift_tokens',
+  kind: 'tokens',
+  title: 'Token gift',
+  description: '',
+  amount_micros: null,
+  tokens: 1000,
+  plan_code: null,
+  valid_days: 0,
+  is_enabled: true,
+  models: [{ id: 10, name: 'gpt-x' }],
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+}
+
+const taskOne: MarketingTaskDto = {
+  id: 7,
+  code: 'task_one',
+  kind: 'github_star',
+  params: { repo: 'acme/app' },
+  title: 'First task',
+  description: '',
+  is_enabled: true,
   created_at: '',
   updated_at: '',
 }
 
-const task: RewardTaskAdminDto = {
-  id: 1,
-  code: 'tk_1',
-  gate_ids: [1],
-  gates: [gate],
-  title: 'First task',
+const taskTwo: MarketingTaskDto = {
+  ...taskOne,
+  id: 8,
+  code: 'task_two',
+  title: 'Second task',
+}
+
+const activity: MarketingActivityAdminDto = {
+  id: 9,
+  code: 'activity_welcome',
+  title: 'Welcome activity',
   description: '',
+  gift_id: 1,
+  gift: giftBalance,
+  task_ids: [7],
   starts_at: null,
   ends_at: null,
   daily_limit: 1,
-  total_limit: 100,
   per_user_limit: 1,
-  claimed_total: 3,
+  total_limit: null,
+  popup: true,
   is_enabled: true,
-  item_ids: [1],
-  items: [item],
+  claimed_delivery: 3,
   created_at: '',
   updated_at: '',
 }
 
-const drop: RewardDropAdminDto = {
-  id: 2,
-  code: 'dp_1',
-  title: '',
-  description: '',
-  starts_at: null,
-  ends_at: null,
-  daily_limit: null,
-  total_limit: null,
-  per_user_limit: null,
-  claimed_total: 0,
-  is_enabled: false,
-  item_ids: [1],
-  gate_ids: [1],
-  items: [item],
-  gates: [gate],
+const codeBatch: GiftCodeBatchDto = {
+  id: 3,
+  batch_uid: 'batch_spring',
+  gift_id: 1,
+  gift: giftBalance,
+  title: 'Spring codes',
+  memo: '',
+  quantity: 10,
+  redeemed: 2,
+  expires_at: null,
+  is_active: true,
   created_at: '',
-  updated_at: '',
 }
 
 vi.mock('@/api', async (importOriginal) => {
@@ -82,27 +104,40 @@ vi.mock('@/api', async (importOriginal) => {
   return {
     ...actual,
     rewardsApi: {
-      conditionDrivers: vi.fn(async () => []),
-      adminItems: vi.fn(async () => ({ data: [item], total: 1, page: 1, page_size: 200 })),
-      adminGates: vi.fn(async () => ({ data: [gate], total: 1, page: 1, page_size: 200 })),
-      adminTasks: vi.fn(async () => ({ data: [task], total: 1, page: 1, page_size: 20 })),
-      adminDrops: vi.fn(async () => ({ data: [drop], total: 1, page: 1, page_size: 20 })),
-      adminClaims: vi.fn(async () => ({ data: [], total: 0, page: 1, page_size: 20 })),
-      adminCards: vi.fn(async () => ({ data: [], total: 0, page: 1, page_size: 20 })),
-      modelOptions: vi.fn(async () => []),
-      batch: vi.fn(async () => ({ items: [], affected: 1 })),
-      createTask: vi.fn(async () => ({})),
-      updateTask: vi.fn(async () => ({})),
-      deleteTask: vi.fn(async () => ({})),
-      createItem: vi.fn(async () => ({})),
-      updateItem: vi.fn(async () => ({})),
-      deleteItem: vi.fn(async () => ({})),
-      createGate: vi.fn(async () => ({})),
-      updateGate: vi.fn(async () => ({})),
-      deleteGate: vi.fn(async () => ({})),
-      createDrop: vi.fn(async () => ({})),
-      updateDrop: vi.fn(async () => ({})),
-      deleteDrop: vi.fn(async () => ({})),
+      conditionDrivers: vi.fn(async () => [{ kind: 'github_star', label_key: 'marketing.driver.github_star', fields: [] }]),
+      modelOptions: vi.fn(async () => [{ id: 10, name: 'gpt-x' }]),
+      adminGifts: vi.fn(async () => ({ object: 'list', data: [giftBalance, giftTokens], total: 2, page: 1, page_size: 20 })),
+      adminTasks: vi.fn(async () => ({ object: 'list', data: [taskOne, taskTwo], total: 2, page: 1, page_size: 20 })),
+      adminActivities: vi.fn(async () => ({ object: 'list', data: [activity], total: 1, page: 1, page_size: 20 })),
+      adminCodeBatches: vi.fn(async () => ({ object: 'list', data: [codeBatch], total: 1, page: 1, page_size: 20 })),
+      createGift: vi.fn(async () => 1),
+      updateGift: vi.fn(async () => undefined),
+      deleteGift: vi.fn(async () => undefined),
+      createTask: vi.fn(async () => 1),
+      updateTask: vi.fn(async () => undefined),
+      deleteTask: vi.fn(async () => undefined),
+      createActivity: vi.fn(async () => 1),
+      updateActivity: vi.fn(async () => undefined),
+      deleteActivity: vi.fn(async () => undefined),
+      createCodeBatch: vi.fn(async () => ({ id: 4, codes: ['CODE-AAAA', 'CODE-BBBB'] })),
+      updateCodeBatch: vi.fn(async () => undefined),
+      deleteCodeBatch: vi.fn(async () => undefined),
+      codeItems: vi.fn(async () => ({
+        object: 'list',
+        data: [{ id: 11, code_hint: 'AAAA…', max_uses: 1, redeemed: 0, expires_at: null, is_active: true, created_at: '' }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      })),
+      revealCode: vi.fn(async () => ({ code: 'CODE-PLAIN-AAAA', hint: 'AAAA…' })),
+      codeClaims: vi.fn(async () => ({
+        object: 'list',
+        data: [{ id: 1, user_id: 'u-alice', gift_id: 1, redeemed_at: '2026-12-02T00:00:00Z' }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      })),
+      batch: vi.fn(async () => ({ results: [{ id: '1', ok: true }], succeeded: 1, failed: 0 })),
     },
     clientWhitelistApi: { list: vi.fn(async () => []) },
     providerInstancesApi: { list: vi.fn(async () => ({ provider_instances: [] })) },
@@ -129,51 +164,45 @@ const router = createRouter({
   routes: [{ path: '/', component: { template: '<div />' } }],
 })
 
-async function mountPage(view = 'tasks') {
-  await router.push({ path: '/', query: { view } })
-  const w = mountInHost(MarketingAdminPage, { global: { plugins: [router] } })
+type Mounted = Awaited<ReturnType<typeof mountPage>>
+
+async function mountPage(tab = 'activities') {
+  await router.push({ path: '/', query: { tab } })
+  const w = mountInHost(MarketingAdminPage, { attachTo: document.body, global: { plugins: [router] } })
   await flushPromises()
   await flushPromises()
   return w
 }
 
-type Mounted = Awaited<ReturnType<typeof mountPage>>
+function plaintextWith(fragment: string): HTMLInputElement | undefined {
+  return [...document.querySelectorAll<HTMLInputElement>('input[readonly]')]
+    .find(el => el.value.includes(fragment))
+}
 
 function dialogEl(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[role="dialog"]')
 }
 
-async function clickCreateButton(w: Mounted) {
-  const button = w.findAll('button')
-    .find(el => /新建|新增|创建|New|Create/i.test(el.text()))
-  expect(button, 'create button').toBeTruthy()
-  await button!.trigger('click')
-  await flushPromises()
+function setInput(el: HTMLElement | null, value: string) {
+  expect(el, 'input').toBeTruthy()
+  ;(el as HTMLInputElement).value = value
+  el!.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-async function clickDialogSave() {
+async function clickDialogButton(re: RegExp) {
   const dialog = dialogEl()
   const button = dialog
-    ? [...dialog.querySelectorAll('button')].find(el => /保存|Save/i.test(el.textContent ?? ''))
+    ? [...dialog.querySelectorAll('button')].find(el => re.test(el.textContent ?? ''))
     : undefined
-  expect(button, 'save button').toBeTruthy()
+  expect(button, `dialog button ${re}`).toBeTruthy()
   button!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await flushPromises()
 }
 
-function clickDialogCancel() {
-  const dialog = dialogEl()
-  const button = dialog
-    ? [...dialog.querySelectorAll('button')].find(el => /取消|Cancel/i.test(el.textContent ?? ''))
-    : undefined
-  button?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-}
-
-async function openRowMenu(w: Mounted) {
-  const more = w.findAll('button[aria-label]')
-    .find(el => /更多|More|操作|Actions/i.test(el.attributes('aria-label') ?? ''))
-  expect(more, 'row menu').toBeTruthy()
-  await more!.trigger('click')
+async function openRowMenu(w: Mounted, rowText: string) {
+  const row = w.findAll('tbody tr').find(r => r.text().includes(rowText))
+  expect(row, `row ${rowText}`).toBeTruthy()
+  await row!.get('[data-testid="row-more"]').trigger('click')
   await flushPromises()
 }
 
@@ -185,34 +214,17 @@ async function clickMenuItem(re: RegExp) {
   await flushPromises()
 }
 
-describe('MarketingAdminPage v25 行内启停与内嵌事实', () => {
-  it('任务行显示 title/code、门槛说明与全部奖励', async () => {
-    const w = await mountPage()
-    const text = w.text()
-    expect(text).toContain('First task')
-    expect(text).toContain('tk_1')
-    expect(text).toContain('Star gate')
-    expect(text).toContain(formatNumber(1000))
-    expect(text).toContain('100')
-    expect(text).toContain('3')
-    w.unmount()
-  }, 60_000)
+afterEach(() => {
+  vi.clearAllMocks()
+})
 
-  it('行内 StatusSwitchCell 调 batch(tasks,[id],disable) 并刷新列表', async () => {
-    const w = await mountPage()
-    const toggle = w.find('[data-testid="task-enabled-1"]')
-    expect(toggle.exists()).toBe(true)
-    await toggle.trigger('click')
-    await flushPromises()
-    expect(rewardsApi.batch).toHaveBeenCalledWith('tasks', [1], 'disable')
-    expect(vi.mocked(rewardsApi.adminTasks)).toHaveBeenCalledTimes(2)
-    w.unmount()
-  }, 60_000)
-
-  it('六 tab 全部渲染(空态与有数据态)', async () => {
+describe('MarketingAdminPage four abstractions', () => {
+  it('renders exactly four tabs and defaults to activities', async () => {
     const w = await mountPage()
     const tabs = w.findAll('[role="tab"]')
-    expect(tabs.length).toBe(6)
+    expect(tabs).toHaveLength(4)
+    expect(w.text()).toContain('Welcome activity')
+    expect(w.text()).toContain('Ten dollars')
     for (const tab of tabs) {
       await tab.trigger('click')
       await flushPromises()
@@ -220,66 +232,120 @@ describe('MarketingAdminPage v25 行内启停与内嵌事实', () => {
     w.unmount()
   }, 60_000)
 
-  it('创建奖励/投放并校验任务/门槛必填', async () => {
-    // items: 标题必填 → 填写后保存
-    let w = await mountPage('items')
-    await clickCreateButton(w)
-    const itemTitle = document.querySelector<HTMLInputElement>('#item-title')
-    expect(itemTitle).toBeTruthy()
-    itemTitle!.value = 'Starter'
-    itemTitle!.dispatchEvent(new Event('input', { bubbles: true }))
+  it('creates a balance gift with micros and updates a token gift with model ids', async () => {
+    const w = await mountPage('gifts')
+    await w.get('[data-testid="marketing-gift-create"]').trigger('click')
     await flushPromises()
-    await clickDialogSave()
-    expect(vi.mocked(rewardsApi.createItem)).toHaveBeenCalled()
-    w.unmount()
+    setInput(document.querySelector('#gift-title'), 'Starter gift')
+    await flushPromises()
+    await clickDialogButton(/保存|Save/)
 
-    // drops: 无必填字段 → 直接保存
-    w = await mountPage('drops')
-    await clickCreateButton(w)
-    expect(document.querySelector('#drop-title')).toBeTruthy()
-    await clickDialogSave()
-    expect(vi.mocked(rewardsApi.createDrop)).toHaveBeenCalled()
-    w.unmount()
+    expect(rewardsApi.createGift).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'balance',
+      title: 'Starter gift',
+      amount_micros: 10_000_000,
+      tokens: null,
+      model_ids: [],
+    }))
 
-    // tasks: gate 必填 → 保存被拦截
-    w = await mountPage('tasks')
-    await clickCreateButton(w)
-    await clickDialogSave()
-    expect(vi.mocked(rewardsApi.createTask)).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-testid="task-save-error"]')).toBeTruthy()
-    clickDialogCancel()
-    w.unmount()
-
-    // gates: 缺 condition → 保存被拦截
-    w = await mountPage('gates')
-    await clickCreateButton(w)
-    await clickDialogSave()
-    expect(vi.mocked(rewardsApi.createGate)).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-testid="gate-save-error"]')).toBeTruthy()
-    clickDialogCancel()
+    await openRowMenu(w, 'Token gift')
+    await clickMenuItem(/编辑|Edit/)
+    await clickDialogButton(/保存|Save/)
+    expect(rewardsApi.updateGift).toHaveBeenCalledWith(2, expect.objectContaining({
+      kind: 'tokens',
+      tokens: 1000,
+      amount_micros: null,
+      model_ids: [10],
+    }))
     w.unmount()
   }, 60_000)
 
-  it('行菜单打开编辑与明细,删除走确认链', async () => {
-    const w = await mountPage()
-
-    // tasks: 编辑
-    await openRowMenu(w)
-    await clickMenuItem(/编辑|Edit/)
-    expect(document.querySelector('#task-title')).toBeTruthy()
-    clickDialogCancel()
-
-    // tasks: 明细
-    await openRowMenu(w)
-    await clickMenuItem(/明细|Detail/)
-    expect(document.body.textContent).toContain('First task')
-    clickDialogCancel()
-
-    // tasks: 删除(确认链)
-    await openRowMenu(w)
-    await clickMenuItem(/删除|Delete/)
+  it('creates an activity with one gift, multiple tasks and popup enabled', async () => {
+    const w = await mountPage('activities')
+    await w.get('[data-testid="marketing-activity-create"]').trigger('click')
     await flushPromises()
-    expect(vi.mocked(rewardsApi.deleteTask)).toHaveBeenCalledWith(1)
+    setInput(document.querySelector('#activity-title'), 'Launch activity')
+
+    // FilterSelect: pick gift 1.
+    document.querySelector<HTMLElement>('[data-testid="activity-gift-select"]')!.click()
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-testid="activity-gift-select-option-1"]')!.click()
+    await flushPromises()
+
+    // MultiSelectCombobox: pick both tasks.
+    const taskBox = [...document.querySelectorAll<HTMLElement>('button[role="combobox"]')]
+      .find(el => el.getAttribute('aria-label') === 'Tasks')
+    expect(taskBox, 'tasks combobox').toBeTruthy()
+    taskBox!.click()
+    await flushPromises()
+    for (const label of ['First task', 'Second task']) {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find(el => (el.textContent ?? '').includes(label))
+      expect(option, `task option ${label}`).toBeTruthy()
+      option!.click()
+      await flushPromises()
+    }
+    document.querySelector<HTMLElement>('#activity-popup')!.click()
+    await flushPromises()
+    await clickDialogButton(/保存|Save/)
+
+    expect(rewardsApi.createActivity).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Launch activity',
+      gift_id: 1,
+      task_ids: [7, 8],
+      popup: true,
+    }))
+    w.unmount()
+  }, 60_000)
+
+  it('creates a code batch, reveals a plaintext code and opens redemption records', async () => {
+    const w = await mountPage('codes')
+    await w.get('[data-testid="marketing-code-create"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('#code-title')).toBeTruthy()
+    await clickDialogButton(/保存|Save/)
+
+    expect(rewardsApi.createCodeBatch).toHaveBeenCalledWith(expect.objectContaining({
+      gift_id: 1,
+      quantity: 10,
+      expires_at: null,
+    }))
+    expect(plaintextWith('CODE-AAAA')).toBeDefined()
+    document.querySelector<HTMLElement>('[data-testid="key-plaintext-close"]')!.click()
+    await flushPromises()
+
+    await openRowMenu(w, 'Spring codes')
+    await clickMenuItem(/查看兑换码|View codes/)
+    await flushPromises()
+    expect(rewardsApi.codeItems).toHaveBeenCalledWith(3, 1, 20)
+    document.querySelector<HTMLElement>('[data-testid="code-item-reveal-11"]')!.click()
+    await flushPromises()
+    expect(rewardsApi.revealCode).toHaveBeenCalledWith(11)
+    expect(plaintextWith('CODE-PLAIN-AAAA')).toBeDefined()
+    document.querySelector<HTMLElement>('[data-testid="key-plaintext-close"]')!.click()
+    await flushPromises()
+    document.querySelector<HTMLElement>('[data-testid="code-item-claims-11"]')!.click()
+    await flushPromises()
+    expect(rewardsApi.codeClaims).toHaveBeenCalledWith(11, 1, 20)
+    expect(document.body.textContent).toContain('u-alice')
+    w.unmount()
+  }, 60_000)
+
+  it('row switch and batch toolbar call partial-success batches', async () => {
+    const w = await mountPage('gifts')
+    await w.get('[data-testid="gift-enabled-1"]').trigger('click')
+    await flushPromises()
+    expect(rewardsApi.batch).toHaveBeenCalledWith('gifts', [1], 'disable')
+
+    const rowCheckbox = w.findAll('tbody tr')[0]!.findAllComponents({ name: 'Checkbox' })[0]!
+    await rowCheckbox.vm.$emit('update:model-value', true)
+    await flushPromises()
+    const toolbar = w.get('[data-slot="batch-toolbar"]')
+    const buttons = toolbar.findAllComponents({ name: 'Button' })
+    // BatchToolbar order: enable / disable / delete / clear.
+    await buttons[2]!.trigger('click')
+    await flushPromises()
+    expect(rewardsApi.batch).toHaveBeenCalledWith('gifts', [1], 'delete')
     w.unmount()
   }, 60_000)
 })

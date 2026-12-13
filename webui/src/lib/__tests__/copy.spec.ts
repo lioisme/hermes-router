@@ -88,8 +88,8 @@ describe('copyText:明文 HTTP(非安全上下文)兜底', () => {
     clearClipboard()
     doc.execCommand = vi.fn(() => false)
 
-    await expect(copyText('x', { failKey: 'redeemCodes.copyFailed' })).resolves.toBe(false)
-    expect(notifyErrorText).toHaveBeenCalledWith('redeemCodes.copyFailed')
+    await expect(copyText('x', { failKey: 'common.loadingError' })).resolves.toBe(false)
+    expect(notifyErrorText).toHaveBeenCalledWith('common.loadingError')
   })
 
   // WO-111 G12(令⑳)断链用例:旧实现缺 focus() 且 textarea 恒挂 body —— 对话框

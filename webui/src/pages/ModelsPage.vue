@@ -9,20 +9,13 @@ import AuthShell from '@/components/layout/AuthShell.vue'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { t } from '@/locales'
 import { CopyButton, LoadingOverlay } from '@/lib/components'
-import { FilterBar, PageHeader, SearchInput } from '@/lib/components'
+import { FilterBar, FilterSelect, PageHeader, SearchInput } from '@/lib/components'
 import { PricingModeBadge } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
 import { MobileCard, MobileCardField, MobileCardList, ModelIcon, PagerBar } from '@/lib/components'
 import { COL, MODEL_STICKY_CLS as LIB_MODEL_STICKY_CLS } from '@/lib/columns'
 import { UptimeBars } from '@/lib/components'
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   Card,
   CardContent,
@@ -140,6 +133,25 @@ const tagOptions = computed(() => {
   for (const m of models.value) for (const tag of m.tags ?? []) seen.add(tag)
   return [...seen].sort()
 })
+const windowFilterOptions = computed(() =>
+  windowOptions.value.map(hours => ({ value: String(hours), label: windowOptionLabel(hours) })),
+)
+const vendorFilterOptions = computed(() => [
+  { value: 'all', label: t('models.filterAllVendors') },
+  ...vendorOptions.value.map(v => ({ value: v.key, label: v.label })),
+])
+const typeFilterOptions = computed(() => [
+  { value: 'all', label: t('models.filterAllTypes') },
+  ...typeOptions.value,
+])
+const modalityFilterOptions = computed(() => [
+  { value: 'all', label: t('models.filterModality') },
+  ...modalityOptions.value.map(value => ({ value, label: value })),
+])
+const tagFilterOptions = computed(() => [
+  { value: 'all', label: t('models.filterTag') },
+  ...tagOptions.value.map(value => ({ value, label: value })),
+])
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -207,118 +219,49 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         <!-- 板块内工具栏:筛选只服务本模型目录表,不放到页面级。 -->
         <FilterBar>
       <!-- WO-141 令⑪:时间窗筛选器与厂商/类型同排;说明行只留窗口词文本。 -->
-      <Select
+      <FilterSelect
         :model-value="String(effectiveWindow)"
-        @update:model-value="(v: unknown) => { windowHours = Number(v) }"
-      >
-        <SelectTrigger
-          class="w-full sm:w-28 text-xs"
-          data-testid="models-window-select"
-          :aria-label="windowLabel"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem
-            v-for="h in windowOptions"
-            :key="h"
-            :value="String(h)"
-          >
-            {{ windowOptionLabel(h) }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
-      <Select
+        :options="windowFilterOptions"
+        :label="windowLabel"
+        testid="models-window-select"
+        @update:model-value="(v) => { windowHours = Number(v) }"
+      />
+      <FilterSelect
         :model-value="filterVendor === '' ? 'all' : filterVendor"
-        @update:model-value="(v: unknown) => { filterVendor = v === 'all' ? '' : String(v) }"
+        :options="vendorFilterOptions"
+        :label="t('models.filterVendor')"
+        testid="models-vendor-filter"
+        @update:model-value="(v) => { filterVendor = v === 'all' ? '' : v }"
       >
-        <SelectTrigger
-          class="w-full sm:w-32 text-xs"
-          data-testid="models-vendor-filter"
-          :aria-label="t('models.filterVendor')"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{{ t('models.filterAllVendors') }}</SelectItem>
-          <SelectItem
-            v-for="v in vendorOptions"
-            :key="v.key"
-            :value="v.key"
-          >
-            <span class="flex items-center gap-2">
-              <ModelIcon :model-vendor-key="v.key" size="size-4" />
-              <span>{{ v.label }}</span>
-            </span>
-          </SelectItem>
-        </SelectContent>
-      </Select>
-      <Select
+        <template #icon="{ option }">
+          <ModelIcon
+            v-if="option && option.value !== 'all'"
+            :model-vendor-key="option.value"
+            size="size-4"
+          />
+        </template>
+      </FilterSelect>
+      <FilterSelect
         :model-value="filterType === '' ? 'all' : filterType"
-        @update:model-value="(v: unknown) => { filterType = v === 'all' ? '' : String(v) }"
-      >
-        <SelectTrigger
-          class="w-full sm:w-32 text-xs"
-          data-testid="models-type-filter"
-          :aria-label="t('models.filterType')"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{{ t('models.filterAllTypes') }}</SelectItem>
-          <SelectItem
-            v-for="opt in typeOptions"
-            :key="opt.value"
-            :value="opt.value"
-          >
-            {{ opt.label }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
-      <Select
+        :options="typeFilterOptions"
+        :label="t('models.filterType')"
+        testid="models-type-filter"
+        @update:model-value="(v) => { filterType = v === 'all' ? '' : v }"
+      />
+      <FilterSelect
         :model-value="filterModality === '' ? 'all' : filterModality"
-        @update:model-value="(v: unknown) => { filterModality = v === 'all' ? '' : String(v) }"
-      >
-        <SelectTrigger
-          class="w-full sm:w-32 text-xs"
-          data-testid="models-modality-filter"
-          :aria-label="t('models.filterModality')"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{{ t('models.filterModality') }}</SelectItem>
-          <SelectItem
-            v-for="m in modalityOptions"
-            :key="m"
-            :value="m"
-          >
-            {{ m }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
-      <Select
+        :options="modalityFilterOptions"
+        :label="t('models.filterModality')"
+        testid="models-modality-filter"
+        @update:model-value="(v) => { filterModality = v === 'all' ? '' : v }"
+      />
+      <FilterSelect
         :model-value="filterTag === '' ? 'all' : filterTag"
-        @update:model-value="(v: unknown) => { filterTag = v === 'all' ? '' : String(v) }"
-      >
-        <SelectTrigger
-          class="w-full sm:w-32 text-xs"
-          data-testid="models-tag-filter"
-          :aria-label="t('models.filterTag')"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{{ t('models.filterTag') }}</SelectItem>
-          <SelectItem
-            v-for="tag in tagOptions"
-            :key="tag"
-            :value="tag"
-          >
-            {{ tag }}
-          </SelectItem>
-        </SelectContent>
-      </Select>
+        :options="tagFilterOptions"
+        :label="t('models.filterTag')"
+        testid="models-tag-filter"
+        @update:model-value="(v) => { filterTag = v === 'all' ? '' : v }"
+      />
       <SearchInput
         v-model="query"
         :placeholder="t('common.search')"

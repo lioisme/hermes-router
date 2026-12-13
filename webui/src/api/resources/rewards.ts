@@ -1,60 +1,47 @@
 /**
- * 营销/奖励域资源(WO-162 建域;WO-165 任务驱动化 + 门槛/投放)。
- * 信封 = `{object:'list', data, total, page, page_size}`(与后端逐字同形)。
+ * Promotion / marketing resources (2026-12-13): gifts, tasks, activities and
+ * gift codes. Envelope = `{object:'list', data, total, page, page_size}`.
  */
 import { http } from '../http'
 import { endpoints } from '../endpoints'
 import { qs } from '../lib/request'
 import type {
+  GiftCodeBatchCreateBody,
+  GiftCodeBatchCreateDto,
+  GiftCodeBatchPageDto,
+  GiftCodeClaimPageDto,
+  GiftCodeItemPageDto,
+  GiftCodeRevealDto,
+  GiftPageDto,
+  GiftWriteBody,
+  MarketingActivityPageDto,
+  MarketingActivityWriteBody,
+  MarketingClaimPageDto,
   MarketingDriverListDto,
   MarketingDriverManifestDto,
+  MarketingTaskPageDto,
+  MarketingTaskWriteBody,
   QuotaCardPageDto,
+  RewardActivityClaimDto,
+  RewardActivityDto,
+  RewardActivityListDto,
+  RewardBatchResultDto,
   RewardBindingTokenDto,
   RewardCardDetailDto,
-  RewardClaimPageDto,
-  RewardDropClaimDto,
-  RewardDropDto,
-  RewardDropIdDto,
-  RewardDropListDto,
-  RewardDropPageDto,
-  RewardDropWriteBody,
-  RewardGateDto,
-  RewardGateIdDto,
-  RewardGatePageDto,
-  RewardGateWriteBody,
-  RewardItemDto,
-  RewardItemIdDto,
-  RewardItemPageDto,
-  RewardItemWriteBody,
+  RewardCodeRedeemResultDto,
+  RewardIssuePageDto,
   RewardModelOptionDto,
   RewardModelOptionListDto,
-  RewardTaskClaimDto,
-  RewardTaskDto,
-  RewardTaskIdDto,
-  RewardTaskListDto,
-  RewardTaskPageDto,
-  RewardTaskWriteBody,
 } from '../types'
 
-interface RewardBatchItem { id: string, ok: boolean, error?: string }
-interface RewardBatchResult { items: RewardBatchItem[], affected: number }
-
 export const rewardsApi = {
-  // ── 用户面 ──
-  async tasks(signal?: AbortSignal): Promise<RewardTaskDto[]> {
-    const { data } = await http.get<RewardTaskListDto>(endpoints.rewardTasks, { signal })
+  // ── User surface ──
+  async activities(signal?: AbortSignal): Promise<RewardActivityDto[]> {
+    const { data } = await http.get<RewardActivityListDto>(endpoints.rewardActivities, { signal })
     return data.data
   },
-  async claim(taskId: number): Promise<RewardTaskClaimDto> {
-    const { data } = await http.post<RewardTaskClaimDto>(endpoints.rewardTaskClaim(taskId))
-    return data
-  },
-  async drops(signal?: AbortSignal): Promise<RewardDropDto[]> {
-    const { data } = await http.get<RewardDropListDto>(endpoints.rewardDrops, { signal })
-    return data.data
-  },
-  async claimDrop(dropId: number): Promise<RewardDropClaimDto> {
-    const { data } = await http.post<RewardDropClaimDto>(endpoints.rewardDropClaim(dropId))
+  async claimActivity(activityId: number): Promise<RewardActivityClaimDto> {
+    const { data } = await http.post<RewardActivityClaimDto>(endpoints.rewardActivityClaim(activityId))
     return data
   },
   async cards(page = 1, pageSize = 20, signal?: AbortSignal): Promise<QuotaCardPageDto> {
@@ -68,126 +55,153 @@ export const rewardsApi = {
     const { data } = await http.get<RewardCardDetailDto>(endpoints.rewardCard(id), { signal })
     return data
   },
-  /** 本人 GitHub 绑定令牌回显(服务端 no-store + 审计) */
+  async issues(page = 1, pageSize = 20, signal?: AbortSignal): Promise<RewardIssuePageDto> {
+    const { data } = await http.get<RewardIssuePageDto>(
+      `${endpoints.rewardIssues}${qs({ page, page_size: pageSize })}`,
+      { signal },
+    )
+    return data
+  },
+  async redeemCode(code: string): Promise<RewardCodeRedeemResultDto> {
+    const { data } = await http.post<RewardCodeRedeemResultDto>(endpoints.rewardCodeRedeem, { code })
+    return data
+  },
+  /** GitHub binding token reveal (no-store + audit on the server). */
   async revealBindingToken(): Promise<string> {
     const { data } = await http.post<RewardBindingTokenDto>(endpoints.rewardBindingTokenReveal)
     return data.token
   },
 
-  // ── 管理面:条件驱动 manifest(单一注册表) ──
+  // ── Admin: condition drivers / options ──
   async conditionDrivers(signal?: AbortSignal): Promise<MarketingDriverManifestDto[]> {
-    const { data } = await http.get<MarketingDriverListDto>(endpoints.adminRewardConditionDrivers, { signal })
+    const { data } = await http.get<MarketingDriverListDto>(endpoints.adminMarketingConditionDrivers, { signal })
     return data.data
   },
-  /** WO-166 令③:管理面四域批量启停/软删(逐项诚实回执)。 */
+  async modelOptions(signal?: AbortSignal): Promise<RewardModelOptionDto[]> {
+    const { data } = await http.get<RewardModelOptionListDto>(endpoints.adminMarketingModelOptions, { signal })
+    return data.data
+  },
+  /** Partial-success batch for gifts/tasks/activities (enable|disable|delete). */
   async batch(
-    kind: 'tasks' | 'items' | 'gates' | 'drops',
+    kind: 'gifts' | 'tasks' | 'activities',
     ids: number[],
     op: 'enable' | 'disable' | 'delete',
-  ): Promise<RewardBatchResult> {
-    const base = endpoints.adminRewardTasks.replace(/\/tasks$/, '')
-    const { data } = await http.post<RewardBatchResult>(
-      `${base}/${kind}/batch`,
+  ): Promise<RewardBatchResultDto> {
+    const { data } = await http.post<RewardBatchResultDto>(
+      `${endpoints.adminMarketingGifts.replace(/\/gifts$/, '')}/${kind}/batch`,
       { ids, op },
     )
     return data
   },
 
-  // ── 管理面:任务 ──
-  async adminTasks(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<RewardTaskPageDto> {
-    const { data } = await http.get<RewardTaskPageDto>(
-      `${endpoints.adminRewardTasks}${qs({ page, page_size: pageSize, q })}`,
+  // ── Admin: gifts ──
+  async adminGifts(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<GiftPageDto> {
+    const { data } = await http.get<GiftPageDto>(
+      `${endpoints.adminMarketingGifts}${qs({ page, page_size: pageSize, q })}`,
       { signal },
     )
     return data
   },
-  async createTask(body: RewardTaskWriteBody): Promise<number> {
-    const { data } = await http.post<RewardTaskIdDto>(endpoints.adminRewardTasks, body)
-    return data.task.id
+  async createGift(body: GiftWriteBody): Promise<number> {
+    const { data } = await http.post<{ id: number }>(endpoints.adminMarketingGifts, body)
+    return data.id
   },
-  async updateTask(id: number, body: RewardTaskWriteBody): Promise<void> {
-    await http.patch(endpoints.adminRewardTask(id), body)
+  async updateGift(id: number, body: GiftWriteBody): Promise<void> {
+    await http.patch(endpoints.adminMarketingGift(id), body)
+  },
+  async deleteGift(id: number): Promise<void> {
+    await http.delete(endpoints.adminMarketingGift(id))
+  },
+
+  // ── Admin: tasks ──
+  async adminTasks(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<MarketingTaskPageDto> {
+    const { data } = await http.get<MarketingTaskPageDto>(
+      `${endpoints.adminMarketingTasks}${qs({ page, page_size: pageSize, q })}`,
+      { signal },
+    )
+    return data
+  },
+  async createTask(body: MarketingTaskWriteBody): Promise<number> {
+    const { data } = await http.post<{ id: number }>(endpoints.adminMarketingTasks, body)
+    return data.id
+  },
+  async updateTask(id: number, body: MarketingTaskWriteBody): Promise<void> {
+    await http.patch(endpoints.adminMarketingTask(id), body)
   },
   async deleteTask(id: number): Promise<void> {
-    await http.delete(endpoints.adminRewardTask(id))
+    await http.delete(endpoints.adminMarketingTask(id))
   },
 
-  // ── 管理面:奖励项 ──
-  async adminItems(page = 1, pageSize = 50, signal?: AbortSignal, q?: string): Promise<RewardItemPageDto> {
-    const { data } = await http.get<RewardItemPageDto>(
-      `${endpoints.adminRewardItems}${qs({ page, page_size: pageSize, q })}`,
+  // ── Admin: activities ──
+  async adminActivities(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<MarketingActivityPageDto> {
+    const { data } = await http.get<MarketingActivityPageDto>(
+      `${endpoints.adminMarketingActivities}${qs({ page, page_size: pageSize, q })}`,
       { signal },
     )
     return data
   },
-  async createItem(body: RewardItemWriteBody): Promise<number> {
-    const { data } = await http.post<RewardItemIdDto>(endpoints.adminRewardItems, body)
-    return data.item.id
+  async createActivity(body: MarketingActivityWriteBody): Promise<number> {
+    const { data } = await http.post<{ id: number }>(endpoints.adminMarketingActivities, body)
+    return data.id
   },
-  async updateItem(id: number, body: RewardItemWriteBody): Promise<void> {
-    await http.patch(endpoints.adminRewardItem(id), body)
+  async updateActivity(id: number, body: MarketingActivityWriteBody): Promise<void> {
+    await http.patch(endpoints.adminMarketingActivity(id), body)
   },
-  async deleteItem(id: number): Promise<void> {
-    await http.delete(endpoints.adminRewardItem(id))
+  async deleteActivity(id: number): Promise<void> {
+    await http.delete(endpoints.adminMarketingActivity(id))
   },
 
-  // ── 管理面:门槛 ──
-  async adminGates(page = 1, pageSize = 50, signal?: AbortSignal, q?: string): Promise<RewardGatePageDto> {
-    const { data } = await http.get<RewardGatePageDto>(
-      `${endpoints.adminRewardGates}${qs({ page, page_size: pageSize, q })}`,
+  // ── Admin: gift-code batches / items ──
+  async adminCodeBatches(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<GiftCodeBatchPageDto> {
+    const { data } = await http.get<GiftCodeBatchPageDto>(
+      `${endpoints.adminMarketingCodes}${qs({ page, page_size: pageSize, q })}`,
       { signal },
     )
     return data
   },
-  async createGate(body: RewardGateWriteBody): Promise<number> {
-    const { data } = await http.post<RewardGateIdDto>(endpoints.adminRewardGates, body)
-    return data.gate.id
+  /** Plaintext codes are returned only in this create response. */
+  async createCodeBatch(body: GiftCodeBatchCreateBody): Promise<GiftCodeBatchCreateDto> {
+    const { data } = await http.post<GiftCodeBatchCreateDto>(endpoints.adminMarketingCodes, body)
+    return data
   },
-  async updateGate(id: number, body: RewardGateWriteBody): Promise<void> {
-    await http.patch(endpoints.adminRewardGate(id), body)
+  async updateCodeBatch(id: number, isActive: boolean): Promise<void> {
+    await http.patch(endpoints.adminMarketingCode(id), { is_active: isActive })
   },
-  async deleteGate(id: number): Promise<void> {
-    await http.delete(endpoints.adminRewardGate(id))
+  async deleteCodeBatch(id: number): Promise<void> {
+    await http.delete(endpoints.adminMarketingCode(id))
   },
-
-  // ── 管理面:投放 ──
-  async adminDrops(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<RewardDropPageDto> {
-    const { data } = await http.get<RewardDropPageDto>(
-      `${endpoints.adminRewardDrops}${qs({ page, page_size: pageSize, q })}`,
+  async codeItems(batchId: number, page = 1, pageSize = 20, signal?: AbortSignal): Promise<GiftCodeItemPageDto> {
+    const { data } = await http.get<GiftCodeItemPageDto>(
+      `${endpoints.adminMarketingCodeItems(batchId)}${qs({ page, page_size: pageSize })}`,
       { signal },
     )
     return data
   },
-  async createDrop(body: RewardDropWriteBody): Promise<number> {
-    const { data } = await http.post<RewardDropIdDto>(endpoints.adminRewardDrops, body)
-    return data.drop.id
+  async revealCode(itemId: number): Promise<GiftCodeRevealDto> {
+    const { data } = await http.get<GiftCodeRevealDto>(endpoints.adminMarketingCodeItemReveal(itemId))
+    return data
   },
-  async updateDrop(id: number, body: RewardDropWriteBody): Promise<void> {
-    await http.patch(endpoints.adminRewardDrop(id), body)
-  },
-  async deleteDrop(id: number): Promise<void> {
-    await http.delete(endpoints.adminRewardDrop(id))
+  async codeClaims(itemId: number, page = 1, pageSize = 20, signal?: AbortSignal): Promise<GiftCodeClaimPageDto> {
+    const { data } = await http.get<GiftCodeClaimPageDto>(
+      `${endpoints.adminMarketingCodeItemClaims(itemId)}${qs({ page, page_size: pageSize })}`,
+      { signal },
+    )
+    return data
   },
 
-  // ── 管理面:选项/台账 ──
-  async modelOptions(signal?: AbortSignal): Promise<RewardModelOptionDto[]> {
-    const { data } = await http.get<RewardModelOptionListDto>(endpoints.adminRewardModelOptions, { signal })
-    return data.data
-  },
-  async adminClaims(page = 1, pageSize = 20, signal?: AbortSignal): Promise<RewardClaimPageDto> {
-    const { data } = await http.get<RewardClaimPageDto>(
-      `${endpoints.adminRewardClaims}${qs({ page, page_size: pageSize })}`,
+  // ── Admin: ledgers ──
+  async adminClaims(page = 1, pageSize = 20, signal?: AbortSignal): Promise<MarketingClaimPageDto> {
+    const { data } = await http.get<MarketingClaimPageDto>(
+      `${endpoints.adminMarketingClaims}${qs({ page, page_size: pageSize })}`,
       { signal },
     )
     return data
   },
   async adminCards(page = 1, pageSize = 20, signal?: AbortSignal): Promise<QuotaCardPageDto> {
     const { data } = await http.get<QuotaCardPageDto>(
-      `${endpoints.adminRewardCards}${qs({ page, page_size: pageSize })}`,
+      `${endpoints.adminMarketingCards}${qs({ page, page_size: pageSize })}`,
       { signal },
     )
     return data
   },
 }
-
-export type { RewardGateDto, RewardItemDto }

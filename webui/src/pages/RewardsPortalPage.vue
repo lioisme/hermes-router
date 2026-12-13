@@ -1,49 +1,47 @@
 <script setup lang="ts">
 /**
- * 奖励中心门户页(WO-162 建域;WO-165 原子条件 + 投放)。
- *
- * 任务卡 = 原子条件事实 + 进度;投放卡 = 门槛事实 + 直接领取;
- * 额度卡 = 列表 + 详情。零轮询;领取成功后按需重取。
+ * Activity center: claim activities, redeem gift codes, review claims and
+ * quota cards. No polling; claims re-fetch on demand.
  */
-import { CheckCircle2, Gift, Inbox, KeyRound, TriangleAlert } from 'lucide'
+import { Gift, Inbox, KeyRound, Ticket, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { computed, reactive, ref, watch } from 'vue'
 import {
   rewardsApi,
   type QuotaCardDto,
+  type RewardActivityDto,
   type RewardCardDetailDto,
-  type RewardDropDto,
-  type RewardFailedGateDto,
-  type RewardGateProgressDto,
-  type RewardTaskDto,
+  type RewardCodeRedeemResultDto,
+  type RewardConditionDto,
+  type RewardFailedTaskDto,
+  type RewardIssueDto,
 } from '@/api'
 import { t, type MessageKey } from '@/locales'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { formatNumber, formatUsd } from '@/lib/money'
 import { formatDateTime, EMPTY_VALUE } from '@/lib/format'
 import { DIALOG_WIDTH } from '@/lib/dialog'
-import { rewardErrorDetail, rewardFailedGates } from '@/lib/domain/marketing'
+import { rewardErrorDetail, rewardFailedTasks } from '@/lib/domain/marketing'
 import { notifyFromApiError, notifySuccess } from '@/lib/notify'
 import { oauthApi } from '@/oauth/api'
 import { useUiStore } from '@/stores/ui'
 import {
+  ActivityCard,
   CardSkeleton,
   KvRow,
   LoadingOverlay,
-  RewardDropCard,
-  RewardGatesDialog,
   PageHeader,
   PagerBar,
   QuotaCardsTable,
-  StatCards,
+  RewardGatesDialog,
   StackTable,
+  StatCards,
   TablePanelSkeleton,
 } from '@/lib/components'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Card,
-  CardAction,
   CardContent,
   CardHeader,
   CardTitle,
@@ -51,10 +49,13 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -68,11 +69,8 @@ import { COL } from '@/lib/columns'
 
 const ui = useUiStore()
 
-const tasksHandle = useAsyncData(signal => rewardsApi.tasks(signal))
-const tasks = computed(() => tasksHandle.data.value ?? [])
-
-const dropsHandle = useAsyncData(signal => rewardsApi.drops(signal))
-const drops = computed(() => dropsHandle.data.value ?? [])
+const activitiesHandle = useAsyncData(signal => rewardsApi.activities(signal))
+const activities = computed(() => activitiesHandle.data.value ?? [])
 
 const cardPage = ref(1)
 const cardPageSize = computed({
@@ -86,11 +84,19 @@ const cardsHandle = useAsyncData(
 const cards = computed(() => cardsHandle.data.value?.data ?? [])
 const cardsTotal = computed(() => cardsHandle.data.value?.total ?? 0)
 
+const issuePage = ref(1)
+const issuesHandle = useAsyncData(
+  signal => rewardsApi.issues(issuePage.value, ui.listPageSize, signal),
+  { arrayKey: 'data', queryKey: ['rewards', 'issues', issuePage.value, ui.listPageSize] },
+)
+const issues = computed(() => issuesHandle.data.value?.data ?? [])
+const issuesTotal = computed(() => issuesHandle.data.value?.total ?? 0)
+
 const stats = computed(() => {
   const active = cards.value.filter(c => c.status === 'active')
   const remaining = active.reduce((n, c) => n + c.tokens_remaining, 0)
-  const claimable = tasks.value.filter(x => x.claimable).length + drops.value.filter(x => x.claimable).length
-  const claimed = tasks.value.filter(x => x.claimed).length + drops.value.filter(x => x.claimed).length
+  const claimable = activities.value.filter(a => a.claimable).length
+  const claimed = activities.value.filter(a => a.claimed).length
   return [
     { label: t('rewards.stats.cards'), value: String(active.length) },
     { label: t('rewards.stats.remaining'), value: formatNumber(remaining) },
@@ -100,21 +106,19 @@ const stats = computed(() => {
 })
 
 const claiming = ref<number | null>(null)
-const claimingDrop = ref<number | null>(null)
-/** 全局领取单飞:任一任务/投放领取中,其余领取入口一律禁用。 */
-const claimBusy = computed(() => claiming.value !== null || claimingDrop.value !== null)
-const dropState = reactive<Record<number, 'idle' | 'opening' | 'revealed'>>({})
-const dropAwarded = reactive<Record<number, number>>({})
-// 业主令①:服务端重取后若该投放已恢复可领(跨业务日/每日多份),揭示面必须
-// 复位,否则「已领取」会压住新一日的可领态。
-watch(drops, (rows) => {
-  for (const d of rows) {
-    if (d.claimable && !d.claimed && dropState[d.id] === 'revealed') dropState[d.id] = 'idle'
+const claimStates = reactive<Record<number, 'idle' | 'opening' | 'revealed'>>({})
+const awarded = reactive<Record<number, number>>({})
+const claimBusy = computed(() => claiming.value !== null)
+
+// Clear the reveal face once the server says the activity is claimable again.
+watch(activities, (rows) => {
+  for (const a of rows) {
+    if (a.claimable && !a.claimed && claimStates[a.id] === 'revealed') claimStates[a.id] = 'idle'
   }
 })
+
 const reauthBusy = ref(false)
 
-/** 绑定令牌失效/不可解时：直接重新走 GitHub 登录，而不是展示令牌或报错。 */
 async function reauthGithub() {
   if (reauthBusy.value) return
   reauthBusy.value = true
@@ -130,81 +134,91 @@ async function reauthGithub() {
   }
 }
 
-/** 门槛详情对话框:任务/投放卡只留入口,条目不再铺在视图里。 */
-const gatesOpen = ref(false)
-const gatesTitle = ref('')
-const gatesConditions = ref<RewardGateProgressDto[]>([])
+const tasksOpen = ref(false)
+const tasksTitle = ref('')
+const tasksConditions = ref<RewardConditionDto[]>([])
 
-function openGates(title: string, gates: RewardGateProgressDto[]) {
-  gatesTitle.value = title
-  gatesConditions.value = gates
-  gatesOpen.value = true
+function openTasks(title: string, tasks: RewardConditionDto[]) {
+  tasksTitle.value = title
+  tasksConditions.value = tasks
+  tasksOpen.value = true
 }
 
-/** 领取失败的具体原因(422 `failed_gates` / 后端 message),不再只弹通用文案。 */
-const claimFailure = ref<{ message: string, gates: RewardFailedGateDto[] } | null>(null)
+const claimFailure = ref<{ message: string, tasks: RewardFailedTaskDto[] } | null>(null)
 
 function reportClaimFailure(e: unknown) {
   notifyFromApiError(e)
-  const gates = rewardFailedGates(e)
+  const failed = rewardFailedTasks(e)
   const detail = rewardErrorDetail(e)
-  if (gates.length || detail?.message) {
-    claimFailure.value = { message: detail?.message ?? '', gates }
+  if (failed.length || detail?.message) {
+    claimFailure.value = { message: detail?.message ?? '', tasks: failed }
   }
 }
 
-function taskTitle(task: RewardTaskDto): string {
-  return task.title || task.code
+function needsBindingToken(activity: RewardActivityDto): boolean {
+  return activity.tasks.some(x => x.action === 'binding_token')
 }
 
-function needsBindingToken(task: RewardTaskDto): boolean {
-  return task.gates.some(c => c.action === 'binding_token')
-}
-
-function progressPct(task: RewardTaskDto): number {
-  const target = task.progress.target ?? 0
+function progressPct(activity: RewardActivityDto): number {
+  const target = activity.progress.target ?? 0
   if (target <= 0) return 0
-  return Math.min(100, Math.round((task.progress.current / target) * 100))
+  return Math.min(100, Math.round((activity.progress.current / target) * 100))
 }
 
-async function claim(task: RewardTaskDto) {
+async function claim(activity: RewardActivityDto) {
   if (claimBusy.value) return
-  claiming.value = task.id
+  claiming.value = activity.id
+  claimStates[activity.id] = 'opening'
   try {
-    const out = await rewardsApi.claim(task.id)
-    notifySuccess('rewards.claimSuccess', { cards: String(out.cards.length) })
-    await Promise.all([tasksHandle.run(), cardsHandle.run()])
+    const out = await rewardsApi.claimActivity(activity.id)
+    awarded[activity.id] = out.gift.kind === 'balance'
+      ? (out.balance_micros ?? 0)
+      : (out.cards[0]?.tokens_total ?? out.gift.tokens ?? 0)
+    claimStates[activity.id] = 'revealed'
+    notifySuccess('rewards.claimSuccess')
+    void Promise.all([activitiesHandle.run(), cardsHandle.run(), issuesHandle.run()])
   } catch (e) {
+    claimStates[activity.id] = 'idle'
     reportClaimFailure(e)
   } finally {
     claiming.value = null
   }
 }
 
-async function claimDrop(drop: RewardDropDto) {
-  if (claimBusy.value) return
-  claimingDrop.value = drop.id
-  dropState[drop.id] = 'opening'
+// ─── Gift-code redemption ───────────────────────────────────────────────────
+const redeemCode = ref('')
+const redeemBusy = ref(false)
+const redeemResult = ref<RewardCodeRedeemResultDto | null>(null)
+
+async function submitRedeem() {
+  const code = redeemCode.value.trim()
+  if (!code || redeemBusy.value) return
+  redeemBusy.value = true
   try {
-    const out = await rewardsApi.claimDrop(drop.id)
-    dropAwarded[drop.id] = out.cards.reduce((sum, c) => sum + c.tokens_total, 0)
-    dropState[drop.id] = 'revealed'
-    notifySuccess('rewards.drops.claimSuccess', { cards: String(out.cards.length) })
-    // 已领取态保持揭示面(不再 900ms 翻回);刷新只更新库存/可领性。
-    void Promise.all([dropsHandle.run(), cardsHandle.run()])
+    const out = await rewardsApi.redeemCode(code)
+    redeemResult.value = out
+    notifySuccess('rewards.redeemSuccess', { title: out.gift.title || out.gift.code })
+    redeemCode.value = ''
+    await Promise.all([cardsHandle.run(), issuesHandle.run()])
   } catch (e) {
-    dropState[drop.id] = 'idle'
-    reportClaimFailure(e)
+    notifyFromApiError(e)
   } finally {
-    claimingDrop.value = null
+    redeemBusy.value = false
   }
 }
 
+function redeemedValue(): string {
+  const gift = redeemResult.value?.gift
+  if (!gift) return ''
+  if (gift.kind === 'balance') return formatUsd((redeemResult.value?.balance_micros ?? 0) / 1_000_000)
+  return `${formatNumber(redeemResult.value?.cards[0]?.tokens_total ?? gift.tokens ?? 0)} Token`
+}
+
+// ─── Quota card detail ──────────────────────────────────────────────────────
 const detailOpen = ref(false)
 const detail = ref<RewardCardDetailDto | null>(null)
 const detailBusy = ref(false)
 
-/** 状态词表(静态映射:动态键禁裸拼) */
 const STATUS_KEY: Record<QuotaCardDto['status'], MessageKey> = {
   active: 'rewards.status.active',
   exhausted: 'rewards.status.exhausted',
@@ -227,159 +241,197 @@ async function openCard(card: QuotaCardDto) {
 }
 
 const usageRows = computed(() => detail.value?.usage ?? [])
+
+const ISSUE_STATUS_KEY: Record<string, MessageKey> = {
+  pending: 'rewards.issueStatus.pending',
+  issued: 'rewards.issueStatus.issued',
+  failed: 'rewards.issueStatus.failed',
+}
+
+function issueStatusText(row: RewardIssueDto): string {
+  const key = ISSUE_STATUS_KEY[row.status]
+  return key ? t(key) : row.status
+}
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <PageHeader
-      :title="t('rewards.title')"
-      :subtitle="t('rewards.subtitle')"
-    />
+    <PageHeader :title="t('rewards.title')" :subtitle="t('rewards.subtitle')" />
 
     <StatCards
       :items="stats"
-      :loading="tasksHandle.phase.value === 'loading' || dropsHandle.phase.value === 'loading'"
+      :loading="activitiesHandle.phase.value === 'loading' || cardsHandle.phase.value === 'loading'"
       :skeleton-count="stats.length || 4"
     />
 
     <Card>
       <CardHeader>
-        <CardTitle>{{ t('rewards.tasksTitle') }}</CardTitle>
+        <CardTitle>{{ t('rewards.activitiesTitle') }}</CardTitle>
       </CardHeader>
       <CardContent>
         <div class="relative">
           <div
-            v-if="tasksHandle.phase.value === 'loading'"
+            v-if="activitiesHandle.phase.value === 'loading'"
             class="grid gap-4 @min-stack/main:grid-cols-2 @5xl/main:grid-cols-3"
           >
             <CardSkeleton v-for="i in 6" :key="i" :rows="3" />
           </div>
-          <Empty v-else-if="tasksHandle.error.value" class="py-10">
+          <Empty v-else-if="activitiesHandle.error.value" class="py-10">
             <EmptyHeader>
               <EmptyMedia variant="icon"><MorphIcon :icon="TriangleAlert" reducedMotion="user" /></EmptyMedia>
               <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
             </EmptyHeader>
           </Empty>
-          <Empty v-else-if="tasks.length === 0" class="py-10">
+          <Empty v-else-if="activities.length === 0" class="py-10">
             <EmptyHeader>
               <EmptyMedia variant="icon"><MorphIcon :icon="Inbox" reducedMotion="user" /></EmptyMedia>
-              <EmptyTitle>{{ t('rewards.tasksEmpty') }}</EmptyTitle>
+              <EmptyTitle>{{ t('rewards.activitiesEmpty') }}</EmptyTitle>
             </EmptyHeader>
           </Empty>
           <div v-else class="grid gap-4 @min-stack/main:grid-cols-2 @5xl/main:grid-cols-3">
-            <Card v-for="task in tasks" :key="task.id" class="@container/card">
-              <CardHeader>
-                <CardTitle class="leading-snug">{{ taskTitle(task) }}</CardTitle>
-                <CardAction>
-                  <Badge v-if="task.claimed" variant="secondary">
-                    <MorphIcon :icon="CheckCircle2" reducedMotion="user" data-icon="inline-start" />
-                    {{ t('rewards.claimed') }}
-                  </Badge>
-                  <Badge v-else-if="task.claimable" variant="default">
-                    {{ t('rewards.claimable') }}
-                  </Badge>
-                </CardAction>
-              </CardHeader>
-              <CardContent class="flex flex-col gap-3">
-                <div class="flex flex-col gap-1">
-                  <KvRow :label="t('rewards.progressLabel')">
-                    <span class="tabular-nums">
-                      {{ formatNumber(task.progress.current) }} / {{ formatNumber(task.progress.target ?? 0) }}
-                    </span>
-                  </KvRow>
-                  <Progress :model-value="progressPct(task)" class="h-1.5" />
-                </div>
-                <div v-if="task.daily_limit" class="text-xs text-muted-foreground tabular-nums">
-                  {{ t('rewards.dailyProgress', { used: String(task.claimed_today), limit: String(task.daily_limit) }) }}
-                </div>
-                <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <MorphIcon :icon="Gift" reducedMotion="user" data-icon="inline-start" />
-                  <template v-for="item in task.rewards" :key="item.id">
-                    <Badge variant="outline">
-                      {{ item.title || t('marketing.unnamedReward') }}
-                    </Badge>
-                    <Badge variant="outline">{{ t('rewards.rewardQuota', { tokens: formatNumber(item.tokens) }) }}</Badge>
-                    <Badge variant="outline">
-                      {{ item.valid_days > 0 ? t('rewards.rewardDays', { days: String(item.valid_days) }) : t('rewards.rewardNoExpiry') }}
-                    </Badge>
-                    <Badge v-if="item.stock_remaining !== null" variant="outline">
-                      {{ t('rewards.stockRemaining', { n: String(item.stock_remaining) }) }}
-                    </Badge>
-                  </template>
-                </div>
-                <div class="flex items-center justify-end gap-2">
-                  <Button
-                    v-if="task.gates.length"
-                    variant="ghost"
-                    size="sm"
-                    data-testid="reward-task-gates"
-                    @click="openGates(taskTitle(task), task.gates)"
-                  >
-                    {{ t('rewards.viewGates', { n: String(task.gates.length) }) }}
-                  </Button>
-                  <span
-                    v-if="task.verification_required && !task.claimed"
-                    class="text-xs text-muted-foreground"
-                  >
-                    {{ t('rewards.verifyOnClaim') }}
-                  </span>
-                  <Button
-                    v-if="needsBindingToken(task) && !task.claimed"
-                    variant="ghost"
-                    size="sm"
-                    :disabled="reauthBusy"
-                    @click="reauthGithub"
-                  >
-                    <MorphIcon :icon="KeyRound" reducedMotion="user" data-icon="inline-start" />
-                    {{ t('rewards.reauthGithub') }}
-                  </Button>
-                  <Button
-                    :disabled="task.claimed || !task.claimable || claimBusy"
-                    size="sm"
-                    @click="claim(task)"
-                  >
-                    {{ task.claimed ? t('rewards.claimed') : t('rewards.claim') }}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+            <div v-for="activity in activities" :key="activity.id" class="flex flex-col gap-2">
+              <ActivityCard
+                :activity="activity"
+                :state="claimStates[activity.id] ?? 'idle'"
+                :awarded="awarded[activity.id] ?? 0"
+                :disabled="claimBusy"
+                @claim="claim(activity)"
+                @view-tasks="openTasks(activity.title || activity.code, activity.tasks)"
+                @reauth="reauthGithub"
+              />
+              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge v-if="activity.popup" variant="secondary">{{ t('rewards.popupBadge') }}</Badge>
+                <span class="tabular-nums">{{ formatNumber(activity.progress.current) }} / {{ formatNumber(activity.progress.target ?? 0) }}</span>
+                <span v-if="activity.daily_limit" class="tabular-nums">
+                  {{ t('rewards.dailyProgress', { used: String(activity.claimed_today), limit: String(activity.daily_limit) }) }}
+                </span>
+                <span v-if="activity.verification_required && !activity.claimed">{{ t('rewards.verifyOnClaim') }}</span>
+              </div>
+              <Progress :model-value="progressPct(activity)" class="h-1.5" />
+              <div class="flex items-center justify-end gap-2">
+                <span v-if="needsBindingToken(activity) && !activity.claimed" class="text-xs text-muted-foreground">
+                  {{ t('rewards.bindingTokenHint') }}
+                </span>
+                <Button
+                  v-if="needsBindingToken(activity) && !activity.claimed"
+                  variant="ghost"
+                  size="sm"
+                  :disabled="reauthBusy"
+                  @click="reauthGithub"
+                >
+                  <MorphIcon :icon="KeyRound" reducedMotion="user" data-icon="inline-start" />
+                  {{ t('rewards.reauthGithub') }}
+                </Button>
+                <Button
+                  :disabled="activity.claimed || !activity.claimable || claimBusy"
+                  size="sm"
+                  @click="claim(activity)"
+                >
+                  {{ activity.claimed ? t('rewards.claimed') : t('rewards.claim') }}
+                </Button>
+              </div>
+            </div>
           </div>
-          <LoadingOverlay :active="tasksHandle.loadedOnce.value && tasksHandle.loading.value" />
+          <LoadingOverlay :active="activitiesHandle.loadedOnce.value && activitiesHandle.loading.value" />
         </div>
       </CardContent>
     </Card>
 
     <Card>
       <CardHeader>
-        <CardTitle>{{ t('rewards.drops.title') }}</CardTitle>
+        <CardTitle>{{ t('rewards.redeemTitle') }}</CardTitle>
       </CardHeader>
       <CardContent>
-        <div
-          v-if="dropsHandle.phase.value === 'loading'"
-          class="grid gap-4 @min-stack/main:grid-cols-2 @5xl/main:grid-cols-3"
-        >
-          <CardSkeleton v-for="i in 3" :key="i" :rows="3" />
+        <form class="flex flex-wrap items-end gap-2" novalidate @submit.prevent="submitRedeem">
+          <div class="flex w-full max-w-sm flex-col gap-2">
+            <FieldLabel for="rewards-redeem-code">{{ t('rewards.redeemPlaceholder') }}</FieldLabel>
+            <Input
+              id="rewards-redeem-code"
+              v-model="redeemCode"
+              :placeholder="t('rewards.redeemPlaceholder')"
+              autocomplete="off"
+              class="font-mono"
+              data-testid="rewards-redeem-input"
+            />
+          </div>
+          <Button
+            type="submit"
+            data-testid="rewards-redeem-submit"
+            :disabled="redeemBusy || !redeemCode.trim()"
+          >
+            {{ t('rewards.redeemAction') }}
+          </Button>
+        </form>
+        <div v-if="redeemResult" class="mt-4 flex flex-wrap items-center gap-2 text-sm" data-testid="rewards-redeem-result">
+          <Badge variant="secondary"><MorphIcon :icon="Ticket" reducedMotion="user" data-icon="inline-start" />{{ redeemResult.gift.title || redeemResult.gift.code }}</Badge>
+          <span class="tabular-nums">{{ redeemedValue() }}</span>
+          <span v-if="redeemResult.gift.valid_days > 0" class="text-muted-foreground">{{ t('rewards.rewardDays', { days: String(redeemResult.gift.valid_days) }) }}</span>
         </div>
-        <Empty v-else-if="drops.length === 0" class="py-10">
-          <EmptyHeader>
-            <EmptyMedia variant="icon"><MorphIcon :icon="Gift" reducedMotion="user" /></EmptyMedia>
-            <EmptyTitle>{{ t('rewards.drops.empty') }}</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-        <div v-else class="grid gap-4 @min-stack/main:grid-cols-2 @5xl/main:grid-cols-3">
-          <RewardDropCard
-            v-for="drop in drops"
-            :key="drop.id"
-            :drop="drop"
-            :state="dropState[drop.id] ?? 'idle'"
-            :awarded="dropAwarded[drop.id] ?? 0"
-            :disabled="claimBusy"
-            @claim="claimDrop(drop)"
-            @view-gates="openGates(drop.title || drop.code, drop.gates)"
-            @reauth="reauthGithub"
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader>
+        <CardTitle>{{ t('rewards.issuesTitle') }}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div class="relative">
+          <TablePanelSkeleton
+            v-if="issuesHandle.phase.value === 'loading'"
+            bare
+            :gap="0"
+            :rows="ui.listPageSize"
+            :toolbar="false"
           />
+          <Empty v-else-if="issuesHandle.error.value" class="py-10">
+            <EmptyHeader>
+              <EmptyMedia variant="icon"><MorphIcon :icon="TriangleAlert" reducedMotion="user" /></EmptyMedia>
+              <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+          <Empty v-else-if="issues.length === 0" class="py-10">
+            <EmptyHeader>
+              <EmptyMedia variant="icon"><MorphIcon :icon="Inbox" reducedMotion="user" /></EmptyMedia>
+              <EmptyTitle>{{ t('rewards.issuesEmpty') }}</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+          <template v-else>
+            <StackTable :caption="t('rewards.issuesTitle')">
+              <TableHeader>
+                <TableRow>
+                  <TableHead :class="COL.text.cls" data-col-display="identity">{{ t('rewards.colSource') }}</TableHead>
+                  <TableHead :class="COL.text.cls">{{ t('rewards.colGift') }}</TableHead>
+                  <TableHead :class="COL.badge.cls">{{ t('rewards.colStatus') }}</TableHead>
+                  <TableHead :class="COL.datetime.cls">{{ t('rewards.colIssuedAt') }}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableRow v-for="row in issues" :key="row.id">
+                  <TableCell :class="COL.text.cls">
+                    <Badge variant="outline">
+                      {{ row.source === 'activity' ? t('rewards.sourceActivity') : t('rewards.sourceCode') }}
+                    </Badge>
+                  </TableCell>
+                  <TableCell :class="COL.text.cls"><span class="break-all">#{{ row.gift_id }}</span></TableCell>
+                  <TableCell :class="COL.badge.cls">
+                    <Badge :variant="row.status === 'issued' ? 'default' : row.status === 'failed' ? 'destructive' : 'secondary'">
+                      {{ issueStatusText(row) }}
+                    </Badge>
+                  </TableCell>
+                  <TableCell :class="COL.datetime.cls">{{ formatDateTime(row.issued_at || row.created_at) }}</TableCell>
+                </TableRow>
+              </TableBody>
+            </StackTable>
+            <PagerBar
+              class="mt-4"
+              :page="issuePage"
+              :page-size="ui.listPageSize"
+              :total="issuesTotal"
+              @update:page="(p: number) => { issuePage = p; void issuesHandle.run() }"
+            />
+          </template>
+          <LoadingOverlay :active="issuesHandle.loadedOnce.value && issuesHandle.loading.value" />
         </div>
-        <LoadingOverlay :active="dropsHandle.loadedOnce.value && dropsHandle.loading.value" />
       </CardContent>
     </Card>
 
@@ -476,9 +528,9 @@ const usageRows = computed(() => detail.value?.usage ?? [])
     </Dialog>
 
     <RewardGatesDialog
-      v-model:open="gatesOpen"
-      :title="gatesTitle"
-      :gates="gatesConditions"
+      v-model:open="tasksOpen"
+      :title="tasksTitle"
+      :gates="tasksConditions"
     />
 
     <Dialog
@@ -491,23 +543,26 @@ const usageRows = computed(() => detail.value?.usage ?? [])
         </DialogHeader>
         <div v-if="claimFailure" class="flex flex-col gap-3 text-sm">
           <p v-if="claimFailure.message" class="text-muted-foreground">{{ claimFailure.message }}</p>
-          <div v-if="claimFailure.gates.length" class="flex flex-col gap-2">
-            <div class="font-medium">{{ t('rewards.unmetGates') }}</div>
+          <div v-if="claimFailure.tasks.length" class="flex flex-col gap-2">
+            <div class="font-medium">{{ t('rewards.unmetTasks') }}</div>
             <ul class="flex flex-col gap-2">
               <li
-                v-for="gate in claimFailure.gates"
-                :key="gate.id"
+                v-for="task in claimFailure.tasks"
+                :key="task.id"
                 class="flex flex-col gap-0.5 rounded-md border px-3 py-2"
               >
-                <span class="font-medium">{{ gate.title || gate.code }}</span>
-                <span v-if="gate.description" class="text-xs text-muted-foreground">{{ gate.description }}</span>
+                <span class="font-medium">{{ task.title || task.code }}</span>
+                <span v-if="task.description" class="text-xs text-muted-foreground">{{ task.description }}</span>
                 <span class="text-xs text-muted-foreground tabular-nums">
-                  {{ gate.progress.known ? `${gate.progress.current}/${gate.progress.target ?? 0}` : t('rewards.progressUnknown') }}
+                  {{ task.progress.known ? `${task.progress.current}/${task.progress.target ?? 0}` : t('rewards.progressUnknown') }}
                 </span>
               </li>
             </ul>
           </div>
         </div>
+        <DialogFooter>
+          <Button @click="claimFailure = null">{{ t('common.confirm') }}</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   </div>

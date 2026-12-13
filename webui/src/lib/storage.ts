@@ -41,10 +41,10 @@ export const STORAGE_KEYS = {
    */
   brand: 'hermes-router:brand',
   /**
-   * 左下角奖励投放卡已手动关闭的 `drop.code` 集合(JSON 数组)。
-   * 仅影响 dock 显示,不影响 `/rewards` 奖励中心的投放区。
+   * Popup activities dismissed locally: `activity.code → business-day expiry`.
+   * Only affects the dock; `/rewards` still shows every popup activity.
    */
-  dismissedDrops: 'hermes-router:rewards:dismissed-drops',
+  dismissedActivities: 'hermes-router:rewards:dismissed-activities',
 } as const
 
 /** 旧命名空间只在新值落盘后删除；现有新值优先，存储不可用时保留旧值。 */

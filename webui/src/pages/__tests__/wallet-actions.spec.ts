@@ -14,6 +14,7 @@ import zh from '@/locales/zh'
  *  - 启用态 ⇒ 按钮可点、hint 不渲染。
  */
 const entry = vi.hoisted(() => ({ topup: true, withdraw: true }))
+const push = vi.hoisted(() => vi.fn())
 
 vi.mock('@/stores/public-config', () => ({
   usePublicConfigStore: () => ({
@@ -33,7 +34,7 @@ vi.mock('@/stores/ui', () => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }))
 
 vi.mock('@/lib/notify', () => ({
@@ -78,6 +79,16 @@ describe('WalletPage 余额卡双按钮 (AMERICIUM D3 令③)', () => {
   beforeEach(() => {
     entry.topup = true
     entry.withdraw = true
+    push.mockClear()
+  })
+
+  it('gift-code redemption moved out: wallet links to the activity center', async () => {
+    const wrapper = await mountWallet()
+    expect(wrapper.find('[data-testid="wallet-redeem-input"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="wallet-redeem-qr"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="wallet-redeem-link"]').trigger('click')
+    expect(push).toHaveBeenCalledWith('/rewards')
+    wrapper.unmount()
   })
 
   it('词面 = 充值 / 提现;弹层标题保留「申请提现」', async () => {

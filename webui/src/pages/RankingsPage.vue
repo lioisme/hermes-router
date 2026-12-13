@@ -23,12 +23,10 @@ import { gatewayApi } from '@/api'
 import type { AnalyticsRankBoard, AnalyticsGranularity, AnalyticsRankMetric } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
 import AuthShell from '@/components/layout/AuthShell.vue'
-import { FilterBar, PageHeader } from '@/lib/components'
+import { FilterBar, FilterSelect, PageHeader } from '@/lib/components'
 import { formatQty } from '@/lib/number'
-import { RangeToggle } from '@/lib/components'
 import { RankingBoard } from '@/lib/components'
 import { EcosystemMarquee } from '@/lib/components'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   Card,
   CardAction,
@@ -43,7 +41,7 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { CardSkeleton } from '@/lib/components'
-import { RANGE_ORDER, calendarRangeYmd, isRollingRange, rollingWindowEpoch, type RangeKey } from '@/lib/ranges'
+import { RANGE_LABEL, RANGE_ORDER, calendarRangeYmd, isRollingRange, rollingWindowEpoch, type RangeKey } from '@/lib/ranges'
 import { dayEndExclusiveEpoch, dayStartEpoch, usageTzOffset, usageTzTransitions, usageTzTransitionsEpoch } from '@/lib/domain/usage'
 import { t, type MessageKey } from '@/locales'
 
@@ -65,6 +63,8 @@ const range = ref<RangeKey>('30d')
  * 见任务书 §9 Q1 裁决)。
  */
 const metric = ref<AnalyticsRankMetric>('tokens')
+const rangeFilterOptions = computed(() => RANGES.map(key => ({ value: key, label: t(RANGE_LABEL[key]) })))
+const metricFilterOptions = computed(() => METRICS.map(opt => ({ value: opt.value, label: t(opt.label) })))
 
 /**
  * 档 → UTC epoch 秒区间(SILICON_V1 D4):
@@ -151,29 +151,21 @@ const modelBoard = computed(() => boards.value.find(b => b.dim === 'model'))
       <CardContent>
         <!-- MAGNESIUM_V1 D6:控制行 = FilterBar(筛选行唯一容器;移动档单列满宽) -->
         <FilterBar class="sm:gap-x-6">
-          <!-- 时间档 = `RangeToggle` 单源(SILICON_V1 D10.4;旧形态三处各写一份) -->
-          <RangeToggle
-            v-model="range"
-            :ranges="RANGES"
-            test-id-prefix="ranking-range"
+          <!-- 时间档 = 统一数据筛选器(FilterSelect) -->
+          <FilterSelect
+            :model-value="range"
+            :options="rangeFilterOptions"
+            :label="t('logs.filterDateRange')"
+            testid="ranking-range"
+            @update:model-value="(v) => { range = v as RangeKey }"
           />
-          <ToggleGroup
-            type="single"
-            size="sm"
-            class="gap-1"
+          <FilterSelect
             :model-value="metric"
-            @update:model-value="(v) => { if (v) metric = v as AnalyticsRankMetric }"
-          >
-            <ToggleGroupItem
-              v-for="opt in METRICS"
-              :key="opt.value"
-              :value="opt.value"
-              :data-testid="`ranking-metric-${opt.value}`"
-              class="px-2.5 py-1 text-xs"
-            >
-              {{ t(opt.label) }}
-            </ToggleGroupItem>
-          </ToggleGroup>
+            :options="metricFilterOptions"
+            :label="t('ranking.controlsTitle')"
+            testid="ranking-metric"
+            @update:model-value="(v) => { metric = v as AnalyticsRankMetric }"
+          />
         </FilterBar>
       </CardContent>
     </Card>

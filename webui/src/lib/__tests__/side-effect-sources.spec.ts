@@ -61,9 +61,9 @@ const REGISTERED: Array<{ file: string, kind: PatternKey, count: number, why: st
     why: '2.5s 自动关表:随 teardown() 清,且 teardown 在 onBeforeUnmount 里再兜一次',
   },
   { file: 'components/app/LoadingOverlay.vue', kind: 'timeout', count: 1, why: '250ms 延迟浮现是官方形态;watch 两分支都 clearTimeout,另有 onBeforeUnmount' },
-  { file: 'components/layout/RewardDropDock.vue', kind: 'timeout', count: 1, why: 'WO-166 令①:开卡揭示 900ms 后收起并重取;单枚 timer,onBeforeUnmount 清零' },
-  { file: 'components/layout/RewardDropDock.vue', kind: 'interval', count: 1, why: '奖励投放跨天/可见性重取计时;onBeforeUnmount clearInterval(5min 刷新,不做秒级倒计时)' },
-  { file: 'components/layout/RewardDropDock.vue', kind: 'listener', count: 1, why: 'visibilitychange 回前台重取;onBeforeUnmount removeEventListener' },
+  { file: 'components/layout/ActivityDock.vue', kind: 'timeout', count: 1, why: 'Activity claim reveal timer; onBeforeUnmount clears it' },
+  { file: 'components/layout/ActivityDock.vue', kind: 'interval', count: 1, why: 'Activity popup clock ticker; onBeforeUnmount clears it' },
+  { file: 'components/layout/ActivityDock.vue', kind: 'listener', count: 1, why: 'visibilitychange refreshes popup state; onBeforeUnmount removes it' },
   {
     file: 'components/app/UptimeBars.vue',
     kind: 'timeout',

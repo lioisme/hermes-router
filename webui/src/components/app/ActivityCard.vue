@@ -1,27 +1,26 @@
 <script setup lang="ts">
 /**
- * 奖励投放权益卡(WO-166 令①):真实卡面质感 + 点击开卡揭示。
+ * Activity reward card: real card texture + claim reveal.
  *
- * 唯一实现:左下角 dock(compact)与奖励中心投放区(tile)同件;
- * 状态机由父层驱动(idle → opening → revealed),本件只呈现 + 发 claim 事件。
- * v25:遍历展示全部奖励;未达成门槛时徽标只出「未达成/不可领取」。
- * 动效只在 `prefers-reduced-motion: no-preference` 下启用(3D 翻卡);
- * 减弱动效 = 淡入淡出 + 结果文字,零信息损失。
+ * One implementation serves the bottom-left dock (compact) and the activity
+ * center tile. The parent owns the state machine (idle → opening → revealed);
+ * this component only renders and emits claim.
  */
 import { computed } from 'vue'
 import { Check, Gift, KeyRound } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { t } from '@/locales'
 import { Button } from '@/components/ui/button'
-import { formatNumber } from '@/lib/money'
-import type { RewardDropDto } from '@/api'
+import { formatNumber, formatUsd } from '@/lib/money'
+import type { RewardActivityDto } from '@/api'
 
 const props = withDefaults(defineProps<{
-  drop: RewardDropDto
+  activity: RewardActivityDto
   variant?: 'dock' | 'tile'
   state?: 'idle' | 'opening' | 'revealed'
+  /** Awarded amount in the gift's own unit (micros for balance, tokens for tokens). */
   awarded?: number
-  /** 全局领取单飞:另一张卡领取中时,本卡只呈现不可点。 */
+  /** Global single-flight: while another claim runs this card only renders. */
   disabled?: boolean
 }>(), {
   variant: 'tile',
@@ -32,34 +31,51 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'claim'): void
-  (e: 'view-gates'): void
+  (e: 'view-tasks'): void
   (e: 'reauth'): void
 }>()
 
-const title = computed(() => {
-  const names = props.drop.rewards.map(r => r.title || t('marketing.unnamedReward'))
-  return props.drop.title || names.join(' + ') || props.drop.code
-})
-const totalTokens = computed(() => props.drop.rewards.reduce((n, r) => n + r.tokens, 0))
-const grantedTokens = computed(() => (props.awarded > 0 ? props.awarded : totalTokens.value))
-const serial = computed(() => props.drop.code.replace(/^dp_/, '').slice(-8).toUpperCase())
-const busy = computed(() => props.state !== 'idle')
-const claimable = computed(() => props.drop.claimable && !props.drop.claimed)
-const unmetGates = computed(() => props.drop.gates.filter(g => !g.passed))
-/** 领取时校验门槛（GitHub Star 等）：投放卡也要给出重新授权入口。 */
-const needsBindingToken = computed(() => props.drop.gates.some(g => g.action === 'binding_token'))
+const title = computed(() =>
+  props.activity.title || props.activity.gift?.title || props.activity.code)
 
-/** 徽标只表达真实状态:未达成门槛绝不显示「可领取」。 */
+const gift = computed(() => props.activity.gift)
+const isBalance = computed(() => gift.value?.kind === 'balance')
+const isTokens = computed(() => gift.value?.kind === 'tokens')
+
+const giftValue = computed(() => {
+  if (!gift.value) return '—'
+  if (isBalance.value) return formatUsd((gift.value.amount_micros ?? 0) / 1_000_000)
+  if (isTokens.value) return formatNumber(gift.value.tokens ?? 0)
+  return t('marketing.kindSubscriptionSoon')
+})
+
+const awardedText = computed(() => {
+  if (isBalance.value) return formatUsd((props.awarded || (gift.value?.amount_micros ?? 0)) / 1_000_000)
+  if (isTokens.value) return formatNumber(props.awarded || (gift.value?.tokens ?? 0))
+  return ''
+})
+
+const giftedModels = computed(() => (gift.value?.models ?? []).map(m => m.name).join(', '))
+
+const serial = computed(() => props.activity.code.replace(/^activity_/, '').slice(-8).toUpperCase())
+const busy = computed(() => props.state !== 'idle')
+const claimable = computed(() => props.activity.claimable && !props.activity.claimed)
+const unmetTasks = computed(() => props.activity.tasks.filter(x => !x.passed))
+/** Claim-time verification (e.g. GitHub star): offer re-authorization here too. */
+const needsBindingToken = computed(() => props.activity.tasks.some(x => x.action === 'binding_token'))
+
+/** Badge states never claim availability before tasks are met. */
 const statusText = computed(() => {
-  if (props.drop.claimed) return t('rewards.claimed')
-  if (props.drop.claimable) return t('rewards.claimable')
-  if (unmetGates.value.length) return t('rewards.gateUnmet')
+  if (props.activity.claimed) return t('rewards.claimed')
+  if (props.activity.claimable) return t('rewards.claimable')
+  if (unmetTasks.value.length) return t('rewards.taskUnmet')
   return t('rewards.unavailable')
 })
 
-function rewardValid(r: { valid_days: number }): string {
-  return r.valid_days > 0
-    ? t('rewards.rewardDays', { days: String(r.valid_days) })
+function validDays(): string {
+  const days = gift.value?.valid_days ?? 0
+  return days > 0
+    ? t('rewards.rewardDays', { days: String(days) })
     : t('rewards.rewardNoExpiry')
 }
 
@@ -78,7 +94,7 @@ function activate() {
       :class="[`reward-card--${variant}`, `is-${state}`]"
       :disabled="!claimable || busy || disabled"
       :aria-label="`${title}: ${t('rewards.claim')}`"
-      data-testid="reward-drop-card"
+      data-testid="activity-card"
       @click="activate"
     >
       <span class="reward-card__glow" aria-hidden="true" />
@@ -89,8 +105,9 @@ function activate() {
             <span class="reward-card__emblem">
               <MorphIcon :icon="Gift" reducedMotion="user" class="size-4" />
             </span>
-            <span class="reward-card__eyebrow">{{ t('rewards.drops.title') }}</span>
+            <span class="reward-card__eyebrow">{{ t('rewards.activityEyebrow') }}</span>
             <span class="reward-card__serial">{{ serial }}</span>
+            <span v-if="activity.popup" class="reward-card__popup">{{ t('rewards.popupBadge') }}</span>
           </span>
           <span
             v-if="!claimable"
@@ -100,25 +117,24 @@ function activate() {
           </span>
           <span class="reward-card__title">{{ title }}</span>
           <span class="reward-card__value">
-            <span class="tabular-nums">{{ formatNumber(totalTokens) }}</span>
-            <span class="reward-card__unit">Tokens</span>
+            <span class="tabular-nums">{{ giftValue }}</span>
+            <span v-if="isTokens" class="reward-card__unit">Tokens</span>
           </span>
           <span class="reward-card__rewards">
-            <span
-              v-for="r in drop.rewards"
-              :key="r.id"
-              class="reward-card__reward"
-            >
-              <span class="reward-card__reward-name">{{ r.title || t('marketing.unnamedReward') }}</span>
-              <span class="tabular-nums">{{ formatNumber(r.tokens) }}</span>
-              <span>{{ rewardValid(r) }}</span>
-              <span v-if="r.stock_remaining !== null">{{ t('rewards.stockRemaining', { n: String(r.stock_remaining) }) }}</span>
+            <span class="reward-card__reward">
+              <span class="reward-card__reward-name">{{ gift?.title || t('marketing.unnamedGift') }}</span>
+              <span>{{ validDays() }}</span>
+            </span>
+            <span v-if="giftedModels" class="reward-card__reward">
+              <span class="reward-card__reward-name">{{ t('marketing.colModels') }}</span>
+              <span>{{ giftedModels }}</span>
             </span>
           </span>
           <span class="mt-auto flex items-end justify-between gap-3">
             <span class="reward-card__meta">
-              <template v-if="drop.gates.length"> {{ t('rewards.gates') }} {{ drop.gates.length }}</template>
-              <template v-if="drop.verification_required && !drop.claimed"> · {{ t('rewards.verifyOnClaim') }}</template>
+              {{ t('rewards.taskProgress', { done: String(activity.progress.current), total: String(activity.progress.target ?? 0) }) }}
+              <template v-if="activity.daily_limit"> · {{ t('rewards.dailyProgress', { used: String(activity.claimed_today), limit: String(activity.daily_limit) }) }}</template>
+              <template v-if="activity.verification_required && !activity.claimed"> · {{ t('rewards.verifyOnClaim') }}</template>
             </span>
             <span class="reward-card__cta">{{ t('rewards.claim') }}</span>
           </span>
@@ -129,8 +145,8 @@ function activate() {
             <MorphIcon :icon="Check" reducedMotion="user" class="size-5" />
           </span>
           <span class="reward-card__back-title">{{ t('rewards.claimed') }}</span>
-          <span class="reward-card__back-value tabular-nums">+{{ formatNumber(grantedTokens) }}</span>
-          <span class="reward-card__unit">Tokens</span>
+          <span class="reward-card__back-value tabular-nums">{{ isBalance ? '' : '+' }}{{ awardedText }}</span>
+          <span v-if="isTokens" class="reward-card__unit">Tokens</span>
         </span>
       </span>
       <span
@@ -138,23 +154,22 @@ function activate() {
         aria-live="polite"
       >{{ state === 'revealed' ? t('rewards.claimed') : '' }}</span>
     </Button>
-    <!-- 门槛详情走对话框(卡外按钮,不把 button 嵌进 button)。 -->
     <Button
-      v-if="variant === 'tile' && drop.gates.length"
+      v-if="variant === 'tile' && activity.tasks.length"
       variant="ghost"
       size="sm"
       class="mt-2"
-      data-testid="reward-drop-gates"
-      @click="emit('view-gates')"
+      data-testid="activity-tasks"
+      @click="emit('view-tasks')"
     >
-      {{ t('rewards.viewGates', { n: String(drop.gates.length) }) }}
+      {{ t('rewards.viewTasks', { n: String(activity.tasks.length) }) }}
     </Button>
     <Button
-      v-if="variant === 'tile' && needsBindingToken && !drop.claimed"
+      v-if="variant === 'tile' && needsBindingToken && !activity.claimed"
       variant="ghost"
       size="sm"
       class="mt-2"
-      data-testid="reward-drop-reauth"
+      data-testid="activity-reauth"
       @click="emit('reauth')"
     >
       <MorphIcon :icon="KeyRound" reducedMotion="user" data-icon="inline-start" />
@@ -167,12 +182,10 @@ function activate() {
 .reward-card {
   --card-foil: color-mix(in oklch, var(--primary) 72%, white 28%);
   --card-deep: color-mix(in oklch, var(--primary) 82%, black 18%);
-  /* 半径单一来源:卡面 / 遮罩 / 内层裁切全部取这一枚派生变量。 */
   --reward-card-radius: calc(var(--radius) * 1.6);
   position: relative;
   display: flex;
   width: 100%;
-  /* 3D 翻转需要透视锚点;放在卡本体,inner 只做旋转。 */
   perspective: 1200px;
   border-radius: var(--reward-card-radius);
   padding: 1px;
@@ -200,7 +213,7 @@ function activate() {
 }
 .reward-card:disabled { cursor: default; }
 .reward-card--dock { max-width: 20rem; }
-.reward-card--tile { min-height: 220px; }
+.reward-card--tile { min-height: 230px; }
 
 .reward-card__inner {
   position: relative;
@@ -208,8 +221,6 @@ function activate() {
   width: 100%;
   height: 100%;
   border-radius: inherit;
-  /* overflow 非 visible 会把 preserve-3d 强制降为 flat(翻转失真的根因);
-     裁切交给两个 face 各自承担。 */
   transform-style: preserve-3d;
   transition: transform 520ms cubic-bezier(.2,.8,.2,1);
 }
@@ -251,6 +262,16 @@ function activate() {
   opacity: .8;
 }
 .reward-card__badge { border-radius: 999px; }
+.reward-card__popup {
+  margin-left: auto;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  background: color-mix(in oklch, white 24%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklch, white 28%, transparent) inset;
+}
 .reward-card:hover:not(:disabled) .reward-card__sheen { transform: translateX(18%); transition: transform 900ms ease; }
 .reward-card__glow {
   position: absolute;
@@ -297,7 +318,6 @@ function activate() {
 }
 .reward-card__back-title { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity: .8; }
 .reward-card__back-value { font-size: 34px; font-weight: 800; line-height: 1; }
-.reward-card__unmet summary { list-style-position: inside; }
 
 @media (prefers-reduced-motion: reduce) {
   .reward-card, .reward-card__inner, .reward-card__sheen, .reward-card__glow { transition: none !important; }

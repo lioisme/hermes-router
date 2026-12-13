@@ -63,6 +63,7 @@ describe('每页条数单一事实源 (NIOBIUM D2/V119)', () => {
     // RADON_V1 D10：接入审裁面板随旧 producer 域物理退役 ⇒ 3 → 2（枚数语义不变）。
     // WO-156 令①：钱包页「支付单」内嵌列表（刻意小表，不写全局偏好）⇒ 2 → 3。
     // UNHEXTRIUM W3（令③）：支付单迁收银台并改主列表标准（直连全局页宽偏好）⇒ 3 → 2。
-    expect(localTables).toHaveLength(2)
+    // 2026-12-13 营销四抽象：兑换码明细/领取记录是 Dialog 内嵌表，刻意不写全局页宽 ⇒ 2 → 3。
+    expect(localTables).toHaveLength(3)
   })
 })

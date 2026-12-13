@@ -32,7 +32,7 @@ import { TruncatedText } from '@/lib/components'
 import { AppTooltip } from '@/lib/components'
 import { COL } from '@/lib/columns'
 import { PasswordInput } from '@/lib/components'
-import { PagerBar, FilterBar, SearchInput } from '@/lib/components'
+import { PagerBar, FilterBar, FilterSelect, SearchInput } from '@/lib/components'
 import { BatchToolbar } from '@/lib/components'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -64,7 +64,6 @@ import {
 import { Checkbox } from '@/components/ui/checkbox'
 import { BatchRowCheckbox } from '@/lib/components'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import {
   TableBody,
@@ -106,6 +105,19 @@ const oauthProviderOptions = computed(() =>
 const statusFilter = ref('all')
 const emailDomainFilter = ref('all')
 const emailDomainOptions = ref<{ value: string, label: string }[]>([])
+const oauthFilterOptions = computed(() => [
+  { value: 'all', label: t('users.oauthFilterAll') },
+  ...oauthProviderOptions.value.map(p => ({ value: p.id, label: p.label })),
+])
+const statusFilterOptions = computed(() => [
+  { value: 'all', label: t('users.statusFilterAll') },
+  { value: 'active', label: t('status.active') },
+  { value: 'disabled', label: t('status.inactive') },
+])
+const emailDomainFilterOptions = computed(() => [
+  { value: 'all', label: t('users.emailDomainFilterAll') },
+  ...emailDomainOptions.value,
+])
 onMounted(async () => {
   try {
     const stats = await mailApi.emailDomainStats()
@@ -617,66 +629,28 @@ function roleOf(row: AdminUserRow) {
       <CardContent class="flex flex-col gap-4 pt-6">
         <FilterBar>
           <!-- UNTRISEPTIUM_V1 令③:按第三方绑定平台筛选(如 GitHub;选项源 = 登录提供方) -->
-          <Select
+          <FilterSelect
             v-model="oauthFilter"
+            :options="oauthFilterOptions"
+            :label="t('users.oauthFilterAria')"
             :disabled="oauthProviderOptions.length === 0"
-          >
-            <SelectTrigger
-              class="w-full sm:w-44"
-              :aria-label="t('users.oauthFilterAria')"
-              data-testid="users-oauth-filter"
-            >
-              <SelectValue :placeholder="t('users.oauthFilterAll')" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{{ t('users.oauthFilterAll') }}</SelectItem>
-              <SelectItem
-                v-for="p in oauthProviderOptions"
-                :key="p.id"
-                :value="p.id"
-              >
-                {{ p.label }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            testid="users-oauth-filter"
+          />
           <!-- UNQUADBIUM_V1 令⑦:状态筛选(词表 = 统一状态语汇) -->
-          <Select v-model="statusFilter">
-            <SelectTrigger
-              class="w-full sm:w-36"
-              :aria-label="t('users.statusFilterAria')"
-              data-testid="users-status-filter"
-            >
-              <SelectValue :placeholder="t('users.statusFilterAll')" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{{ t('users.statusFilterAll') }}</SelectItem>
-              <SelectItem value="active">{{ t('status.active') }}</SelectItem>
-              <SelectItem value="disabled">{{ t('status.inactive') }}</SelectItem>
-            </SelectContent>
-          </Select>
+          <FilterSelect
+            v-model="statusFilter"
+            :options="statusFilterOptions"
+            :label="t('users.statusFilterAria')"
+            testid="users-status-filter"
+          />
           <!-- UNQUADBIUM_V1 令⑦:邮箱域筛选(选项源 = 识别分布数据) -->
-          <Select
+          <FilterSelect
             v-model="emailDomainFilter"
+            :options="emailDomainFilterOptions"
+            :label="t('users.emailDomainFilterAria')"
             :disabled="emailDomainOptions.length === 0"
-          >
-            <SelectTrigger
-              class="w-full sm:w-44"
-              :aria-label="t('users.emailDomainFilterAria')"
-              data-testid="users-email-domain-filter"
-            >
-              <SelectValue :placeholder="t('users.emailDomainFilterAll')" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{{ t('users.emailDomainFilterAll') }}</SelectItem>
-              <SelectItem
-                v-for="d in emailDomainOptions"
-                :key="d.value"
-                :value="d.value"
-              >
-                {{ d.label }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            testid="users-email-domain-filter"
+          />
           <SearchInput
             v-model="query"
             :placeholder="t('users.searchPlaceholder')"

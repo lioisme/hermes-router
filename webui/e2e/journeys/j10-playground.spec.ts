@@ -44,8 +44,9 @@ test.describe('J10 体验场', () => {
       expect(parts).toEqual([{ type: 'image_url', image_url: { url: `data:image/png;base64,${image.buffer.toString('base64')}` } }])
       await expect(page.getByTestId('pg-message-image')).toBeVisible()
       await page.getByTestId('pg-edit-msg').click()
-      await page.getByTestId('pg-edit-textarea').fill('describe')
-      await page.getByTestId('pg-edit-save').click()
+      await expect(page.getByTestId('pg-prompt')).toHaveValue('')
+      await page.getByTestId('pg-prompt').fill('describe')
+      await page.getByTestId('pg-send').click()
       await expect(page.getByTestId('pg-messages')).toContainText(stream ? 'mock stream' : 'mock ok', { timeout: 15_000 })
       expect(captured!.messages[0]!.content).toEqual([{ type: 'text', text: 'describe' }, ...(parts as unknown[])])
       await expect(page.getByTestId('pg-message-image')).toBeVisible()
@@ -97,11 +98,10 @@ test.describe('J10 体验场', () => {
     await expect(page.getByTestId('pg-messages')).toContainText('mock stream', { timeout: 15_000 })
 
     await page.getByTestId('pg-edit-msg').click()
-    const editor = page.getByTestId('pg-edit-textarea')
-    await expect(editor, '编辑态应浮出内联编辑器').toBeVisible()
-    await expect(editor, '编辑器应预填原文').toHaveValue('hello')
-    await editor.fill('hello edited')
-    await page.getByTestId('pg-edit-save').click()
+    const composer = page.getByTestId('pg-prompt')
+    await expect(composer, '编辑态把原文回填输入框').toHaveValue('hello')
+    await composer.fill('hello edited')
+    await page.getByTestId('pg-send').click()
 
     await expect(page.getByTestId('pg-messages')).toContainText('hello edited', { timeout: 5_000 })
     // 自动重发 → **新一轮**流式回文:保存编辑 = 更新本条 + **截断其后全部**(旧回复随之移除)
@@ -112,8 +112,9 @@ test.describe('J10 体验场', () => {
       .toBe(1)
     // 取消路径:重新进入编辑态并取消,零副作用
     await page.getByTestId('pg-edit-msg').click()
+    await expect(page.getByTestId('pg-prompt')).toHaveValue('hello')
     await page.getByTestId('pg-edit-cancel').click()
-    await expect(page.getByTestId('pg-edit-textarea')).toBeHidden()
+    await expect(page.getByTestId('pg-prompt')).toHaveValue('')
 
     expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)
   })

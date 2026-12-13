@@ -160,7 +160,6 @@ const ZH_INVARIANT_KEYS = new Set<string>([
   'playground.topP',
   'userProfile.eventIp',
   'virtualModels.priceUnitPer1m',
-  'wallet.redeemPlaceholder',
   // ② 日汉同形词(ja 专用):以下汉字词本身即正确日语,改词才是缺陷
   // GERMANIUM_V1 D6(业主令③):目录列头「倍率」「成功率」= 正确日语写法
   'models.columnMultiplier',
@@ -177,9 +176,6 @@ const ZH_INVARIANT_KEYS = new Set<string>([
   'physicalModels.columnSuccessRate',
   'playground.sending', // 生成中…
   'playground.stop', // 停止
-  'redeemCodes.generateAction', // 生成
-  'redeemCodes.status.unused', // 未使用
-  'redeemCodes.statusUnused',
   'status.success', // 成功
   'usageHub.activityLess', // 少
   'usageHub.activityMore', // 多

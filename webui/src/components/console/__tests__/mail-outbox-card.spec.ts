@@ -95,8 +95,9 @@ describe('MailOutboxCard (TERRA_V1 D3)', () => {
   it('filter-pushes-status: 切筛选 = 服务端下推 + 回第一页', async () => {
     const wrapper = await mountCard([row('q1', 'queued', 0, null)])
     vi.mocked(mailApi.mailOutbox).mockClear()
-    const select = wrapper.findComponent({ name: 'Select' })
-    await select.vm.$emit('update:model-value', 'dead')
+    expect(wrapper.find('[data-testid="mail-outbox-status-filter"]').exists()).toBe(true)
+    const select = wrapper.findComponent({ name: 'FilterSelect' })
+    await select.vm.$emit('update:modelValue', 'dead')
     await vi.waitFor(() => expect(mailApi.mailOutbox).toHaveBeenCalledWith('dead', 1, 20, expect.anything()))
     wrapper.unmount()
   })

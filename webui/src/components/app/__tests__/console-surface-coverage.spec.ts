@@ -47,7 +47,6 @@ import MailPolicyCard from '@/components/console/MailPolicyCard.vue'
 import MarketingConditionEditor from '@/components/app/MarketingConditionEditor.vue'
 import PaymentOrdersCard from '@/components/app/PaymentOrdersCard.vue'
 import PaymentSettingsCard from '@/components/console/PaymentSettingsCard.vue'
-import RedeemLinkCard from '@/components/console/RedeemLinkCard.vue'
 import ReservedUsernamesCard from '@/components/console/ReservedUsernamesCard.vue'
 
 const router = createRouter({ history: createMemoryHistory(), routes: [] })
@@ -67,7 +66,6 @@ const cases: Array<[string, Component, Record<string, unknown>]> = [
   ['PaymentSettingsCard', PaymentSettingsCard, {}],
   ['MailPolicyCard', MailPolicyCard, {}],
   ['LegalSettingsCard', LegalSettingsCard, {}],
-  ['RedeemLinkCard', RedeemLinkCard, {}],
   ['DataMaintenanceCard', DataMaintenanceCard, {}],
   ['FooterSettingsCard', FooterSettingsCard, {}],
   ['ReservedUsernamesCard', ReservedUsernamesCard, {}],
