@@ -9,14 +9,13 @@ import { endpoints } from '../endpoints'
 import type { BatchOp, BatchResult } from '../types'
 
 export const batchApi = {
-  /** 批量管理(PORTAL_V2 §5.4;FERRUM_V1 D5 起 plans 随订阅域退役;SPECTRUM_V1 D4 增 redeem-codes) */
-  async batch(resource: 'channels' | 'physical-models' | 'virtual-models' | 'users' | 'redeem-codes', ids: (number | string)[], op: BatchOp): Promise<BatchResult> {
+  /** 批量管理(PORTAL_V2 §5.4;FERRUM_V1 D5 起 plans 随订阅域退役;营销四抽象后兑换码走 marketing 端点) */
+  async batch(resource: 'channels' | 'physical-models' | 'virtual-models' | 'users', ids: (number | string)[], op: BatchOp): Promise<BatchResult> {
     const pathMap = {
       channels: endpoints.adminChannelsBatch,
       'physical-models': endpoints.adminPhysicalModelsBatch,
       'virtual-models': endpoints.adminVirtualModelsBatch,
       users: endpoints.adminUsersBatch,
-      'redeem-codes': endpoints.adminRedeemCodesBatch,
     } as const
     const { data } = await http.post<BatchResult>(pathMap[resource], { ids, op })
     return data

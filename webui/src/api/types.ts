@@ -895,33 +895,6 @@ export interface GroupSummaryDto {
   share: number
 }
 
-/** PRISM_V1 D6:兑换码(列表展示形态:遮蔽码) */
-export interface RedeemCodeDto {
-  id: number
-  code: string
-  status: 'unused' | 'used' | 'inactive'
-  is_active: boolean
-  value: number
-  memo: string
-  created_by: string | null
-  redeemed_by: string | null
-  redeemed_by_username: string | null
-  redeemed_at: string | null
-  /** UNBIQUADIUM D7(WO-122 令⑦):已兑换次数 / 可兑换次数上限;uses >= max_uses = 已核销 */
-  uses: number
-  max_uses: number
-  created_at: string
-}
-
-export interface RedeemCodeStatsDto {
-  total: number
-  used: number
-  unused: number
-  inactive: number
-}
-
-export interface RedeemCodeStatsEnvelope { stats: RedeemCodeStatsDto }
-
 /** PRISM_V1 D7:内置主题槽样例(查看面;subject 品牌已替换,html = 完整文档) */
 export interface MailThemeSlotDto {
   purpose: string
@@ -2365,20 +2338,6 @@ export interface OAuthProvidersAdminEnvelope { providers: OAuthProviderAdminDto[
 export interface OAuthProviderAdminEnvelope { provider: OAuthProviderAdminDto }
 export interface ClientSecretDto { client_secret: string }
 // UNTRISEPTIUM_V1 令③:OAuthBindingsPageDto 随绑定列表页退役
-export interface RedeemCodesCreateDto { created: number; codes: string[]; max_uses?: number }
-export interface RedeemCodePageDto { redeem_codes: RedeemCodeDto[]; total: number; page: number; page_size: number }
-export interface RedeemCodeEnvelope { redeem_code: RedeemCodeDto }
-export interface RedeemCodeRevealDto { code: string }
-/** WO-127 批4 U4-3(令⑯):单码核销记录行(已删除用户 = user_id/username 双 null) */
-export interface RedeemCodeClaimDto {
-  id: number
-  code_id: number
-  user_id: string | null
-  username: string | null
-  value: number
-  redeemed_at: string
-}
-export interface RedeemCodeClaimsPageDto { claims: RedeemCodeClaimDto[]; total: number; page: number; page_size: number }
 export interface ReservedGroupsEnvelope { groups: ReservedGroupDto[] }
 export interface ReservedGroupEnvelope { group: ReservedGroupDto }
 export interface ReservedGroupSeedDto { added: number }

@@ -201,23 +201,23 @@ export async function run(ctx) {
   await t.case('WAL-03', '兑换正例:流水 + 余额精确', async () => {
     const bal0 = (await alice('GET', '/api/v1/wallet')).json.balance;
     const codeStr = S.redeemCodes[0];
-    const r = await alice('POST', '/api/v1/wallet/redeem', { json: { code: codeStr } });
+    const r = await alice('POST', '/api/v1/rewards/codes/redeem', { json: { code: codeStr } });
     status(r, 200, `redeem: ${r.text?.slice(0, 120)}`);
     const bal1 = (await alice('GET', '/api/v1/wallet')).json.balance;
     approx(bal1, bal0 + 10, 1e-6, 'balance +10');
   });
 
   await t.case('WAL-04', '已核销/停用码 → 409', async () => {
-    let r = await alice('POST', '/api/v1/wallet/redeem', { json: { code: S.redeemCodes[0] } });
-    status(r, 409); code(r, 'redeem_used');
-    r = await alice('POST', '/api/v1/wallet/redeem', { json: { code: S.redeemCodes[1] } });
+    let r = await alice('POST', '/api/v1/rewards/codes/redeem', { json: { code: S.redeemCodes[0] } });
+    status(r, 409); code(r, 'reward_already_claimed');
+    r = await alice('POST', '/api/v1/rewards/codes/redeem', { json: { code: S.redeemCodes[1] } });
     ok([200, 409].includes(r.status), 'second fresh code redeem or state');
   });
 
   await t.case('WAL-05', '非法形态/不存在 同 404 redeem_invalid', async () => {
-    let r = await alice('POST', '/api/v1/wallet/redeem', { json: { code: 'short' } });
+    let r = await alice('POST', '/api/v1/rewards/codes/redeem', { json: { code: 'short' } });
     status(r, 404); code(r, 'redeem_invalid');
-    r = await alice('POST', '/api/v1/wallet/redeem', { json: { code: 'AAAAA-AAAAA-AAAAA-AAAAA' } });
+    r = await alice('POST', '/api/v1/rewards/codes/redeem', { json: { code: 'AAAAA-AAAAA-AAAAA-AAAAA' } });
     status(r, 404); code(r, 'redeem_invalid');
   });
 
@@ -225,7 +225,7 @@ export async function run(ctx) {
     // BERKELIUM_V1 D5:redeem_rate_limit_per_min 退役(未知码恒 404 redeem_invalid)。
     await withSettings({ redeem_rate_limit_per_min: 2 }, async () => {
       for (let i = 0; i < 3; i++) {
-        const r = await alice('POST', '/api/v1/wallet/redeem', { json: { code: 'ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ' } });
+        const r = await alice('POST', '/api/v1/rewards/codes/redeem', { json: { code: 'ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ' } });
         status(r, 404); code(r, 'redeem_invalid');
       }
       const g = await admin('GET', '/api/v1/admin/settings');
@@ -236,9 +236,9 @@ export async function run(ctx) {
   await t.case('WAL-07', '同码并发兑 ×8:恰一成功', async () => {
     const codeStr = S.redeemCodes[2];
     const res = await Promise.all(Array.from({ length: 8 }, () =>
-      alice('POST', '/api/v1/wallet/redeem', { json: { code: codeStr } })));
+      alice('POST', '/api/v1/rewards/codes/redeem', { json: { code: codeStr } })));
     eq(res.filter((x) => x.status === 200).length, 1, 'exactly one success');
-    ok(res.filter((x) => x.status === 409).every((x) => x.json.error.code === 'redeem_used'), 'others redeem_used');
+    ok(res.filter((x) => x.status === 409).every((x) => x.json.error.code === 'reward_already_claimed'), 'others reward_already_claimed');
   });
 
   // ---------- 用量 ----------

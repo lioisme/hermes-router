@@ -211,12 +211,23 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
     })
     expect(login.status(), '管理员登录失败').toBe(200)
     const token = (await login.json()).access_token as string
-    const res = await request.post('/api/v1/admin/redeem-codes', {
-      headers: { Authorization: `Bearer ${token}` },
-      data: { count: ROWS, value: 0.1, memo: 'osmium-perf-seed' },
+    const headers = { Authorization: `Bearer ${token}` }
+    // 台账页每行 = 一个兑换码批次(2026-12-13 营销合并),造 100 个单码批次。
+    const gift = await request.post('/api/v1/admin/marketing/gifts', {
+      headers,
+      data: { kind: 'balance', title: 'osmium-perf-gift', amount_micros: 100_000, valid_days: 0 },
       timeout: 60_000,
     })
-    expect(res.status(), `批量造行失败:${await res.text()}`).toBe(201)
+    expect(gift.status(), `造礼品失败:${await gift.text()}`).toBe(200)
+    const giftId = (await gift.json()).id as number
+    for (let i = 0; i < ROWS; i += 1) {
+      const res = await request.post('/api/v1/admin/marketing/codes', {
+        headers,
+        data: { gift_id: giftId, title: `osmium-perf-${i}`, quantity: 1, memo: 'osmium-perf-seed' },
+        timeout: 60_000,
+      })
+      expect(res.status(), `批量造行失败:${await res.text()}`).toBe(200)
+    }
     // RUTHENIUM_V1 D6:重行种子 —— 100 户(幂等:按用户名存在即跳过)
     const usersRes = await request.get('/api/v1/admin/users?page=1&page_size=100', {
       headers: { Authorization: `Bearer ${token}` },
@@ -256,7 +267,7 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
   })
 
   test('100 行台账的全选/反选 ×10 落在帧预算内', async ({ page }) => {
-    await gotoApp(page, '/console/commerce/redeem-codes')
+    await gotoApp(page, '/console/marketing?tab=codes')
     await expect(page.getByRole('table')).toBeVisible()
     // 页宽档拉到 100(偏好单源 hermes-router:ui ⇒ ui.listPageSize),否则只有 20 行
     await page.evaluate(() => localStorage.setItem('hermes-router:ui', JSON.stringify({ pageSize: 100, theme: 'light' })))
@@ -290,7 +301,7 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
     // 算术:960 视口 - 侧栏 16rem(256px) - 内边距 ⇒ 内容 ≈ 646px < 736px = 卡片档;
     // 折叠后侧栏 3rem ⇒ 内容 ≈ 854px > 736px = 表格档。折叠一次即整表 display 翻转一次。
     await page.setViewportSize({ width: 960, height: 800 })
-    await gotoApp(page, '/console/commerce/redeem-codes')
+    await gotoApp(page, '/console/marketing?tab=codes')
     await page.evaluate(() => localStorage.setItem('hermes-router:ui', JSON.stringify({ pageSize: 100, theme: 'light' })))
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.locator('tbody [role="checkbox"]')).toHaveCount(ROWS)
@@ -513,7 +524,7 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
     // 间隙档取 300ms(留 20% 余量);行虚拟化 / `content-visibility` 作为候选解
     // 登记在任务书 §8,不阻本期。
     await page.setViewportSize({ width: 375, height: 812 })
-    await gotoApp(page, '/console/commerce/redeem-codes')
+    await gotoApp(page, '/console/marketing?tab=codes')
     await page.evaluate(() => localStorage.setItem('hermes-router:ui', JSON.stringify({ pageSize: 100, theme: 'light' })))
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.locator('tbody [role="checkbox"]')).toHaveCount(100)

@@ -89,8 +89,8 @@ test.describe('f02 框架与首帧稳定 (CAESIUM D8)', () => {
     // admin 态:业务组条目在位
     await loginAs(page, env.users.admin, env.users.adminPassword, '/console/users')
     // RUBIDIUM_V1 D1:侧栏一级条目 = 合并页;计划为 Tab 不再一级
-    // WO-153 令③/④:商贸宿主退役 ⇒ 兑换码独立一级条目(`/console/redeem-codes`)
-    for (const href of ['/console/usage', '/console/redeem-codes', '/console/models']) {
+    // 2026-12-13 营销合并:礼品/任务/活动/兑换码同住「营销管理」一级条目
+    for (const href of ['/console/usage', '/console/marketing', '/console/models']) {
       await expect(page.locator(navItem(href)), `管理端侧栏缺条目 ${href}`).toBeVisible()
     }
     const headerBox = await page.locator('header').boundingBox()

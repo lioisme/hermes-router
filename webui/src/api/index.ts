@@ -56,7 +56,6 @@ export * from './resources/reserved-names'
 export * from './resources/client-whitelist'
 export * from './resources/model-vendor-rules'
 export * from './resources/email-domain-rules'
-export * from './resources/redeem-codes'
 export * from './resources/invites'
 // WO-162(令①③⑤):奖励中心用户面 + 管理面
 export * from './resources/rewards'
