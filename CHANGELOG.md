@@ -77,6 +77,10 @@ All notable changes to this project are documented here. The format follows
   and semantic security audit for password, email, API key, session and invite
   operations.
 
+## [0.0.2] - 2026-12-13
+
+See GitHub release notes.
+
 ## [0.0.1] - 2026-12-07
 
 Initial public release.
