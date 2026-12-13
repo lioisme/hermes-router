@@ -575,11 +575,6 @@ impl AppState {
         self.platform.master_secret.read().clone()
     }
 
-    /// DARMSTADIUM_V1 D7(TG06/F4):兑换码明文 → hash/cipher/hint 回填
-    /// (启动钩子;幂等 = WHERE 自空转,零标记位;迁移 139/2082 建列后首航
-    /// 清算历史行,code 明文列就地置 NULL)。失败不阻断启动(明文原样保留,
-    /// 下次启动重试;禁半回填态)。
-
     /// 从 DB 装载生效模板集热重建覆盖快照(ORBIT_V1 D2)。
     /// 返回生效槽位数;无生效集 = 0(纯内置默认)。
     pub async fn reload_template_overlay(&self) -> Result<usize, sqlx::Error> {

@@ -125,7 +125,9 @@ const stale = [...mapped].filter(c => !codes.has(c)).sort();
 // WO-111 S10/G14 改判留痕:原钉 route/channel/physical-model 三面 —— channels.ts
 // 与 physical-models.ts API 客户端整文件零消费(幽灵),随 G14 清退 ⇒ 守卫写面
 // 收敛 route 面(上游模型删除);渠道/上游模型启停接线面(wired)不受影响。
-const INFORMED_CONSENT_CODES = ['last_routable_leg'];
+// 2026-12-11 删除自由化后 `last_routable_leg` 已从码源退役(force 守卫一并删除);
+// 只在码仍发射时要求前端放行通路,否则空转(陈旧映射一侧不作门禁,见文件头)。
+const INFORMED_CONSENT_CODES = ['last_routable_leg'].filter(c => codes.has(c));
 const legGuardFails = [];
 const readIfExists = (rel) => { const p = path.join(repo, rel); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''; };
 /** 递归数命中文本的**文件数**(不经 shell ⇒ 无 PATH/引号噪声;调用位 = 文件含 `withLastLegForce`) */

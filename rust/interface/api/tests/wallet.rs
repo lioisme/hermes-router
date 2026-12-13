@@ -197,7 +197,7 @@ async fn app_adminless_token(state: &AppState, pool: &SqlitePool) -> (String, St
     let user = users::register_auto(pool, "bob", Some("bob@x.com"), "h")
         .await
         .unwrap();
-    (user.id.clone(), access_token(&state, &user.id))
+    (user.id.clone(), access_token(state, &user.id))
 }
 
 #[tokio::test]

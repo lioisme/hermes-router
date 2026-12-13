@@ -391,7 +391,7 @@ describe('PlaygroundPage 流式回显 (LUMEN D9)', () => {
     h.settle!()
     await flushPromises()
 
-    expect(wrapper.get('[data-testid="pg-truncated"]').text()).toBe(t('playground.truncated'))
+    expect(wrapper.get('[data-testid="pg-truncated"]').text()).toBe(t('playground.truncatedNotice'))
     await wrapper.get('[data-testid="pg-continue"]').trigger('click')
     await flushPromises()
 
@@ -422,7 +422,7 @@ describe('PlaygroundPage 流式回显 (LUMEN D9)', () => {
     h.settle!()
     await flushPromises()
     expect(body()).not.toContain('…')
-    expect(body()).toContain(t('playground.reasoningOnly'))
+    expect(body()).toContain(t('playground.reasoningOnlyNotice'))
     wrapper.unmount()
   })
 })

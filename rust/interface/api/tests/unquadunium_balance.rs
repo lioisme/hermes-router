@@ -41,7 +41,7 @@ async fn user_with_key(pool: &sqlx::SqlitePool, state: &AppState, name: &str) ->
     )
     .await
     .unwrap();
-    let jwt = access_token(&state, &user.id);
+    let jwt = access_token(state, &user.id);
     let resp = build_app(state.clone())
         .oneshot(
             Request::builder()

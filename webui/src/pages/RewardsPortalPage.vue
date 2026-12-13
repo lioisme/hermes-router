@@ -312,9 +312,6 @@ function issueStatusText(row: RewardIssueDto): string {
               </div>
               <Progress :model-value="progressPct(activity)" class="h-1.5" />
               <div class="flex items-center justify-end gap-2">
-                <span v-if="needsBindingToken(activity) && !activity.claimed" class="text-xs text-muted-foreground">
-                  {{ t('rewards.bindingTokenHint') }}
-                </span>
                 <Button
                   v-if="needsBindingToken(activity) && !activity.claimed"
                   variant="ghost"

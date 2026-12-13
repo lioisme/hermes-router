@@ -2497,7 +2497,7 @@ async fn anthropic_driver_gateway_stream_roundtrip() {
 
 /// 帮助:为 user 创建一把 sk- 密钥,返回 (完整 key, key_id)。
 async fn create_key_for(state: &AppState, user_id: &str) -> (String, i64) {
-    let jwt = access_token(&state, &user_id);
+    let jwt = access_token(state, user_id);
     let (status, body) = req(
         state,
         "POST",

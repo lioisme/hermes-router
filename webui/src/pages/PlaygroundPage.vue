@@ -570,7 +570,7 @@ function clearConversation() {
                           class="text-muted-foreground"
                           :data-testid="`pg-empty-${i}`"
                         >
-                          {{ e.reasoning ? t('playground.reasoningOnly') : t('playground.emptyResponse') }}
+                          {{ e.reasoning ? t('playground.reasoningOnlyNotice') : t('playground.emptyResponse') }}
                         </p>
                         <span
                           v-if="streaming && i === entries.length - 1 && e.role === 'assistant'"
@@ -588,7 +588,7 @@ function clearConversation() {
                       class="text-xs text-muted-foreground"
                       data-testid="pg-truncated"
                     >
-                      {{ t('playground.truncated') }}
+                      {{ t('playground.truncatedNotice') }}
                     </span>
                     <Button
                       variant="outline"

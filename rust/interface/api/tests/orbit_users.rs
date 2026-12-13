@@ -76,8 +76,8 @@ async fn seed(state: &AppState, pool: &SqlitePool) -> (String, String, String) {
         .await
         .unwrap();
     assert_eq!(plain.is_initial_admin, 0);
-    let initial_token = access_token(&state, &initial.id);
-    let admin2_token = access_token(&state, &admin2.id);
+    let initial_token = access_token(state, &initial.id);
+    let admin2_token = access_token(state, &admin2.id);
     (initial_token, admin2_token, plain.id)
 }
 
