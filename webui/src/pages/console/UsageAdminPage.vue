@@ -440,7 +440,7 @@ function badgeOf(log: CallLogDto) {
             class="flex-wrap gap-1"
             :model-value="filterSource === '' ? 'all' : filterSource"
             :aria-label="t('adminUsage.filterErrorSource')"
-            @update:model-value="(v) => { if (v) filterSource = v === 'all' ? '' : v }"
+            @update:model-value="(v) => { if (v) filterSource = String(v) === 'all' ? '' : String(v) }"
           >
             <ToggleGroupItem
               v-for="o in sourceFilterOptions"
@@ -459,7 +459,7 @@ function badgeOf(log: CallLogDto) {
             class="flex-wrap gap-1"
             :model-value="filterTier === '' ? 'all' : filterTier"
             :aria-label="t('adminUsage.filterAllTiers')"
-            @update:model-value="(v) => { if (v) filterTier = v === 'all' ? '' : v }"
+            @update:model-value="(v) => { if (v) filterTier = String(v) === 'all' ? '' : String(v) }"
           >
             <ToggleGroupItem
               v-for="o in tierFilterOptions"

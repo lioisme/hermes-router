@@ -208,7 +208,7 @@ function statusOf(log: CallLogDto) {
             class="flex-wrap gap-1"
             :model-value="direction"
             :aria-label="t('billing.filterDirection')"
-            @update:model-value="(v) => { if (v) direction = v as UsageDirection }"
+            @update:model-value="(v) => { if (v) direction = String(v) as UsageDirection }"
           >
             <ToggleGroupItem
               v-for="o in directionFilterOptions"

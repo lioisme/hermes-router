@@ -65,6 +65,7 @@ export default {
     select: '選択してください',
     all: 'すべて',
     loadingError: 'データの読み込みに失敗しました',
+    retry: '再試行',
     deleteSuccess: '削除しました',
     createSuccess: '作成しました',
     updateSuccess: '保存しました',

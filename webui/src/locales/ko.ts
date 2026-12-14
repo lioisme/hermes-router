@@ -65,6 +65,7 @@ export default {
     select: '선택하세요',
     all: '전체',
     loadingError: '데이터를 불러오지 못했습니다',
+    retry: '다시 시도',
     deleteSuccess: '삭제되었습니다',
     createSuccess: '생성되었습니다',
     updateSuccess: '저장되었습니다',

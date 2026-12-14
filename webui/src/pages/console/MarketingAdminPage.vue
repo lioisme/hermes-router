@@ -132,9 +132,9 @@ const sources = computed<MarketingSources>(() => ({
   models: modelValueOptions.value,
 }))
 
-const giftOptionsHandle = useAsyncData(signal => rewardsApi.adminGifts(1, 200, signal), { arrayKey: 'data' })
+const giftOptionsHandle = useAsyncData(signal => rewardsApi.adminGifts(1, 200, signal), { arrayKey: 'data', immediate: false })
 const giftOptions = computed(() => giftOptionsHandle.data.value?.data ?? [])
-const taskOptionsHandle = useAsyncData(signal => rewardsApi.adminTasks(1, 200, signal), { arrayKey: 'data' })
+const taskOptionsHandle = useAsyncData(signal => rewardsApi.adminTasks(1, 200, signal), { arrayKey: 'data', immediate: false })
 const taskOptions = computed(() => taskOptionsHandle.data.value?.data ?? [])
 
 const giftSelectOptions = computed(() => giftOptions.value
@@ -260,7 +260,7 @@ const giftQuery = ref('')
 const giftKindFilter = ref('all')
 const giftsHandle = useAsyncData(
   signal => rewardsApi.adminGifts(giftPage.value, ui.listPageSize, signal, giftQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'gifts', giftPage.value, ui.listPageSize, giftQuery.value] },
+  { arrayKey: 'data', queryKey: ['marketing', 'gifts', giftPage.value, ui.listPageSize, giftQuery.value], immediate: false },
 )
 const gifts = computed(() => giftsHandle.data.value?.data ?? [])
 const giftsTotal = computed(() => giftsHandle.data.value?.total ?? 0)
@@ -396,7 +396,7 @@ const taskQuery = ref('')
 const taskKindFilter = ref('all')
 const tasksHandle = useAsyncData(
   signal => rewardsApi.adminTasks(taskPage.value, taskSize.value, signal, taskQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'tasks', taskPage.value, taskSize.value, taskQuery.value] },
+  { arrayKey: 'data', queryKey: ['marketing', 'tasks', taskPage.value, taskSize.value, taskQuery.value], immediate: false },
 )
 const tasks = computed(() => tasksHandle.data.value?.data ?? [])
 const tasksTotal = computed(() => tasksHandle.data.value?.total ?? 0)
@@ -494,7 +494,7 @@ const activityQuery = ref('')
 const activityGiftFilter = ref('all')
 const activitiesHandle = useAsyncData(
   signal => rewardsApi.adminActivities(activityPage.value, ui.listPageSize, signal, activityQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'activities', activityPage.value, ui.listPageSize, activityQuery.value] },
+  { arrayKey: 'data', queryKey: ['marketing', 'activities', activityPage.value, ui.listPageSize, activityQuery.value], immediate: false },
 )
 const activities = computed(() => activitiesHandle.data.value?.data ?? [])
 const activitiesTotal = computed(() => activitiesHandle.data.value?.total ?? 0)
@@ -629,10 +629,23 @@ const codeQuery = ref('')
 const codeStateFilter = ref('all')
 const codeBatchesHandle = useAsyncData(
   signal => rewardsApi.adminCodeBatches(codePage.value, ui.listPageSize, signal, codeQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'codes', codePage.value, ui.listPageSize, codeQuery.value] },
+  { arrayKey: 'data', queryKey: ['marketing', 'codes', codePage.value, ui.listPageSize, codeQuery.value], immediate: false },
 )
 const codeBatches = computed(() => codeBatchesHandle.data.value?.data ?? [])
 const codeBatchesTotal = computed(() => codeBatchesHandle.data.value?.total ?? 0)
+// T3 前端收尾(2026-12-14 令③):四 Tab 懒加载——非当前 Tab 不取数
+// (旧形进页 10 路并发:任一路 500 即满屏吐司)。首次进入某 Tab 才 run();
+// 选项源(gift/task)随活动/任务表单 Tab 一并门控,但保存后回刷显式 run()。
+const visitedTabs = new Set<string>()
+watch(tab, (t) => {
+  if (visitedTabs.has(t)) return
+  visitedTabs.add(t)
+  if (t === 'gifts') void giftsHandle.run()
+  else if (t === 'tasks') { void tasksHandle.run(); void taskOptionsHandle.run() }
+  else if (t === 'activities') { void activitiesHandle.run(); void giftOptionsHandle.run() }
+  else if (t === 'codes') void codeBatchesHandle.run()
+}, { immediate: true })
+
 const visibleCodeBatches = computed(() => {
   if (codeStateFilter.value === 'all') return codeBatches.value
   const active = codeStateFilter.value === 'active'

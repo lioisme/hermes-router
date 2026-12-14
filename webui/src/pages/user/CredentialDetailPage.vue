@@ -4,24 +4,27 @@
  *
  * 归属校验在服务端(跨属主 404);本页呈现单凭证的概览/额度/指标/安全与操作。
  *
- * **UNTRIENNIUM_V1 T7(令③,2026-11-20)详情界面重做**:
- * * 五区排版 = 概览(提供商/驱动/凭证类型/掩码/校验/过期/容量)→ 额度
- *   (Progress 进度条,`query_balance` 端点自证;409 = 驱动无腿安静隐藏,
- *   已收口 UNTRIOCTIUM O-102)→ 指标(窗口标注 + 八瓦片)→ 安全区
- *   (掩码 + 按需明文弹层 + OAuth 续期态)→ 操作(验证/改名/删除/刷新,
- *   主次分组);credential_schema 附加字段随概览回显。
+ * **UNTRIENNIUM_V1 T7(令③,2026-11-20)详情界面重做**;
+ * **T6(2026-12-14 令⑥):与「用量总览」同范式** —— 一板块一卡、内容常驻 +
+ * 板块 LoadingOverlay、指标区走 StatCards 工厂件数据构造、骨架仅首载
+ * 且与真实卡同数。四区 = 概览(提供商/驱动/凭证类型/掩码/校验/过期/
+ * 容量)→ 额度(Progress 进度条,`query_balance` 端点自证;409 = 驱动
+ * 无腿安静隐藏,已收口 UNTRIOCTIUM O-102)→ 指标(StatCards 八卡)→
+ * 安全区 + 操作(掩码 + 按需明文弹层 + OAuth 续期态 + 验证/改名/删除);
+ * credential_schema 附加字段随概览回显。
  * * 词面:「凭证类型」(令④);安全呈现纪律 = CREDENTIAL_SECURITY_MATRIX §7
  *   (列表恒掩码,明文只坐 KeyPlaintextDialog 按需弹层,关闭即摘除)。
  */
 import { computed, onMounted, ref } from 'vue'
-import { Eye, Gift, KeyRound, Pencil, RefreshCw, ShieldCheck, Trash2 } from 'lucide'
+import { Eye, Gift, KeyRound, Pencil, RefreshCw, ShieldCheck, Trash2, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { useRoute, useRouter } from 'vue-router'
 import { providerInstancesApi } from '@/api'
 import type { ChannelBalanceDto, CredentialMetrics, ProviderInstanceUserView } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { t } from '@/locales'
-import { CapacityStatus, CardSkeleton, DriverIcon, KeyPlaintextDialog, KvRow, PageHeader, TooltipIconButton } from '@/lib/components'
+import { CapacityStatus, CardSkeleton, DriverIcon, KeyPlaintextDialog, KvRow, LoadingOverlay, PageHeader, StatCards, TooltipIconButton, type StatItem } from '@/lib/components'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyContent } from '@/components/ui/empty'
 import { EMPTY_VALUE, formatEpochSeconds, formatLatency, formatPercent } from '@/lib/format'
 import { formatNumber, formatUsd } from '@/lib/money'
 import { notifyError, notifySuccess } from '@/lib/notify'
@@ -220,6 +223,26 @@ async function removeCredential() {
 
 /** OAuth 铸造行(auth_method 恒泛词 `oauth`,NIHONIUM D2)才有续期腿。 */
 const oauthMinted = computed(() => credential.value?.auth_method === 'oauth')
+
+// T6:指标走 StatCards 数据构造(与用量总览 KPI 同工厂件);last_error_code
+// 作 hint 呈现于成功率卡,无独立整行瓦片(总览同口径:注记入浮层)。
+const metricsItems = computed<StatItem[]>(() => {
+  const m = metrics.value
+  const v = (f: (m: CredentialMetrics) => string): string => (m ? f(m) : EMPTY_VALUE)
+  return [
+    { label: t('provider.calls'), value: v(x => formatNumber(x.calls)) },
+    {
+      label: t('provider.successRate'), value: v(x => formatPercent(x.success_rate)),
+      hint: m?.last_error_code ? t('provider.lastError') + ': ' + m.last_error_code : undefined,
+    },
+    { label: t('provider.tokens'), value: v(x => formatNumber(x.total_tokens)) },
+    { label: t('provider.cost'), value: v(x => formatUsd(x.cost_micros / 1_000_000)) },
+    { label: t('provider.latencyP50'), value: v(x => formatLatency(x.latency_p50_ms)) },
+    { label: t('provider.latencyP95'), value: v(x => formatLatency(x.latency_p95_ms)) },
+    { label: t('provider.ttftP95'), value: v(x => formatLatency(x.ttft_p95_ms)) },
+    { label: t('provider.lastUsed'), value: v(x => formatEpochSeconds(x.last_used_at)) },
+  ]
+})
 </script>
 
 <template>
@@ -231,12 +254,26 @@ const oauthMinted = computed(() => credential.value?.auth_method === 'oauth')
       back-to="/credentials"
     />
 
+    <!-- T6:首载骨架与真实四卡同数(概览/额度/指标/安全);错误相走中性空态+重试 -->
     <div v-if="credentialHandle.phase.value === 'loading'" class="grid gap-6 md:grid-cols-2">
       <CardSkeleton v-for="i in 4" :key="i" :rows="3" />
     </div>
+    <Empty v-else-if="credentialHandle.phase.value === 'error'" class="py-10">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <MorphIcon :icon="TriangleAlert" reducedMotion="user" />
+        </EmptyMedia>
+        <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="ghost" size="sm" data-testid="credential-retry" @click="credentialHandle.run">
+          {{ t('common.retry') }}
+        </Button>
+      </EmptyContent>
+    </Empty>
     <template v-else-if="credential">
-      <!-- 概览:身份/类型/状态/容量(令③ 五区之一) -->
-      <Card>
+      <!-- 概览:身份/类型/状态/容量;T6:内容常驻,刷新 overlay -->
+      <Card class="relative">
         <CardHeader>
           <CardTitle class="flex items-center gap-2 text-base">
             <MorphIcon :icon="KeyRound" reducedMotion="user" class="size-4" />
@@ -262,6 +299,7 @@ const oauthMinted = computed(() => credential.value?.auth_method === 'oauth')
           <KvRow :label="t('provider.expiresAt')">{{ formatEpochSeconds(credential.expires_at) }}</KvRow>
           <CapacityStatus :capacity="credentialHandle.error.value ? undefined : credential.capacity" class="sm:col-span-2" />
         </CardContent>
+        <LoadingOverlay :active="credentialHandle.loadedOnce.value && credentialHandle.loading.value" />
       </Card>
 
       <!-- 额度(令③ 五区之二;O-102 收口):进度条 = used/total,能力位由
@@ -299,48 +337,34 @@ const oauthMinted = computed(() => credential.value?.auth_method === 'oauth')
         </CardContent>
       </Card>
 
-      <!-- 指标(令③ 五区之三) -->
+      <!-- 指标(T6:StatCards 工厂件;骨架仅首载,刷新 overlay 常驻) -->
       <Card>
         <CardHeader>
           <CardTitle>{{ t('provider.metrics') }}</CardTitle>
         </CardHeader>
         <CardContent>
-          <div v-if="metricsHandle.phase.value === 'loading'" class="flex flex-col gap-2">
-            <Skeleton class="h-20" />
-          </div>
-          <div v-else-if="metrics" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <!-- AMERICIUM D10(令⑨):指标瓦片走工厂件 KvRow,禁页面手写 label/value 对 -->
-            <KvRow class="rounded-md border p-3" :label="t('provider.calls')">
-              <span class="text-2xl font-semibold tabular-nums">{{ formatNumber(metrics.calls) }}</span>
-            </KvRow>
-            <KvRow class="rounded-md border p-3" :label="t('provider.successRate')">
-              <span class="text-2xl font-semibold tabular-nums">{{ formatPercent(metrics.success_rate) }}</span>
-            </KvRow>
-            <KvRow class="rounded-md border p-3" :label="t('provider.tokens')">
-              <span class="text-2xl font-semibold tabular-nums">{{ formatNumber(metrics.total_tokens) }}</span>
-            </KvRow>
-            <KvRow class="rounded-md border p-3" :label="t('provider.cost')">
-              <span class="text-2xl font-semibold tabular-nums">{{ formatUsd(metrics.cost_micros / 1_000_000) }}</span>
-            </KvRow>
-            <KvRow class="rounded-md border p-3" :label="t('provider.latencyP50')">
-              <span class="text-2xl font-semibold tabular-nums">{{ formatLatency(metrics.latency_p50_ms) }}</span>
-            </KvRow>
-            <KvRow class="rounded-md border p-3" :label="t('provider.latencyP95')">
-              <span class="text-2xl font-semibold tabular-nums">{{ formatLatency(metrics.latency_p95_ms) }}</span>
-            </KvRow>
-            <KvRow class="rounded-md border p-3" :label="t('provider.ttftP95')">
-              <span class="text-2xl font-semibold tabular-nums">{{ formatLatency(metrics.ttft_p95_ms) }}</span>
-            </KvRow>
-            <KvRow class="rounded-md border p-3" :label="t('provider.lastUsed')">
-              <span class="text-2xl font-semibold tabular-nums">{{ formatEpochSeconds(metrics.last_used_at) }}</span>
-            </KvRow>
-            <KvRow
-              v-if="metrics.last_error_code"
-              class="rounded-md border p-3 sm:col-span-2 lg:col-span-4"
-              :label="t('provider.lastError')"
-            >
-              <span class="font-mono text-sm">{{ metrics.last_error_code }}</span>
-            </KvRow>
+          <div class="relative">
+            <Empty v-if="metricsHandle.phase.value === 'error' && !metrics" class="py-6">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <MorphIcon :icon="TriangleAlert" reducedMotion="user" />
+                </EmptyMedia>
+                <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button variant="ghost" size="sm" data-testid="credential-metrics-retry" @click="metricsHandle.run">
+                  {{ t('common.retry') }}
+                </Button>
+              </EmptyContent>
+            </Empty>
+            <StatCards
+              v-else
+              :items="metricsItems"
+              :loading="metricsHandle.phase.value === 'loading'"
+              :skeleton-count="metricsItems.length"
+              :columns="5"
+            />
+            <LoadingOverlay :active="metricsHandle.loadedOnce.value && metricsHandle.loading.value" />
           </div>
         </CardContent>
       </Card>

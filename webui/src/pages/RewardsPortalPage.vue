@@ -3,7 +3,7 @@
  * Activity center: claim activities, redeem gift codes, review claims and
  * quota cards. No polling; claims re-fetch on demand.
  */
-import { Gift, Inbox, KeyRound, Ticket, TriangleAlert } from 'lucide'
+import { Gift, Inbox, KeyRound, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { computed, reactive, ref, watch } from 'vue'
 import {
@@ -11,13 +11,11 @@ import {
   type QuotaCardDto,
   type RewardActivityDto,
   type RewardCardDetailDto,
-  type RewardCodeRedeemResultDto,
   type RewardConditionDto,
   type RewardFailedTaskDto,
   type RewardIssueDto,
 } from '@/api'
 import { t, type MessageKey } from '@/locales'
-import { usePublicConfigStore } from '@/stores/public-config'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { formatNumber, formatUsd } from '@/lib/money'
 import { formatDateTime, EMPTY_VALUE } from '@/lib/format'
@@ -28,7 +26,6 @@ import { oauthApi } from '@/oauth/api'
 import { useUiStore } from '@/stores/ui'
 import {
   ActivityCard,
-  QrCode,
   CardSkeleton,
   KvRow,
   LoadingOverlay,
@@ -56,8 +53,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -70,7 +65,6 @@ import {
 import { COL } from '@/lib/columns'
 
 const ui = useUiStore()
-const config = usePublicConfigStore()
 
 const activitiesHandle = useAsyncData(signal => rewardsApi.activities(signal))
 const activities = computed(() => activitiesHandle.data.value ?? [])

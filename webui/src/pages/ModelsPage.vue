@@ -224,7 +224,7 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         class="flex-wrap gap-1"
         :model-value="String(effectiveWindow)"
         :aria-label="windowLabel"
-        @update:model-value="(v) => { if (v) windowHours = Number(v) }"
+        @update:model-value="(v) => { if (v) windowHours = Number(String(v)) }"
       >
         <ToggleGroupItem
           v-for="hours in windowOptions"
@@ -259,7 +259,7 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         class="flex-wrap gap-1"
         :model-value="filterType === '' ? 'all' : filterType"
         :aria-label="t('models.filterType')"
-        @update:model-value="(v) => { if (v) filterType = v === 'all' ? '' : v }"
+        @update:model-value="(v) => { if (v) filterType = String(v) === 'all' ? '' : String(v) }"
       >
         <ToggleGroupItem
           v-for="o in typeFilterOptions"
@@ -277,7 +277,7 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         class="flex-wrap gap-1"
         :model-value="filterModality === '' ? 'all' : filterModality"
         :aria-label="t('models.filterModality')"
-        @update:model-value="(v) => { if (v) filterModality = v === 'all' ? '' : v }"
+        @update:model-value="(v) => { if (v) filterModality = String(v) === 'all' ? '' : String(v) }"
       >
         <ToggleGroupItem
           v-for="o in modalityFilterOptions"

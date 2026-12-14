@@ -65,6 +65,7 @@ export default {
     select: 'Select…',
     all: 'All',
     loadingError: 'Failed to load data',
+    retry: 'Retry',
     deleteSuccess: 'Deleted',
     createSuccess: 'Created',
     updateSuccess: 'Saved',

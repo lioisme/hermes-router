@@ -66,6 +66,7 @@ export default {
     select: '请选择',
     all: '全部',
     loadingError: '数据加载失败',
+    retry: '重试',
     deleteSuccess: '已删除',
     createSuccess: '已创建',
     updateSuccess: '已保存',

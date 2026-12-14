@@ -63,6 +63,7 @@ export default {
     select: 'Selecione',
     all: 'Todos',
     loadingError: 'Falha ao carregar os dados',
+    retry: 'Tentar novamente',
     deleteSuccess: 'Eliminado',
     createSuccess: 'Criado',
     updateSuccess: 'Guardado',
