@@ -68,6 +68,11 @@ and produce misleading failures.
   upgraded with `hermes-router migrate`, which applies generation upgrades in
   order: 30→31 (promotion tables: gifts, tasks, activities, gift codes, gift
   issues) then 31→32 (`user_sessions`, replacing `used_refresh_jti`).
+- `schema_migrations` is the migration ledger: one baseline fingerprint row plus
+  one checksum row per generation step (and its idempotent repair segment). The
+  startup guard verifies the recorded checksums when the ledger exists; a
+  database without a ledger is a pre-ledger install, adopted by the next
+  `hermes-router migrate`.
 - The server refuses to start when `PRAGMA user_version` differs from
   `SCHEMA_GENERATION`. Runtime migrations do not exist.
 

@@ -70,6 +70,9 @@ dhat = { workspace = true, optional = true }
 jsonwebtoken.workspace = true
 rand.workspace = true
 base64.workspace = true
+# MIGRATION_LEDGER_V1(令⑫):迁移账本指纹/校验和(SHA-256 hex)
+sha2.workspace = true
+hex.workspace = true
 
 [dev-dependencies]
 hermes-router-driver-bundle.workspace = true

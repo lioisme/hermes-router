@@ -2497,6 +2497,15 @@ CREATE TABLE archive_runs (
     created_at  INTEGER NOT NULL,
     finished_at INTEGER
 );
+-- table schema_migrations
+-- MIGRATION_LEDGER_V1(2026-12-14 业主令⑫):迁移账本(代码派生行;
+-- baseline 指纹 + 逐级升级 SQL 校验和;启动守卫在场即校验,缺失 = 待收编)。
+CREATE TABLE schema_migrations (
+    version    INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    checksum   TEXT NOT NULL,
+    applied_at INTEGER NOT NULL
+);
 -- table system_settings
 CREATE TABLE "system_settings" (
     key        TEXT PRIMARY KEY,

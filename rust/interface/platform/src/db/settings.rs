@@ -961,6 +961,7 @@ pub async fn body_limit_mb_api(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
 }
 
 pub async fn batch_limit(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
+    // MIGRATION_LEDGER_V1:读取失败补业务日志(旧直传 `?` 无日志→排查无痕)。
     bounded_int_setting(
         pool,
         KEY_BATCH_LIMIT,
@@ -969,6 +970,10 @@ pub async fn batch_limit(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
         BATCH_LIMIT_MAX,
     )
     .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "batch_limit setting read failed");
+        e
+    })
 }
 
 pub async fn page_size_max(pool: &SqlitePool) -> Result<i64, sqlx::Error> {

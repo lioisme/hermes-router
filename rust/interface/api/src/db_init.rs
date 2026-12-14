@@ -14,6 +14,8 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
 use sqlx::{Connection, Row, SqlitePool};
 use tracing::info;
 
+use sha2::{Digest, Sha256};
+
 use crate::config::Config;
 
 /// 当前 schema 基线代次(唯一;恢复校验/部署代次闸单一事实源)。
@@ -55,10 +57,274 @@ const UPGRADE_27_TO_28_SQL: &str = include_str!("db/upgrade_27_to_28.sql");
 const UPGRADE_28_TO_29_SQL: &str = include_str!("db/upgrade_28_to_29.sql");
 const UPGRADE_29_TO_30_SQL: &str = include_str!("db/upgrade_29_to_30.sql");
 const UPGRADE_30_TO_31_SQL: &str = include_str!("db/upgrade_30_to_31.sql");
+const UPGRADE_30_TO_31_REPAIR_SQL: &str = include_str!("db/upgrade_30_to_31_repair.sql");
 const UPGRADE_31_TO_32_SQL: &str = include_str!("db/upgrade_31_to_32.sql");
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
+
+/// MIGRATION_LEDGER_V1(2026-12-14 业主令⑫):迁移注册表单源。
+/// 每级一行(升级 SQL + 可选幂等 repair 段;目前仅 v31 提供 repair)。
+/// 新增一级迁移仍须补形状探测块并 bump `SCHEMA_GENERATION`——include_str
+/// 与账本校验和由此表派生,不再各自散落。
+pub struct MigrationStep {
+    pub version: i64,
+    pub name: &'static str,
+    pub sql: &'static str,
+    /// 结构漂移修复段(仅部分级别提供;须为幂等 CREATE IF NOT EXISTS)。
+    pub repair_sql: Option<&'static str>,
+}
+
+pub const MIGRATION_STEPS: &[MigrationStep] = &[
+    MigrationStep {
+        version: 18,
+        name: "upgrade_17_to_18",
+        sql: UPGRADE_17_TO_18_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 19,
+        name: "upgrade_18_to_19",
+        sql: UPGRADE_18_TO_19_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 20,
+        name: "upgrade_19_to_20",
+        sql: UPGRADE_19_TO_20_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 21,
+        name: "upgrade_20_to_21",
+        sql: UPGRADE_20_TO_21_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 22,
+        name: "upgrade_21_to_22",
+        sql: UPGRADE_21_TO_22_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 23,
+        name: "upgrade_22_to_23",
+        sql: UPGRADE_22_TO_23_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 24,
+        name: "upgrade_23_to_24",
+        sql: UPGRADE_23_TO_24_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 25,
+        name: "upgrade_24_to_25",
+        sql: UPGRADE_24_TO_25_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 26,
+        name: "upgrade_25_to_26",
+        sql: UPGRADE_25_TO_26_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 27,
+        name: "upgrade_26_to_27",
+        sql: UPGRADE_26_TO_27_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 28,
+        name: "upgrade_27_to_28",
+        sql: UPGRADE_27_TO_28_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 29,
+        name: "upgrade_28_to_29",
+        sql: UPGRADE_28_TO_29_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 30,
+        name: "upgrade_29_to_30",
+        sql: UPGRADE_29_TO_30_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 31,
+        name: "upgrade_30_to_31",
+        sql: UPGRADE_30_TO_31_SQL,
+        repair_sql: Some(UPGRADE_30_TO_31_REPAIR_SQL),
+    },
+    MigrationStep {
+        version: 32,
+        name: "upgrade_31_to_32",
+        sql: UPGRADE_31_TO_32_SQL,
+        repair_sql: None,
+    },
+];
+
+const BASELINE_STEP_VERSION: i64 = 0;
+const BASELINE_STEP_NAME: &str = "schema_baseline";
+
+/// SQL 文本 SHA-256 hex 校验和(账本行 checksum 派生)。
+pub fn sql_checksum(sql: &str) -> String {
+    let digest = Sha256::digest(sql.as_bytes());
+    hex::encode(digest)
+}
+
+/// 基线结构指纹:当前基线 SQL 的 checksum。改基线忘 bump 代次时,
+/// 守卫按此指纹拦截(同代次≠同结构缺陷的根治)。
+pub fn baseline_fingerprint() -> String {
+    sql_checksum(BASELINE_SQL)
+}
+
+/// 账本表 DDL(与基线逐字一致;parity 排查对象须同源,收编时
+/// `schema_object_set` 以本 DDL 代替基线 DDL 文本比对——见
+/// `migrate_existing_database`)。
+pub const SCHEMA_MIGRATIONS_DDL: &str = "CREATE TABLE schema_migrations (\n    version    INTEGER PRIMARY KEY,\n    name       TEXT NOT NULL,\n    checksum   TEXT NOT NULL,\n    applied_at INTEGER NOT NULL\n)";
+
+/// 账本是否存在(新库基线自带;存量老库待收编时不存在)。
+async fn ledger_exists(conn: &mut sqlx::SqliteConnection) -> Result<bool, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(n > 0)
+}
+
+/// 账本写入(幂等 UPSERT;applied_at 取秒级 epoch)。
+async fn ledger_record(
+    conn: &mut sqlx::SqliteConnection,
+    version: i64,
+    name: &str,
+    checksum: &str,
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?) \
+         ON CONFLICT(version) DO UPDATE SET name = excluded.name, checksum = excluded.checksum, applied_at = excluded.applied_at",
+    )
+    .bind(version)
+    .bind(name)
+    .bind(checksum)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// 账本全量写入(基线行 + 逐级行;fresh init 与收编共用)。
+async fn ledger_write_all(conn: &mut sqlx::SqliteConnection, now: i64) -> Result<(), sqlx::Error> {
+    ledger_record(
+        conn,
+        BASELINE_STEP_VERSION,
+        BASELINE_STEP_NAME,
+        &baseline_fingerprint(),
+        now,
+    )
+    .await?;
+    for step in MIGRATION_STEPS {
+        ledger_record(conn, step.version, step.name, &sql_checksum(step.sql), now).await?;
+        if let Some(repair_sql) = step.repair_sql {
+            ledger_record(
+                conn,
+                step.version * 1000 + 1,
+                &format!("{}_repair", step.name),
+                &sql_checksum(repair_sql),
+                now,
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// 启动守卫扩展:账本在场时校验基线行指纹与逐级行存在性/校验和;
+/// 账本缺失 = 老库待收编(放行,由 migrate 收编;见 `migrate_existing_database`)。
+async fn ensure_ledger_matches(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx::Error> {
+    if !ledger_exists(conn).await? {
+        return Ok(());
+    }
+    let baseline_row: Option<(String,)> =
+        sqlx::query_as("SELECT checksum FROM schema_migrations WHERE version = ? AND name = ?")
+            .bind(BASELINE_STEP_VERSION)
+            .bind(BASELINE_STEP_NAME)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((recorded,)) = baseline_row else {
+        return Err(sqlx::Error::Protocol(format!(
+            "migration ledger missing baseline row (generation {SCHEMA_GENERATION}); \
+             structure cannot be verified — run `hermes-router migrate` once"
+        )));
+    };
+    let expected = baseline_fingerprint();
+    if recorded != expected {
+        return Err(sqlx::Error::Protocol(format!(
+            "schema drift detected: baseline fingerprint recorded = {recorded}, binary = {expected} \
+             (generation {SCHEMA_GENERATION} unchanged but structure differs); \
+             run `hermes-router migrate` once per deploy/README, or restore a matching backup"
+        )));
+    }
+    for step in MIGRATION_STEPS {
+        if step.version > SCHEMA_GENERATION {
+            continue;
+        }
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT checksum FROM schema_migrations WHERE version = ?")
+                .bind(step.version)
+                .fetch_optional(&mut *conn)
+                .await?;
+        let Some((recorded,)) = row else {
+            return Err(sqlx::Error::Protocol(format!(
+                "migration ledger missing step {} ({}); run `hermes-router migrate` once",
+                step.version, step.name
+            )));
+        };
+        let expected = sql_checksum(step.sql);
+        if recorded != expected {
+            return Err(sqlx::Error::Protocol(format!(
+                "migration ledger checksum mismatch at step {} ({}): recorded = {recorded}, binary = {expected}; \
+                 run `hermes-router migrate` once",
+                step.version, step.name
+            )));
+        }
+        if let Some(repair_sql) = step.repair_sql {
+            let rrow: Option<(String,)> =
+                sqlx::query_as("SELECT checksum FROM schema_migrations WHERE version = ?")
+                    .bind(step.version * 1000 + 1)
+                    .fetch_optional(&mut *conn)
+                    .await?;
+            let Some((rrecorded,)) = rrow else {
+                return Err(sqlx::Error::Protocol(format!(
+                    "migration ledger missing repair step {} ({}_repair); run `hermes-router migrate` once",
+                    step.version, step.name
+                )));
+            };
+            let rexpected = sql_checksum(repair_sql);
+            if rrecorded != rexpected {
+                return Err(sqlx::Error::Protocol(format!(
+                    "migration ledger checksum mismatch at repair step {} ({}_repair): recorded = {rrecorded}, binary = {rexpected}; \
+                     run `hermes-router migrate` once",
+                    step.version, step.name
+                )));
+            }
+        }
+    }
+    Ok(())
+}
 
 /// CALIFORNIUM_V1 D1(令① / CF-01):**数据分叉守卫** —— 「更新后提供商实例消失」
 /// 事故的非脚本路径根治(本机分叉负控实证:`/ready` 在空库上全绿、实例清零)。
@@ -222,6 +488,7 @@ pub async fn init_fresh_database(config: &Config) -> Result<(), sqlx::Error> {
     let mut conn =
         sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, true)).await?;
     sqlx::raw_sql(BASELINE_SQL).execute(&mut conn).await?;
+    ledger_write_all(&mut conn, unix_now()).await?;
     stamp_schema_generation(&mut conn).await?;
     run_startup_seeds(&mut conn).await?;
     conn.close().await?;
@@ -246,6 +513,7 @@ pub async fn ensure_schema_current(config: &Config) -> Result<(), sqlx::Error> {
     let mut conn =
         sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
     ensure_generation_matches(&mut conn).await?;
+    ensure_ledger_matches(&mut conn).await?;
     run_startup_seeds(&mut conn).await?;
     conn.close().await?;
     Ok(())
@@ -280,6 +548,7 @@ async fn schema_object_set(
     sqlx::query_as(
         "SELECT type, name, sql FROM sqlite_master \
          WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name != '_sqlx_migrations' \
+         AND name != 'schema_migrations' \
          ORDER BY type, name",
     )
     .fetch_all(conn)
@@ -292,9 +561,9 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut *conn)
         .await?;
-    if version >= SCHEMA_GENERATION {
-        return Ok(());
-    }
+    // MIGRATION_LEDGER_V1:代次已封印(>= SCHEMA_GENERATION)的漂移库同样须扫
+    // repair 段——旧「>= 即直返」使「代次对、结构残缺」的库永不对账
+    // (2026-12-14 营销 500 第一性根因)。各段门控均为形状谓词,已迁库全跳过。
     let has_proxy: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM pragma_table_info('model_catalog_sources') WHERE name = 'proxy_kind'",
     )
@@ -497,18 +766,53 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
     }
     // PROMOTION_MODEL_V1: v31 merges rewards/gates/tasks/drops and redeem codes
     // into gifts/tasks/activities/gift codes.
+    // MIGRATION_LEDGER_V1 修复(2026-12-14 营销 500 根因):旧门控
+    // `version < 31 && has_gifts == 0` 在残缺 gifts 表在场时整段跳过。
+    // 现双段:主段仅当旧奖励表在场且 gifts 缺席(数据迁移);修复段按对象
+    // 缺席逐个 CREATE IF NOT EXISTS 补齐(结构漂移库收编);已存在但形状
+    // 漂移的对象不被改写,由 parity fail-closed 报差异。
     let has_gifts: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gifts'",
     )
     .fetch_one(&mut *conn)
     .await?;
-    if version < 31 && has_gifts == 0 {
+    let has_legacy_rewards: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'reward_items'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if version < 31 && has_legacy_rewards > 0 && has_gifts == 0 {
         sqlx::raw_sql(UPGRADE_30_TO_31_SQL)
             .execute(&mut *conn)
             .await?;
         info!(
             from = version,
             "adopted schema 31 (gifts, tasks, activities, gift codes)"
+        );
+    }
+    let missing_marketing: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gifts') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gift_models') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tasks') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'activities') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'activity_tasks') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'activity_claims') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gift_code_batches') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gift_codes') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gift_code_claims') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gift_issues') \
+         + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'quota_cards')",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let missing_marketing = 11 - missing_marketing;
+    if missing_marketing > 0 {
+        sqlx::raw_sql(UPGRADE_30_TO_31_REPAIR_SQL)
+            .execute(&mut *conn)
+            .await?;
+        info!(
+            from = version,
+            missing_marketing, "repaired missing promotion objects (schema 31 repair segment)"
         );
     }
     // SESSION_ENTITY_V1: v32 adds per-session rows and drops the unused
@@ -531,41 +835,43 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
 /// 先按形状修复已知旧代结构差异(仅 MAGPIE 三处),再与基线逐对象对账
 /// (fail-closed,差异明细全量报出)→ 通过则删旧迁移账本、封印代次。
 pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Error> {
+    migrate_existing_database_impl(config, false).await.map(|_| ())
+}
+
+/// `status/--dry-run` 专用(MIGRATION_LEDGER_V1):只报不写。
+/// 在同一连接上预演升级段后做 parity 比对、返回全部 diff;存量文件零写回
+/// (预演在回滚事务内执行后撤销;见 impl 内 dry-run 分支)。
+pub async fn migrate_dry_run_report(config: &Config) -> Result<Vec<String>, sqlx::Error> {
+    migrate_existing_database_impl(config, true).await
+}
+
+async fn migrate_existing_database_impl(
+    config: &Config,
+    dry_run: bool,
+) -> Result<Vec<String>, sqlx::Error> {
     let mut baseline = sqlx::SqliteConnection::connect("sqlite::memory:").await?;
     sqlx::raw_sql(BASELINE_SQL).execute(&mut baseline).await?;
     let expected = schema_object_set(&mut baseline).await?;
 
     let mut conn =
         sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
+    if dry_run {
+        // dry-run 预演:BEGIN 内执行升级 → 比对 → rollback(存量文件零写回)。
+        // 注意 upgrade SQL 含 PRAGMA 与 DDL,均在同一事务连接上执行。
+        let mut tx = conn.begin_with("BEGIN").await?;
+        let result = async {
+            upgrade_legacy_generation(&mut tx).await?;
+            let actual = schema_object_set(&mut tx).await?;
+            Ok::<Vec<String>, sqlx::Error>(parity_diffs(&expected, &actual))
+        }
+        .await;
+        let _ = tx.rollback().await;
+        return result;
+    }
     upgrade_legacy_generation(&mut conn).await?;
     let actual = schema_object_set(&mut conn).await?;
-
-    if expected != actual {
-        use std::collections::BTreeMap;
-        let mut map_expected: BTreeMap<(String, String), String> = BTreeMap::new();
-        for (ty, name, sql) in &expected {
-            map_expected.insert((ty.clone(), name.clone()), sql.clone());
-        }
-        let mut map_actual: BTreeMap<(String, String), String> = BTreeMap::new();
-        for (ty, name, sql) in &actual {
-            map_actual.insert((ty.clone(), name.clone()), sql.clone());
-        }
-        let mut diffs: Vec<String> = Vec::new();
-        for (key, sql) in &map_expected {
-            match map_actual.get(key) {
-                None => diffs.push(format!("missing in db: {} {}", key.0, key.1)),
-                Some(a) if a != sql => diffs.push(format!("changed: {} {}", key.0, key.1)),
-                _ => {}
-            }
-        }
-        for key in map_actual.keys() {
-            if !map_expected.contains_key(key) {
-                diffs.push(format!(
-                    "extra in db (retire manually): {} {}",
-                    key.0, key.1
-                ));
-            }
-        }
+    let diffs = parity_diffs(&expected, &actual);
+    if !diffs.is_empty() {
         let head: Vec<String> = diffs.iter().take(12).cloned().collect();
         return Err(sqlx::Error::Protocol(format!(
             "schema parity check failed ({} diffs; first: {}); \
@@ -577,17 +883,93 @@ pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Erro
         )));
     }
 
-    // 结构等值:旧迁移账本退役 + 代次封印。零数据改写。
+    // 结构等值:旧迁移账本退役 + 新账本收编 + 代次封印。零数据改写。
     sqlx::query("DROP TABLE IF EXISTS _sqlx_migrations")
         .execute(&mut conn)
         .await?;
+    if !ledger_exists(&mut conn).await? {
+        sqlx::raw_sql(SCHEMA_MIGRATIONS_DDL)
+            .execute(&mut conn)
+            .await?;
+    }
+    ledger_write_all(&mut conn, unix_now()).await?;
     stamp_schema_generation(&mut conn).await?;
     conn.close().await?;
     info!(
         generation = SCHEMA_GENERATION,
         "existing database adopted onto schema baseline (parity verified)"
     );
-    Ok(())
+    Ok(Vec::new())
+}
+
+/// parity 差异全量计算(正式收编与 dry-run 共用;空 = 干净)。
+fn parity_diffs(
+    expected: &[(String, String, String)],
+    actual: &[(String, String, String)],
+) -> Vec<String> {
+    use std::collections::BTreeMap;
+    let mut map_expected: BTreeMap<(String, String), String> = BTreeMap::new();
+    for (ty, name, sql) in expected {
+        map_expected.insert((ty.clone(), name.clone()), sql.clone());
+    }
+    let mut map_actual: BTreeMap<(String, String), String> = BTreeMap::new();
+    for (ty, name, sql) in actual {
+        map_actual.insert((ty.clone(), name.clone()), sql.clone());
+    }
+    let mut diffs: Vec<String> = Vec::new();
+    for (key, sql) in &map_expected {
+        match map_actual.get(key) {
+            None => diffs.push(format!("missing in db: {} {}", key.0, key.1)),
+            Some(a) if a != sql => diffs.push(format!("changed: {} {}", key.0, key.1)),
+            _ => {}
+        }
+    }
+    for key in map_actual.keys() {
+        if !map_expected.contains_key(key) {
+            diffs.push(format!(
+                "extra in db (retire manually): {} {}",
+                key.0, key.1
+            ));
+        }
+    }
+    diffs
+}
+
+/// dry-run 报告整形:每条差异原样透出;空列表表示预演后干净。
+fn shape_dry_run_diffs(diffs: Vec<String>) -> Vec<String> {
+    diffs
+}
+
+/// `hermes-router migrate --status`(MIGRATION_LEDGER_V1):
+/// 代次/账本在场/校验三态只读读数(不改库)。
+pub async fn migration_status(config: &Config) -> Result<String, sqlx::Error> {
+    let generation = database_generation(config).await?;
+    let mut conn =
+        sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
+    let has_ledger = ledger_exists(&mut conn).await?;
+    let mut lines = vec![
+        format!("database generation: {generation}"),
+        format!("binary generation:   {SCHEMA_GENERATION}"),
+        format!("ledger present:      {has_ledger}"),
+        format!("baseline fingerprint: {}", baseline_fingerprint()),
+    ];
+    if has_ledger {
+        match ensure_ledger_matches(&mut conn).await {
+            Ok(()) => lines.push("ledger checksums:    OK".to_string()),
+            Err(e) => lines.push(format!("ledger checksums:    FAIL ({e})")),
+        }
+        let rows: Vec<(i64, String)> = sqlx::query_as(
+            "SELECT version, name FROM schema_migrations ORDER BY version",
+        )
+        .fetch_all(&mut conn)
+        .await?;
+        lines.push(format!("ledger rows:         {}", rows.len()));
+        for (v, n) in &rows {
+            lines.push(format!("  v{v} {n}"));
+        }
+    }
+    conn.close().await?;
+    Ok(lines.join("\n"))
 }
 
 /// 存量库迁移前的代次读数(CLI 判定是否需要在封印后重建 rollup)。
@@ -1559,5 +1941,62 @@ CREATE TABLE wallet_redeem_code_claims (
                 .unwrap();
         assert!(resurrected.is_none(), "已删内置行不得因重启复活");
         conn.close().await.unwrap();
+    }
+
+    /// MIGRATION_LEDGER_V1 漂移收编回归(2026-12-14 营销 500 根因):
+    /// 代次已封印为当前值、但营销对象残缺的库(手建残缺 gifts 表 =
+    /// 旧门控整段跳过的现场)必须经 repair 段补齐并过 parity;
+    /// 账本基线指纹被篡改时启动守卫必拒。
+    #[tokio::test]
+    async fn drifted_marketing_schema_is_repaired_and_fingerprint_guarded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("drift.db");
+        let config = crate::tests_support::test_config(&path.to_string_lossy());
+        init_fresh_database(&config).await.unwrap();
+
+        let mut conn =
+            sqlx::SqliteConnection::connect_with(&baseline_connect_options(&config, false))
+                .await
+                .unwrap();
+        // 漂移现场:四张营销表缺席(user_version 仍为当前代次——旧守卫放行)。
+        sqlx::raw_sql(
+            "DROP TABLE gift_codes; DROP TABLE gift_code_batches; \
+             DROP TABLE activity_claims; DROP TABLE gifts;",
+        )
+        .execute(&mut conn)
+        .await
+        .unwrap();
+        conn.close().await.unwrap();
+
+        migrate_existing_database(&config).await.unwrap();
+
+        let mut conn =
+            sqlx::SqliteConnection::connect_with(&baseline_connect_options(&config, false))
+                .await
+                .unwrap();
+        let missing: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gifts') \
+             + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gift_codes') \
+             + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gift_code_batches') \
+             + (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'activity_claims')",
+        )
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+        assert_eq!(missing, 4, "漂移缺席的营销表必须全部补齐");
+        // 篡改账本基线指纹 → 守卫拦截。
+        sqlx::query("UPDATE schema_migrations SET checksum = 'tampered' WHERE version = ? AND name = ?")
+            .bind(BASELINE_STEP_VERSION)
+            .bind(BASELINE_STEP_NAME)
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        conn.close().await.unwrap();
+
+        let err = ensure_schema_current(&config).await.unwrap_err();
+        assert!(
+            err.to_string().contains("drift detected"),
+            "指纹漂移必须被守卫拦截:{err}"
+        );
     }
 }

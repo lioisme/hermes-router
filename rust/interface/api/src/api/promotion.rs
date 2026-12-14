@@ -352,8 +352,20 @@ fn reward_write_error(e: hermes_router_reward::RewardError) -> GatewayError {
                 .with_code("marketing_not_found"),
         ),
         RewardError::Sql(error) => {
-            tracing::error!(error = %error, "promotion storage failed");
-            GatewayError::server()
+            // MIGRATION_LEDGER_V1:外键冲突(FK 约束)是业务可达状态
+            // (引用删除/并发软删),非 500;映射 409。
+            let msg = error.to_string();
+            if msg.contains("FOREIGN KEY constraint failed") {
+                tracing::warn!(error = %error, "promotion foreign key conflict");
+                GatewayError::new(
+                    StatusCode::CONFLICT,
+                    ApiError::new("marketing reference conflict", ERROR_TYPE_INVALID_REQUEST)
+                        .with_code("marketing_ref_conflict"),
+                )
+            } else {
+                tracing::error!(error = %error, "promotion storage failed");
+                GatewayError::server()
+            }
         }
     }
 }
@@ -739,10 +751,13 @@ async fn list_activities(
             .await
             .promotion()?
         {
-            if let Ok(ids) = hermes_router_reward::gift_models(&app.pool, *id).await {
-                model_ids.extend(ids.iter().copied());
-                gift_models_map.insert(*id, ids);
-            }
+            // MIGRATION_LEDGER_V1:显式传播(旧 if let Ok 吞错使缺表时
+            // 时报时不报,掩盖结构漂移)。
+            let ids = hermes_router_reward::gift_models(&app.pool, *id)
+                .await
+                .promotion()?;
+            model_ids.extend(ids.iter().copied());
+            gift_models_map.insert(*id, ids);
             gifts.insert(*id, gift);
         }
     }
@@ -2137,10 +2152,10 @@ async fn admin_list_batch_codes(
         .promotion()?;
     let mut codes = Vec::with_capacity(rows.len());
     for code in &rows {
-        let redeemed = hermes_router_reward::list_code_claims(&app.pool, code.id, 1, 0)
+        // MIGRATION_LEDGER_V1:显式传播(旧 unwrap_or(0) 吞错)。
+        let (_, redeemed) = hermes_router_reward::list_code_claims(&app.pool, code.id, 1, 0)
             .await
-            .map(|(_, total)| total)
-            .unwrap_or(0);
+            .promotion()?;
         codes.push(json!({
             "id": code.id,
             "code_hint": code.code_hint,

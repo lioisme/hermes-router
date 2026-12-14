@@ -19,7 +19,19 @@ enum Command {
     /// 初始化/收编数据库:空库 = 应用基线 schema + 种子;存量库 = 结构对账
     /// (fail-closed)通过后删旧迁移账本并封印代次。结构漂移 = 拒绝并报差异明细
     /// (一次性手工迁移按 deploy/README 处置)。
-    Migrate,
+    ///
+    /// MIGRATION_LEDGER_V1(2026-12-14 业主令⑫):`--dry-run` 只报不写
+    /// (事务内预演 + rollback + parity diff 全量输出);`--status` 只读
+    /// 打印代次/账本指纹/逐行清单(两者互斥,不可同时传入)。退出码分:
+    /// 0 = 干净/收编成功;101 = 漂移/IO/校验失败(报文含修复指引)。
+    Migrate {
+        /// 只报不写:预演升级 + 全量 diff 输出,存量文件零写回。
+        #[arg(long)]
+        dry_run: bool,
+        /// 只读打印迁移状态(代次、账本指纹、逐级行),不改库。
+        #[arg(long)]
+        status: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,11 +256,47 @@ async fn main() {
     let db_path = args.db.unwrap_or_else(|| config.database_url.clone());
 
     // UNQUADBIUM_V1 令③:部署时一次性手动迁移入口(空库建基线 / 存量库对账收编)。
-    if let Some(Command::Migrate) = args.command {
+    // MIGRATION_LEDGER_V1:--dry-run/--status 只读路径优先处理(零写回)。
+    if let Some(Command::Migrate { dry_run, status }) = args.command {
         let migrate_cfg = Config {
             database_url: db_path.clone(),
             ..config.clone()
         };
+        if dry_run && status {
+            eprintln!("--dry-run and --status are mutually exclusive");
+            std::process::exit(2);
+        }
+        if status {
+            match hermes_router_gateway::db_init::migration_status(&migrate_cfg).await {
+                Ok(report) => {
+                    println!("{report}");
+                    return;
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "migrate --status failed; exiting 101");
+                    std::process::exit(101);
+                }
+            }
+        }
+        if dry_run {
+            match hermes_router_gateway::db_init::migrate_dry_run_report(&migrate_cfg).await {
+                Ok(diffs) if diffs.is_empty() => {
+                    println!("dry-run: clean (parity holds after preview upgrades)");
+                    return;
+                }
+                Ok(diffs) => {
+                    println!("dry-run: {} diff(s) after preview upgrades:", diffs.len());
+                    for d in &diffs {
+                        println!("  {d}");
+                    }
+                    return;
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "migrate --dry-run failed; exiting 101");
+                    std::process::exit(101);
+                }
+            }
+        }
         let fresh = !std::path::Path::new(&db_path).exists();
         let prior_generation = if fresh {
             0

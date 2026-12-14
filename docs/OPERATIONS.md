@@ -75,6 +75,13 @@ The server does not compile or pull the application image during a release.
 - Existing database: verify the generation, apply upgrade SQL in order, seal the
   new generation. Generations 30→31 (promotion tables) and 31→32
   (`user_sessions`) are both applied when migrating a generation-30 database.
+- A database already stamped at the current generation is still checked against
+  the baseline: missing promotion objects are recreated by the idempotent repair
+  segment, and any remaining structural difference fails the parity check
+  instead of being silently accepted.
+- `schema_migrations` records the baseline fingerprint and every step checksum.
+  Startup verifies those checksums when the ledger is present; a ledger-less
+  install is adopted by the next `migrate`.
 - The server refuses to start if `PRAGMA user_version` does not match
   `SCHEMA_GENERATION` (32).
 
