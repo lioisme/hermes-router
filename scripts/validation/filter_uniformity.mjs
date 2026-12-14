@@ -49,6 +49,9 @@ export function stripComments(src) {
  *  等「选项源为目录派生大集合」类筛选器可传 searchable;其余 FilterSelect
  *  出现 searchable 属性 = 红。锚点按调用点 testid/变量名语义词判定。 */
 const SEARCHABLE_OK = /(provider-driver-filter|filterInstance|filterVendor|models-vendor|billing-model-filter|filterModel)/
+/** FF-03:FilterBar 内 ToggleGroup 仅限**原本就是分段**的控件锚点;菜单口径
+ *  必须用 FilterSelect。锚点 = 既有分段控件的 testid 族,防「菜单误改分段」。 */
+const SEGMENTED_OK = /(ranking-metric|vendor-catalog-cat)/
 
 export function checkFile(rel, raw) {
   const code = stripComments(raw)
@@ -56,6 +59,9 @@ export function checkFile(rel, raw) {
   for (const block of code.matchAll(FILTER_BAR)) {
     for (const tag of block[1].matchAll(BANNED)) {
       failures.push(`FF-01 FilterBar 内禁 <${tag[1]}>;数据筛选必须用 FilterSelect`)
+    }
+    if (/<ToggleGroup\b/.test(block[1]) && !SEGMENTED_OK.test(block[1])) {
+      failures.push('FF-03 FilterBar 内 ToggleGroup 仅限原有分段控件;菜单筛选必须用 FilterSelect')
     }
   }
   // FF-02:FilterSelect 开标签内出现 searchable 而锚点不在白名单词内 = 红
@@ -94,9 +100,10 @@ if (process.argv.includes('--self-test')) {
   const samples = [
     ['FilterBar 内裸 Select', '<FilterBar><Select v-model="x" /></FilterBar>', true],
     ['FilterBar 内 RangeToggle(分段合法)', '<FilterBar><RangeToggle v-model="x" /></FilterBar>', false],
-    ['FilterBar 内 ToggleGroup(分段合法)', '<FilterBar><ToggleGroup><ToggleGroupItem /></ToggleGroup></FilterBar>', false],
+    ['FilterBar 内 ToggleGroup(原有分段合法)', '<FilterBar><ToggleGroup><ToggleGroupItem data-testid="ranking-metric-tokens" /></ToggleGroup></FilterBar>', false],
     ['FilterBar 内 NativeSelect', '<FilterBar><NativeSelect /></FilterBar>', true],
     ['FilterBar 内 FilterSelect', '<FilterBar><FilterSelect v-model="x" /></FilterBar>', false],
+    ['FilterBar 内菜单误改分段', '<FilterBar><ToggleGroup><ToggleGroupItem data-testid="models-window-7" /></ToggleGroup></FilterBar>', true],
     ['Select 在 FilterBar 外', '<div><Select /></div><FilterBar><SearchInput /></FilterBar>', false],
     ['SelectTrigger 不是 Select', '<FilterBar><SelectTrigger /></FilterBar>', false],
     ['闭集 FilterSelect 误开 searchable', '<FilterBar><FilterSelect searchable testid="status-filter" /></FilterBar>', true],

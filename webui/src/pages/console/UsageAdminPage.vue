@@ -434,62 +434,32 @@ function badgeOf(log: CallLogDto) {
           </FilterSelect>
           <!-- GALLIUM_V1 D5(业主令②):主责域筛选 —— 运维第一问「这是谁的错」
                从此可点选,不再靠 LIKE 错误文本猜;闭集六值。 -->
-          <ToggleGroup
-            type="single"
-            size="sm"
-            class="flex-wrap gap-1"
+          <FilterSelect
             :model-value="filterSource === '' ? 'all' : filterSource"
-            :aria-label="t('adminUsage.filterErrorSource')"
-            @update:model-value="(v) => { if (v) filterSource = String(v) === 'all' ? '' : String(v) }"
-          >
-            <ToggleGroupItem
-              v-for="o in sourceFilterOptions"
-              :key="o.value"
-              :value="o.value"
-              :data-testid="`admin-usage-source-${o.value}`"
-              class="px-2.5 py-1 text-xs"
-            >
-              {{ o.label }}
-            </ToggleGroupItem>
-          </ToggleGroup>
+            :options="sourceFilterOptions"
+            :label="t('adminUsage.filterErrorSource')"
+            testid="admin-usage-source-filter"
+            width="w-full justify-between font-normal sm:w-32"
+            @update:model-value="(v) => { filterSource = v === 'all' ? '' : v }"
+          />
           <!-- WO-141 令⑫:类型筛选(模型档位三值闭集,与模型目录同词面) -->
-          <ToggleGroup
-            type="single"
-            size="sm"
-            class="flex-wrap gap-1"
+          <FilterSelect
             :model-value="filterTier === '' ? 'all' : filterTier"
-            :aria-label="t('adminUsage.filterAllTiers')"
-            @update:model-value="(v) => { if (v) filterTier = String(v) === 'all' ? '' : String(v) }"
-          >
-            <ToggleGroupItem
-              v-for="o in tierFilterOptions"
-              :key="o.value"
-              :value="o.value"
-              :data-testid="`admin-usage-tier-${o.value}`"
-              class="px-2.5 py-1 text-xs"
-            >
-              {{ o.label }}
-            </ToggleGroupItem>
-          </ToggleGroup>
+            :options="tierFilterOptions"
+            :label="t('adminUsage.filterAllTiers')"
+            testid="admin-usage-tier-filter"
+            width="w-full justify-between font-normal sm:w-28"
+            @update:model-value="(v) => { filterTier = v === 'all' ? '' : v }"
+          />
           <!-- ZINC_V1 D2b（令②）:方向轴筛选 —— 三值,与行首已退役的方向件同源。 -->
-          <ToggleGroup
-            type="single"
-            size="sm"
-            class="flex-wrap gap-1"
+          <FilterSelect
             :model-value="filterDirection === '' ? 'all' : filterDirection"
-            :aria-label="t('adminUsage.filterDirection')"
-            @update:model-value="(v) => { if (v) filterDirection = v === 'all' ? '' : v as 'consumed' | 'produced' | 'called' }"
-          >
-            <ToggleGroupItem
-              v-for="o in directionFilterOptions"
-              :key="o.value"
-              :value="o.value"
-              :data-testid="`admin-usage-direction-${o.value}`"
-              class="px-2.5 py-1 text-xs"
-            >
-              {{ o.label }}
-            </ToggleGroupItem>
-          </ToggleGroup>
+            :options="directionFilterOptions"
+            :label="t('adminUsage.filterDirection')"
+            testid="admin-usage-direction-filter"
+            width="w-full justify-between font-normal sm:w-32"
+            @update:model-value="(v) => { filterDirection = v === 'all' ? '' : v as 'consumed' | 'produced' | 'called' }"
+          />
           <!-- 令①:搜索与清除留在筛选流内(不右推);清除走 #reset,与搜索相邻。 -->
           <SearchInput
             v-model="usernameDraft"

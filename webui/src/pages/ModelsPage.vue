@@ -10,7 +10,6 @@ import { useAsyncData } from '@/composables/useAsyncData'
 import { t } from '@/locales'
 import { CopyButton, LoadingOverlay } from '@/lib/components'
 import { FilterBar, FilterSelect, PageHeader, SearchInput } from '@/lib/components'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { PricingModeBadge } from '@/lib/components'
 import { TruncatedText } from '@/lib/components'
 import { MobileCard, MobileCardField, MobileCardList, ModelIcon, PagerBar } from '@/lib/components'
@@ -93,6 +92,9 @@ function windowOptionLabel(hours: number): string {
     ? t('models.statsWindow', { days: hours / 24 })
     : t('models.statsWindowHours', { hours })
 }
+const windowFilterOptions = computed(() =>
+  windowOptions.value.map(hours => ({ value: String(hours), label: windowOptionLabel(hours) })),
+)
 watch(windowHours, () => { void catalogHandle.run() })
 // NOBELIUM_V1 D5/D6(令③):列表形态只由 StackTable 容器宽决定(46rem);
 // 视口媒体查询决定「渲染哪套列表」= 双尺,已退役。
@@ -216,26 +218,15 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
       <CardContent class="relative flex flex-col gap-4">
         <!-- 板块内工具栏:筛选只服务本模型目录表,不放到页面级。 -->
         <FilterBar>
-      <!-- T2(2026-12-14 令②):时间口径回 ToggleGroup(原为可搜索下拉;
-           7 档含服务端缺省并集,ToggleGroup 单选渲染 windowOptions)。 -->
-      <ToggleGroup
-        type="single"
-        size="sm"
-        class="flex-wrap gap-1"
+        <!-- 时间窗 = 菜单筛选(提供商驱动筛选菜单同件;7 档含服务端缺省并集) -->
+      <FilterSelect
         :model-value="String(effectiveWindow)"
-        :aria-label="windowLabel"
-        @update:model-value="(v) => { if (v) windowHours = Number(String(v)) }"
-      >
-        <ToggleGroupItem
-          v-for="hours in windowOptions"
-          :key="hours"
-          :value="String(hours)"
-          :data-testid="`models-window-${hours}`"
-          class="px-2.5 py-1 text-xs"
-        >
-          {{ windowOptionLabel(hours) }}
-        </ToggleGroupItem>
-      </ToggleGroup>
+        :options="windowFilterOptions"
+        :label="windowLabel"
+        testid="models-window-filter"
+        width="w-full justify-between font-normal sm:w-32"
+        @update:model-value="(v) => { windowHours = Number(v) }"
+      />
       <FilterSelect
         :model-value="filterVendor === '' ? 'all' : filterVendor"
         :options="vendorFilterOptions"
@@ -253,42 +244,22 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
           />
         </template>
       </FilterSelect>
-      <ToggleGroup
-        type="single"
-        size="sm"
-        class="flex-wrap gap-1"
+      <FilterSelect
         :model-value="filterType === '' ? 'all' : filterType"
-        :aria-label="t('models.filterType')"
-        @update:model-value="(v) => { if (v) filterType = String(v) === 'all' ? '' : String(v) }"
-      >
-        <ToggleGroupItem
-          v-for="o in typeFilterOptions"
-          :key="o.value"
-          :value="o.value"
-          :data-testid="`models-type-filter-option-${o.value}`"
-          class="px-2.5 py-1 text-xs"
-        >
-          {{ o.label }}
-        </ToggleGroupItem>
-      </ToggleGroup>
-      <ToggleGroup
-        type="single"
-        size="sm"
-        class="flex-wrap gap-1"
+        :options="typeFilterOptions"
+        :label="t('models.filterType')"
+        testid="models-type-filter"
+        width="w-full justify-between font-normal sm:w-32"
+        @update:model-value="(v) => { filterType = v === 'all' ? '' : v }"
+      />
+      <FilterSelect
         :model-value="filterModality === '' ? 'all' : filterModality"
-        :aria-label="t('models.filterModality')"
-        @update:model-value="(v) => { if (v) filterModality = String(v) === 'all' ? '' : String(v) }"
-      >
-        <ToggleGroupItem
-          v-for="o in modalityFilterOptions"
-          :key="o.value"
-          :value="o.value"
-          :data-testid="`models-modality-filter-option-${o.value}`"
-          class="px-2.5 py-1 text-xs"
-        >
-          {{ o.label }}
-        </ToggleGroupItem>
-      </ToggleGroup>
+        :options="modalityFilterOptions"
+        :label="t('models.filterModality')"
+        testid="models-modality-filter"
+        width="w-full justify-between font-normal sm:w-32"
+        @update:model-value="(v) => { filterModality = v === 'all' ? '' : v }"
+      />
       <FilterSelect
         :model-value="filterTag === '' ? 'all' : filterTag"
         :options="tagFilterOptions"

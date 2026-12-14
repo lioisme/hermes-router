@@ -74,9 +74,13 @@ paths redirect to the current route.
 - **Dropdown filters share one menu.** Every dropdown-style list filter uses
   `FilterSelect` (searchable single-select,
   `webui/src/components/app/FilterSelect.vue`) with the same visual and keyboard
-  behavior; do not use a bare `Select` for filtering. Segmented controls keep
-  their original form: time ranges stay `RangeToggle`, chart view/metric and
-  category switches stay `ToggleGroup` (owner correction 2026-12-13).
+  behavior as the provider management driver filter; do not use a bare `Select`
+  for filtering. This menu swap is the only filter change: everything else keeps
+  its original form. Time ranges stay `RangeToggle`; chart view/metric and
+  category switches stay `ToggleGroup`. Closed-set menus that were always
+  dropdowns (model window/type/modality/tag, billing direction, admin usage
+  source/tier/direction, status filters) stay menus, never ToggleGroup (owner
+  correction 2026-12-13, reaffirmed 2026-12-14).
 - **Sorting is server-side and typed.** The user list accepts
   `sort=username|balance&order=asc|desc`; the header button exposes `aria-sort`.
 - **Settings are domain-split.** `console/settings` is organized into site,

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { amountModeOf, directionKeyOf } from '@/lib/direction'
 /**
 * 账单页(PORTAL_V2 §5.3.3,D4):替代旧"调用日志"页。
@@ -201,25 +200,15 @@ function statusOf(log: CallLogDto) {
               />
             </template>
           </FilterSelect>
-          <!-- T2(2026-12-14 令②):方向口径回 ToggleGroup(四值闭集) -->
-          <ToggleGroup
-            type="single"
-            size="sm"
-            class="flex-wrap gap-1"
+          <!-- 方向口径 = 菜单筛选(提供商驱动筛选菜单同件;四值闭集) -->
+          <FilterSelect
             :model-value="direction"
-            :aria-label="t('billing.filterDirection')"
-            @update:model-value="(v) => { if (v) direction = String(v) as UsageDirection }"
-          >
-            <ToggleGroupItem
-              v-for="o in directionFilterOptions"
-              :key="o.value"
-              :value="o.value"
-              :data-testid="`billing-direction-${o.value}`"
-              class="px-2.5 py-1 text-xs"
-            >
-              {{ o.label }}
-            </ToggleGroupItem>
-          </ToggleGroup>
+            :options="directionFilterOptions"
+            :label="t('billing.filterDirection')"
+            testid="billing-direction-filter"
+            width="w-full justify-between font-normal sm:w-36"
+            @update:model-value="(v) => { direction = v as UsageDirection }"
+          />
         </FilterBar>
         <!-- CRAFT_V1 D10:内容常驻,刷新 overlay;骨架仅首载 -->
         <div class="relative">

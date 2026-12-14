@@ -1023,7 +1023,6 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
         <Card>
           <CardContent class="flex flex-col gap-4">
             <FilterBar>
-              searchable
               <FilterSelect
                 v-model="taskKindFilter"
                 :options="driverFilterOptions"
