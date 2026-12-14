@@ -36,6 +36,9 @@ export interface E2EEnv {
 
 export const env: E2EEnv = JSON.parse(readFileSync(join(here, '..', '.state', 'env.json'), 'utf8'))
 
+/** 每 worker 内复用的管理员 token(见 apiLogin 注释)。 */
+let adminLogin: { tokens: { access_token: string, refresh_token: string }, until: number } | null = null
+
 /** 引导器 SMTP 收件池读口:最近一封投给 toAddr(包含匹配)的信;无则 null。 */
 export async function readMail(page: Page, toAddr: string): Promise<{ from: string, to: string[], data: string } | null> {
   const res = await page.request.get(`http://127.0.0.1:${env.mailPort}/__mail`, { params: { to: toAddr } })
@@ -141,10 +144,24 @@ export function collectConsoleErrors(page: Page) {
 
 /** 直连 `/auth/login` 取 token 对(不触碰浏览器存储)。 */
 export async function apiLogin(page: Page, username: string, password: string): Promise<{ access_token: string, refresh_token: string }> {
+  // 全矩阵有 60+ 处 admin 登录;每次登录都在 user_sessions 里新建一行,而会话
+  // 上限 100 会把 **storageState 里的种子 admin 会话**挤掉(late-run UI 用例
+  // 因此 401 → 元素消失,随机红)。管理员凭据复用一枚 token,/auth/me 只验签
+  // 不铸会话;凭据仍正确、判据不变。
+  const admin = username === env.users.admin && password === env.users.adminPassword
+  if (admin && adminLogin && adminLogin.until > Date.now()) {
+    const me = await page.request.get('/api/v1/auth/me', {
+      headers: { Authorization: `Bearer ${adminLogin.tokens.access_token}` }, timeout: 10_000,
+    })
+    if (me.ok()) return adminLogin.tokens
+    adminLogin = null
+  }
   // debug 网关的 Argon2(64MiB×3) 在 4 worker 并发登录时会超过默认 10s 动作预算。
   const res = await page.request.post('/api/v1/auth/login', { data: { username, password }, timeout: 30_000 })
   expect(res.status(), `login ${username}: ${res.status()}`).toBe(200)
-  return res.json()
+  const tokens = await res.json()
+  if (admin) adminLogin = { tokens, until: Date.now() + 30 * 60_000 }
+  return tokens
 }
 
 /** 管理员 token(种子 valadm;供 adminApi 建户/改 settings 等编排)。 */
