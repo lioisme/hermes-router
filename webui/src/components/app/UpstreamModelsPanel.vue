@@ -397,6 +397,7 @@ function instanceLabel(id: string): string {
       <!-- UNHEXBIUM W1(令①):筛选行唯一容器 = FilterBar;尺寸一律官方缺省档 -->
       <FilterBar>
         <FilterSelect
+          searchable
           v-if="instanceId == null"
           :model-value="filterInstance === '' ? 'all' : filterInstance"
           :options="instanceFilterOptions"

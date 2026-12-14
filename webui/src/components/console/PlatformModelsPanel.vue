@@ -238,6 +238,7 @@ function openTags(): void {
       <CardContent class="flex flex-col gap-4 pt-6">
         <FilterBar>
           <FilterSelect
+            searchable
             :model-value="filterVendor === '' ? 'all' : filterVendor"
             :options="vendorFilterOptions"
             :label="t('models.filterAllVendors')"

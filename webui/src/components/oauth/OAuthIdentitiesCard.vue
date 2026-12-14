@@ -173,6 +173,7 @@ async function confirmLink(): Promise<void> {
         <div class="flex flex-col gap-3">
           <FilterBar v-if="!readonly">
             <FilterSelect
+              width="w-full justify-between font-normal sm:w-40"
               :model-value="statusFilter"
               :options="statusOptions"
               :label="t('oauth.statusFilter')"

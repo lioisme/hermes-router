@@ -114,6 +114,7 @@ async function purge(): Promise<void> {
       <FilterBar>
         <!-- V65/HORIZON D6:可选筛选用显式「全部」值,禁 placeholder 充当全选 -->
         <FilterSelect
+          width="w-full justify-between font-normal sm:w-48"
           :model-value="filter"
           :options="filterOptions"
           :label="t('mailHub.outboxStatusFilter')"

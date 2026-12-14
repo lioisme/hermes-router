@@ -4,17 +4,23 @@
  * 数据源(仅 JWT,AURUM_V1 D3):GET /v1/wallet、GET /v1/wallet/transactions。
  * 金额展示单源 formatUsd(R11);流水表体 = 统一件 WalletTransactionsTable
  * (UNTRITRIUM 批2 B2:与管理面交易流水 Tab 同件同款,kind/着色单源随件)。
- * Gift codes are redeemed in the activity center; this page links there.
+ * T4(2026-12-14 令④):兑换码核销归钱包页(全站单一核销面)。
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Inbox, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { notifyError, notifySuccess, notifyWarn } from '@/lib/notify'
-import { gatewayApi } from '@/api'
+import { gatewayApi, rewardsApi } from '@/api'
+import type { RewardCodeRedeemResultDto } from '@/api'
 import { useSessionStore } from '@/stores/session'
 import { t } from '@/locales'
-import { formatUsd } from '@/lib/money'
+import { formatUsd, formatNumber } from '@/lib/money'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Ticket } from 'lucide'
+import { QrCode } from '@/lib/components'
+import { notifyFromApiError } from '@/lib/notify'
 import { newIdempotencyKey } from '@/lib/idempotency'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { LoadingOverlay, NumberInput, PageHeader, PagerBar, TablePanelSkeleton, WalletTransactionsTable } from '@/lib/components'
@@ -79,16 +85,16 @@ const txHandle = useAsyncData(signal =>
 const txRows = computed(() => txHandle.data.value?.transactions ?? [])
 const txTotal = computed(() => txHandle.data.value?.total ?? 0)
 
-// ZENITH D2:只读加载失败 → toast(错误细节不上页面)
+// T5 静默刷新(2026-12-14 令⑤):与账单口径一致——首载失败响亮,轮询失败静默保旧。
 watch(() => txHandle.error.value, (err) => {
-  if (err) notifyError(err)
+  if (err && txHandle.data.value === null) notifyError(err)
 })
 
 /** POLONIUM_V1 D2:键 → 文案经呈现单源(旧动态键 `wallet.kind.${kind}` 在词典缺键时
  *  静默显示原始键串;现由穷尽映射 + 三向闭集门禁保证每枚枚举值都有词条)。
  *  UNTRITRIUM 批2 B2:表体上收统一件,kind 词条/着色随件(单源不搬家)。 */
 
-// Gift codes are redeemed in the activity center (single redemption surface).
+// T4:兑换码核销卡在本页(单一核销面);活动中心不再承载表单。
 
 // ── 提现(FERRUM_V1 D7;URANIUM D3 令③⑤改判)────────────────────────────
 // 入口收敛余额卡按钮;单活动单与余额校验是服务端权威(409 `withdrawal_active_exists`
@@ -140,8 +146,33 @@ function goCheckout() {
   void router.push('/checkout')
 }
 
-function goRewards() {
-  void router.push('/rewards')
+// T4 兑换码核销(迁自活动中心;成功回单余额+流水同源刷新)。
+const redeemCode = ref('')
+const redeemBusy = ref(false)
+const redeemResult = ref<RewardCodeRedeemResultDto | null>(null)
+
+async function submitRedeem() {
+  const code = redeemCode.value.trim()
+  if (!code || redeemBusy.value) return
+  redeemBusy.value = true
+  try {
+    const out = await rewardsApi.redeemCode(code)
+    redeemResult.value = out
+    notifySuccess('rewards.redeemSuccess', { title: out.gift.title || out.gift.code })
+    redeemCode.value = ''
+    await Promise.all([loadBalance(), txHandle.run()])
+  } catch (e) {
+    notifyFromApiError(e)
+  } finally {
+    redeemBusy.value = false
+  }
+}
+
+function redeemedValue(): string {
+  const gift = redeemResult.value?.gift
+  if (!gift) return ''
+  if (gift.kind === 'balance') return formatUsd((redeemResult.value?.balance_micros ?? 0) / 1_000_000)
+  return `${formatNumber(redeemResult.value?.cards[0]?.tokens_total ?? gift.tokens ?? 0)} Token`
 }
 
 
@@ -212,17 +243,48 @@ onMounted(() => {
       </CardContent>
     </Card>
 
-    <!-- Gift code redemption moved to the activity center (single surface). -->
+    <!-- T4:兑换码核销卡(全站单一核销面;表单/结果/二维码同归钱包) -->
     <Card>
       <CardHeader>
-        <CardTitle>
-          {{ t('wallet.redeemTitle') }}
-        </CardTitle>
+        <CardTitle>{{ t('rewards.redeemTitle') }}</CardTitle>
       </CardHeader>
       <CardContent>
-        <Button data-testid="wallet-redeem-link" variant="outline" @click="goRewards">
-          {{ t('wallet.redeemGo') }}
-        </Button>
+        <form class="flex flex-wrap items-end gap-2" novalidate @submit.prevent="submitRedeem">
+          <div class="flex w-full max-w-sm flex-col gap-2">
+            <FieldLabel for="wallet-redeem-code">{{ t('rewards.redeemPlaceholder') }}</FieldLabel>
+            <Input
+              id="wallet-redeem-code"
+              v-model="redeemCode"
+              :placeholder="t('rewards.redeemPlaceholder')"
+              autocomplete="off"
+              class="font-mono"
+              data-testid="wallet-redeem-input"
+            />
+          </div>
+          <Button
+            type="submit"
+            data-testid="wallet-redeem-submit"
+            :disabled="redeemBusy || !redeemCode.trim()"
+          >
+            {{ t('rewards.redeemAction') }}
+          </Button>
+        </form>
+        <div
+          v-if="publicConfig.publicConfig.redeem_code_url"
+          class="mt-4 flex flex-col items-start gap-2 sm:flex-row sm:items-center"
+          data-testid="wallet-redeem-qr"
+        >
+          <QrCode :value="publicConfig.publicConfig.redeem_code_url" :alt="t('rewards.redeemWhere')" :size="120" />
+          <div class="flex flex-col gap-1 text-sm">
+            <span class="font-medium">{{ t('rewards.redeemWhere') }}</span>
+            <span v-if="publicConfig.publicConfig.redeem_code_note" class="text-muted-foreground" data-testid="wallet-redeem-note">{{ publicConfig.publicConfig.redeem_code_note }}</span>
+          </div>
+        </div>
+        <div v-if="redeemResult" class="mt-4 flex flex-wrap items-center gap-2 text-sm" data-testid="wallet-redeem-result">
+          <Badge variant="secondary"><MorphIcon :icon="Ticket" reducedMotion="user" data-icon="inline-start" />{{ redeemResult.gift.title || redeemResult.gift.code }}</Badge>
+          <span class="tabular-nums">{{ redeemedValue() }}</span>
+          <span v-if="redeemResult.gift.valid_days > 0" class="text-muted-foreground">{{ t('rewards.rewardDays', { days: String(redeemResult.gift.valid_days) }) }}</span>
+        </div>
       </CardContent>
     </Card>
 

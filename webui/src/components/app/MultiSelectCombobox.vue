@@ -53,6 +53,8 @@ const props = withDefaults(defineProps<{
   optionLabels?: Record<string, string>
   /** UNHEXHEXIUM_V1 W4:行内模型图标开关(非模型域关掉,避免语义误示)。 */
   showIcons?: boolean
+  /** T2 宽度封顶:模型目录勾选用 `sm:w-64`;表单域父容器约束时留空。 */
+  width?: string
 }>(), {
   options: () => [],
   groups: undefined,
@@ -63,6 +65,7 @@ const props = withDefaults(defineProps<{
   loading: false,
   id: undefined,
   disabledKeys: () => [],
+  width: undefined,
 })
 
 const selected = defineModel<string[]>({ default: () => [] })
@@ -148,6 +151,7 @@ const summary = computed(() => {
         :aria-label="props.label"
         :disabled="props.disabled || props.loading"
         class="w-full justify-between font-normal"
+        :class="props.width"
       >
         <span class="truncate">{{ summary }}</span>
         <!-- THORIUM_V1 D2(令①):busy 范式 = 单枚 MorphIcon Loader2⇄ChevronsUpDown

@@ -132,6 +132,7 @@ onMounted(() => void loadOrders())
     <CardContent class="relative flex flex-col gap-4">
       <FilterBar>
         <FilterSelect
+          width="w-full justify-between font-normal sm:w-48"
           :model-value="statusFilter"
           :options="statusOptions"
           :label="t('payment.statusFilter')"

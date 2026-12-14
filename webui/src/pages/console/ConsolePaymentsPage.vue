@@ -759,6 +759,7 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
       <CardContent>
         <FilterBar class="mb-3">
           <FilterSelect
+            width="w-full justify-between font-normal sm:w-40"
             :model-value="wdStatus"
             :options="wdStatusOptions"
             :label="t('payment.withdrawFilterStatus')"

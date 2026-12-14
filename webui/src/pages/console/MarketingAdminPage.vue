@@ -894,6 +894,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
           <CardContent class="flex flex-col gap-4">
             <FilterBar>
               <FilterSelect
+                width="w-full justify-between font-normal sm:w-48"
                 v-model="giftKindFilter"
                 :options="kindFilterOptions"
                 :label="t('marketing.colKind')"
@@ -1009,6 +1010,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
         <Card>
           <CardContent class="flex flex-col gap-4">
             <FilterBar>
+              searchable
               <FilterSelect
                 v-model="taskKindFilter"
                 :options="driverFilterOptions"
@@ -1128,6 +1130,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
           <CardContent class="flex flex-col gap-4">
             <FilterBar>
               <FilterSelect
+                width="w-full justify-between font-normal sm:w-48"
                 v-model="activityGiftFilter"
                 :options="giftFilterOptions"
                 :label="t('marketing.colGift')"
@@ -1265,6 +1268,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
           <CardContent class="flex flex-col gap-4">
             <FilterBar>
               <FilterSelect
+                width="w-full justify-between font-normal sm:w-48"
                 v-model="codeStateFilter"
                 :options="codeStateOptions"
                 :label="t('marketing.colActive')"

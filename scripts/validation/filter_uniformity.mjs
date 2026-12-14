@@ -45,12 +45,25 @@ export function stripComments(src) {
     .join('\n')
 }
 
+/** T1(2026-12-14 令①):searchable 白名单——仅提供商驱动/实例/模型厂商/模型
+ *  等「选项源为目录派生大集合」类筛选器可传 searchable;其余 FilterSelect
+ *  出现 searchable 属性 = 红。锚点按调用点 testid/变量名语义词判定。 */
+const SEARCHABLE_OK = /(provider-driver-filter|filterInstance|filterVendor|models-vendor|billing-model-filter|filterModel)/
+
 export function checkFile(rel, raw) {
   const code = stripComments(raw)
   const failures = []
   for (const block of code.matchAll(FILTER_BAR)) {
     for (const tag of block[1].matchAll(BANNED)) {
       failures.push(`FF-01 FilterBar 内禁 <${tag[1]}>;数据筛选必须用 FilterSelect`)
+    }
+  }
+  // FF-02:FilterSelect 开标签内出现 searchable 而锚点不在白名单词内 = 红
+  for (const m of code.matchAll(/<FilterSelect\b[^>]*>/g)) {
+    const tag = m[0]
+    if (!/\bsearchable\b/.test(tag)) continue
+    if (!SEARCHABLE_OK.test(tag) && !SEARCHABLE_OK.test(rel)) {
+      failures.push(`FF-02 FilterSelect searchable 不在白名单(仅驱动/实例/厂商/模型): ${tag.replace(/\s+/g, ' ').slice(0, 80)}`)
     }
   }
   return failures
@@ -86,6 +99,8 @@ if (process.argv.includes('--self-test')) {
     ['FilterBar 内 FilterSelect', '<FilterBar><FilterSelect v-model="x" /></FilterBar>', false],
     ['Select 在 FilterBar 外', '<div><Select /></div><FilterBar><SearchInput /></FilterBar>', false],
     ['SelectTrigger 不是 Select', '<FilterBar><SelectTrigger /></FilterBar>', false],
+    ['闭集 FilterSelect 误开 searchable', '<FilterBar><FilterSelect searchable testid="status-filter" /></FilterBar>', true],
+    ['白名单厂商 FilterSelect searchable', '<FilterBar><FilterSelect searchable testid="models-vendor-filter" /></FilterBar>', false],
   ]
   let failed = 0
   for (const [name, src, shouldFail] of samples) {

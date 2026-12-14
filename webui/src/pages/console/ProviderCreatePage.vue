@@ -156,6 +156,7 @@ async function submit() {
         <CardContent class="flex flex-col gap-4">
           <FilterBar>
             <FilterSelect
+              width="w-full justify-between font-normal sm:w-48"
               :model-value="driverTypeFilter"
               :options="driverTypeOptions"
               :label="t('provider.driverTypeAll')"
@@ -163,6 +164,7 @@ async function submit() {
               @update:model-value="(v) => { driverTypeFilter = v as DriverType | 'all' }"
             />
             <FilterSelect
+              width="w-full justify-between font-normal sm:w-48"
               :model-value="driverTagFilter"
               :options="driverTagOptions"
               :label="t('provider.driverTagAll')"

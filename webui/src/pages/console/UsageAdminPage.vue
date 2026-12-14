@@ -416,6 +416,7 @@ function badgeOf(log: CallLogDto) {
           <!-- UNQUADQUADIUM 令①:与 BillingPage 同律(语义性禁用 = 数据源未就绪
                禁空选项可点;筛选器本体常驻,禁骨架/隐藏形态) -->
           <FilterSelect
+            searchable
             :model-value="filterModel === '' ? 'all' : filterModel"
             :options="modelFilterOptions"
             :label="t('logs.filterModel')"
@@ -433,29 +434,62 @@ function badgeOf(log: CallLogDto) {
           </FilterSelect>
           <!-- GALLIUM_V1 D5(业主令②):主责域筛选 —— 运维第一问「这是谁的错」
                从此可点选,不再靠 LIKE 错误文本猜;闭集六值。 -->
-          <FilterSelect
+          <ToggleGroup
+            type="single"
+            size="sm"
+            class="flex-wrap gap-1"
             :model-value="filterSource === '' ? 'all' : filterSource"
-            :options="sourceFilterOptions"
-            :label="t('adminUsage.filterErrorSource')"
-            testid="admin-usage-source-filter"
-            @update:model-value="(v) => { filterSource = v === 'all' ? '' : v }"
-          />
+            :aria-label="t('adminUsage.filterErrorSource')"
+            @update:model-value="(v) => { if (v) filterSource = v === 'all' ? '' : v }"
+          >
+            <ToggleGroupItem
+              v-for="o in sourceFilterOptions"
+              :key="o.value"
+              :value="o.value"
+              :data-testid="`admin-usage-source-${o.value}`"
+              class="px-2.5 py-1 text-xs"
+            >
+              {{ o.label }}
+            </ToggleGroupItem>
+          </ToggleGroup>
           <!-- WO-141 令⑫:类型筛选(模型档位三值闭集,与模型目录同词面) -->
-          <FilterSelect
+          <ToggleGroup
+            type="single"
+            size="sm"
+            class="flex-wrap gap-1"
             :model-value="filterTier === '' ? 'all' : filterTier"
-            :options="tierFilterOptions"
-            :label="t('adminUsage.filterAllTiers')"
-            testid="admin-usage-tier-filter"
-            @update:model-value="(v) => { filterTier = v === 'all' ? '' : v }"
-          />
+            :aria-label="t('adminUsage.filterAllTiers')"
+            @update:model-value="(v) => { if (v) filterTier = v === 'all' ? '' : v }"
+          >
+            <ToggleGroupItem
+              v-for="o in tierFilterOptions"
+              :key="o.value"
+              :value="o.value"
+              :data-testid="`admin-usage-tier-${o.value}`"
+              class="px-2.5 py-1 text-xs"
+            >
+              {{ o.label }}
+            </ToggleGroupItem>
+          </ToggleGroup>
           <!-- ZINC_V1 D2b（令②）:方向轴筛选 —— 三值,与行首已退役的方向件同源。 -->
-          <FilterSelect
+          <ToggleGroup
+            type="single"
+            size="sm"
+            class="flex-wrap gap-1"
             :model-value="filterDirection === '' ? 'all' : filterDirection"
-            :options="directionFilterOptions"
-            :label="t('adminUsage.filterDirection')"
-            testid="admin-usage-direction-filter"
-            @update:model-value="(v) => { filterDirection = v === 'all' ? '' : v as 'consumed' | 'produced' | 'called' }"
-          />
+            :aria-label="t('adminUsage.filterDirection')"
+            @update:model-value="(v) => { if (v) filterDirection = v === 'all' ? '' : v as 'consumed' | 'produced' | 'called' }"
+          >
+            <ToggleGroupItem
+              v-for="o in directionFilterOptions"
+              :key="o.value"
+              :value="o.value"
+              :data-testid="`admin-usage-direction-${o.value}`"
+              class="px-2.5 py-1 text-xs"
+            >
+              {{ o.label }}
+            </ToggleGroupItem>
+          </ToggleGroup>
           <!-- 令①:搜索与清除留在筛选流内(不右推);清除走 #reset,与搜索相邻。 -->
           <SearchInput
             v-model="usernameDraft"
@@ -621,7 +655,7 @@ function badgeOf(log: CallLogDto) {
           :rows="dailyRows"
           :loading="dailyHandle.phase.value === 'loading'"
           :loaded-once="dailyHandle.loadedOnce.value"
-          :error="!!dailyHandle.error.value"
+          :error="!!dailyHandle.error.value && dailyHandle.data.value === null"
           test-id="admin-usage-detail"
         />
 </CardContent>
@@ -644,7 +678,7 @@ function badgeOf(log: CallLogDto) {
             empty-key="adminUsage.empty"
             :loading="logsHandle.loading.value"
             :loaded-once="logsHandle.loadedOnce.value"
-            :error="Boolean(logsHandle.error.value)"
+            :error="Boolean(logsHandle.error.value) && logsHandle.data.value === null"
             @row-click="openDetail"
           />
           <PagerBar

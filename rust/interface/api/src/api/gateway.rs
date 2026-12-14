@@ -103,7 +103,7 @@ mod sse_line_assembler_tests {
 
 #[cfg(test)]
 mod mask_ip_tests {
-    use super::mask_ip;
+    use super::{mask_ip, mask_name, mask_user_agent};
 
     #[test]
     fn ipv4_keeps_first_two_segments() {
@@ -121,6 +121,22 @@ mod mask_ip_tests {
         assert_eq!(mask_ip(""), "");
         assert_eq!(mask_ip("203.0.113.5"), "203.0.*.*");
         assert_eq!(mask_ip("::1"), "::1");
+    }
+
+    #[test]
+    fn name_masks_middle_keeping_ends() {
+        assert_eq!(mask_name("alice"), "a***e");
+        assert_eq!(mask_name("ab"), "**");
+        assert_eq!(mask_name("a"), "**");
+        assert_eq!(mask_name(""), "");
+        // 多字节按 char 计不破字节
+        assert_eq!(mask_name("小明王"), "小***王");
+    }
+
+    #[test]
+    fn user_agent_keeps_head_only() {
+        assert_eq!(mask_user_agent("Mozilla/5.0 (X11; Linux x86_64)"), "Mozilla/***");
+        assert_eq!(mask_user_agent(""), "");
     }
 }
 
@@ -1067,6 +1083,29 @@ fn mask_ip(ip: &str) -> String {
     out
 }
 
+/// T10(2026-12-14 令⑩):对方用户名/Key 备注掩码 —— 与 IP 同口径(生产行他人)。
+/// 规则:首尾各留 1 字符、中间 `***`(`alice` → `a***e`;≤2 字符全掩 `**`;
+/// 空串原样)。多字节按 char 计,禁按字节切。
+fn mask_name(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    match chars.len() {
+        0 => String::new(),
+        1 | 2 => "**".to_string(),
+        _ => format!("{}***{}", chars[0], chars[chars.len() - 1]),
+    }
+}
+
+/// T10:对方 UA 掩码 —— 与 IP 同口径。规则:保首段前 8 字符 + `***`
+/// (`Mozilla/5.0 …` → `Mozilla/***`);空串原样。UA 常含 OSCPU/版本细节,
+/// 全量在用户面属对方指纹外泄;管理面不受此限。
+fn mask_user_agent(ua: &str) -> String {
+    if ua.is_empty() {
+        return String::new();
+    }
+    let head: String = ua.chars().take(8).collect();
+    format!("{head}***")
+}
+
 /// 用户域明细 wire 行(WO-147 D-T6 单次序列化):字段集 = STRATUM_V1 D3 白名单
 /// 加派生事实(direction/multiplier/paid/received/unbilled/counterparty),键名
 /// 与序列化顺序 = 旧手搓 `json!` 逐键一致;行构造按 move(消 `client_ip.clone()`)。
@@ -1181,12 +1220,23 @@ fn user_usage_wire(
     } else {
         r.client_ip
     };
+    // T10:同口径——生产行(他人)三字段掩码;消费行(本人)原样。管理面
+    // 走独立 admin 投影(不经本函数),全量可见。
+    let (username, api_key_name, user_agent) = if is_production {
+        (
+            r.username.map(|s| mask_name(&s)),
+            r.api_key_name.map(|s| mask_name(&s)),
+            mask_user_agent(&r.user_agent),
+        )
+    } else {
+        (r.username, r.api_key_name, r.user_agent)
+    };
     UserUsageLogWire {
         id: r.id,
         request_id: r.request_id,
         api_key_id: r.api_key_id,
-        username: r.username,
-        api_key_name: r.api_key_name,
+        username,
+        api_key_name,
         virtual_model_name: r.virtual_model_name,
         record_type: r.record_type,
         direction,
@@ -1195,7 +1245,7 @@ fn user_usage_wire(
         total_tokens: r.total_tokens,
         cached_tokens: r.cached_tokens,
         client_ip,
-        user_agent: r.user_agent,
+        user_agent,
         request_path: r.request_path,
         upstream_endpoint: r.upstream_endpoint,
         stream: r.stream,
@@ -2184,11 +2234,23 @@ pub async fn messages_endpoint(
                 Some(native) => Json(native),
                 None => {
                     let envelope = resp.envelope.clone().unwrap_or(Value::Null);
-                    Json(
-                        hermes_core_protocol_anthropic_messages::ingress::encode_anthropic_response(
-                            &envelope, &model,
-                        ),
-                    )
+                    // T11(2026-12-14 令⑪):encode 改 Result(多 choice 跨协议
+                    // 不可承载 → 显式 422,禁静默截首响应)。
+                    match hermes_core_protocol_anthropic_messages::ingress::encode_anthropic_response(
+                        &envelope, &model,
+                    ) {
+                        Ok(v) => Json(v),
+                        Err(e) => {
+                            return Err(GatewayError::new(
+                                StatusCode::UNPROCESSABLE_ENTITY,
+                                WireApiError::new(
+                                    e.to_string(),
+                                    hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
+                                )
+                                .with_code("modality_unsupported"),
+                            ));
+                        }
+                    }
                 }
             };
             Ok(with_upstream_model_header(

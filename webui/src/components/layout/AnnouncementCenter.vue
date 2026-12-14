@@ -30,6 +30,9 @@ const q = useQuery({
   enabled: computed(() => session.isAuthed),
   refetchInterval: 60_000,
   refetchOnWindowFocus: true,
+  // T5 静默刷新:轮询失败保留旧数据(本组件本无错误吐司,仅显式锁定语义);
+  // 隐藏页停轮询不耗电。
+  refetchIntervalInBackground: false,
 })
 
 const rows = computed<AnnouncementDto[]>(() => q.data.value?.data ?? [])

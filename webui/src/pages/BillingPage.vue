@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { amountModeOf, directionKeyOf } from '@/lib/direction'
 /**
 * 账单页(PORTAL_V2 §5.3.3,D4):替代旧"调用日志"页。
@@ -145,9 +146,10 @@ watch([range, customFrom, customTo, modelFilter, direction], () => {
   void logsHandle.run()
 })
 
-// ZENITH D2:只读加载失败 → toast;页面呈现中性空态 + 重试(错误细节不上页面)
+// T5 静默刷新(2026-12-14 令⑤):首载失败走门面统一吐司;轮询失败(已有缓存)
+// 静默保留旧数据,不再页级二次弹跳。phase 已在门面包 ready,页面只需渲染。
 watch(() => logsHandle.error.value, (err) => {
-  if (err) notifyError(err)
+  if (err && logsHandle.data.value === null) notifyError(err)
 })
 
 function statusOf(log: CallLogDto) {
@@ -183,6 +185,7 @@ function statusOf(log: CallLogDto) {
           <!-- MENDELEVIUM_V1 D4(令⑦):筛选项源 = modelsHandle;未就绪前禁用
                (同卡两源分时就绪,禁「空筛选项可点」)。 -->
           <FilterSelect
+            searchable
             :model-value="modelFilter === '' ? 'all' : modelFilter"
             :options="modelFilterOptions"
             :label="t('billing.columnModel')"
@@ -198,14 +201,25 @@ function statusOf(log: CallLogDto) {
               />
             </template>
           </FilterSelect>
-          <!-- FERRUM_V1 D8:方向筛选(全部/消费模型/生产模型) -->
-          <FilterSelect
+          <!-- T2(2026-12-14 令②):方向口径回 ToggleGroup(四值闭集) -->
+          <ToggleGroup
+            type="single"
+            size="sm"
+            class="flex-wrap gap-1"
             :model-value="direction"
-            :options="directionFilterOptions"
-            :label="t('billing.filterDirection')"
-            testid="billing-direction-filter"
-            @update:model-value="(v) => { direction = v as UsageDirection }"
-          />
+            :aria-label="t('billing.filterDirection')"
+            @update:model-value="(v) => { if (v) direction = v as UsageDirection }"
+          >
+            <ToggleGroupItem
+              v-for="o in directionFilterOptions"
+              :key="o.value"
+              :value="o.value"
+              :data-testid="`billing-direction-${o.value}`"
+              class="px-2.5 py-1 text-xs"
+            >
+              {{ o.label }}
+            </ToggleGroupItem>
+          </ToggleGroup>
         </FilterBar>
         <!-- CRAFT_V1 D10:内容常驻,刷新 overlay;骨架仅首载 -->
         <div class="relative">
@@ -215,7 +229,7 @@ function statusOf(log: CallLogDto) {
             :logs="rows"
             :loading="logsHandle.loading.value"
             :loaded-once="logsHandle.loadedOnce.value"
-            :error="Boolean(logsHandle.error.value)"
+            :error="Boolean(logsHandle.error.value) && logsHandle.data.value === null"
             @row-click="openDetail"
           />
           <PagerBar

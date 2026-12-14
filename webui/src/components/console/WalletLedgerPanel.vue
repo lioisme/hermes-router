@@ -86,6 +86,7 @@ onMounted(load)
       <!-- UNHEXBIUM W1(令①):筛选行唯一容器 = FilterBar(旧形态 CardHeader 补 flex-row 反例) -->
       <FilterBar>
         <FilterSelect
+          width="w-full justify-between font-normal sm:w-48"
           :model-value="kind === '' ? 'all' : kind"
           :options="kindFilterOptions"
           :label="t('platformAccount.txnType')"

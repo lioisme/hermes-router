@@ -37,6 +37,8 @@ const q = useQuery({
   queryFn: () => announcementsApi.listMine(),
   enabled: computed(() => session.isAuthed),
   refetchInterval: 120_000,
+  // T5 静默刷新:轮询失败静默保旧(弹窗面本无错误出口,显式锁定)。
+  refetchIntervalInBackground: false,
 })
 
 function keyOf(a: AnnouncementDto): string {

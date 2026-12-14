@@ -502,6 +502,7 @@ async function runBatch(op: BatchOp) {
       <!-- UNHEXBIUM W1(令①):筛选行唯一容器 = FilterBar;尺寸一律官方缺省档 -->
       <FilterBar>
         <FilterSelect
+          searchable
           v-if="instanceId == null"
           :model-value="filterInstance === '' ? 'all' : filterInstance"
           :options="instanceFilterOptions"
@@ -606,7 +607,7 @@ async function runBatch(op: BatchOp) {
                   {{ row.submitter_username || EMPTY_VALUE }}
                 </MobileCardField>
                 <MobileCardField :label="t('provider.validatedAt')">
-                  {{ row.validated_at ? formatEpochSeconds(row.validated_at) : t('provider.notValidated') }}
+                  {{ row.validated_at ? formatEpochSeconds(row.validated_at) : '—' }}
                 </MobileCardField>
                 <MobileCardField :label="t('provider.visibility')">
                   <Badge :variant="(row.visibility ?? 'public') === 'private' ? 'secondary' : 'outline'" class="text-xs">
@@ -699,7 +700,7 @@ async function runBatch(op: BatchOp) {
             </TableCell>
             <TableCell :class="COL.datetime.cls">
               <span class="text-xs whitespace-nowrap">
-                {{ row.validated_at ? formatEpochSeconds(row.validated_at) : t('provider.notValidated') }}
+                {{ row.validated_at ? formatEpochSeconds(row.validated_at) : '—' }}
               </span>
             </TableCell>
             <TableCell :class="COL.badge.cls">
@@ -795,7 +796,7 @@ async function runBatch(op: BatchOp) {
             <span class="text-xs text-muted-foreground">{{ t('provider.quotaFetchFailed') }}</span>
           </KvRow>
           <KvRow :label="t('provider.validatedAt')">
-            <span class="text-xs">{{ detailRow.validated_at ? formatEpochSeconds(detailRow.validated_at) : t('provider.notValidated') }}</span>
+            <span class="text-xs">{{ detailRow.validated_at ? formatEpochSeconds(detailRow.validated_at) : '—' }}</span>
           </KvRow>
           <KvRow :label="t('provider.expiresAt')">
             <span class="text-xs">{{ detailRow.expires_at ? formatEpochSeconds(detailRow.expires_at) : EMPTY_VALUE }}</span>

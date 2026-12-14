@@ -318,6 +318,7 @@ async function submitRename() {
         <!-- 板块内工具栏:筛选只服务本凭证表,不放到页面级。 -->
         <FilterBar>
           <FilterSelect
+            searchable
             :model-value="filterInstance === '' ? 'all' : filterInstance"
             :options="instanceFilterOptions"
             :label="t('provider.providerFilter')"
@@ -416,7 +417,7 @@ async function submitRename() {
                     {{ row.label || EMPTY_VALUE }}
                   </MobileCardField>
                   <MobileCardField :label="t('provider.validatedAt')">
-                    {{ row.validated_at ? formatEpochSeconds(row.validated_at) : t('provider.notValidated') }}
+                    {{ row.validated_at ? formatEpochSeconds(row.validated_at) : '—' }}
                   </MobileCardField>
                   <MobileCardField :label="t('provider.visibility')">
                     <VisibilityCell
@@ -513,7 +514,7 @@ async function submitRename() {
                 <TruncatedText class="text-sm" :text="row.label" />
               </TableCell>
               <TableCell :class="COL.datetime.cls + ' text-xs'" data-col-display="multi">
-                {{ row.validated_at ? formatEpochSeconds(row.validated_at) : t('provider.notValidated') }}
+                {{ row.validated_at ? formatEpochSeconds(row.validated_at) : '—' }}
               </TableCell>
               <TableCell :class="COL.badge.cls">
                 <HealthBadge

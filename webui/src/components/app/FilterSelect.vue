@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /**
- * FilterSelect — the single searchable single-select used by every data filter.
+ * FilterSelect — the single-select used by every data filter.
  *
- * Owner brief §8 (2026-12-13): all filter controls use the same visual and
- * interaction as the provider filter on the provider management page. Use this
- * component instead of a bare `Select`/`ToggleGroup` for filtering lists.
+ * T1(2026-12-14 令①改判):搜索是**白名单语义**,非缺省行为——只有
+ * 提供商驱动/提供商实例/模型厂商/模型四类传 `searchable`;固定闭集
+ * (时间窗/类型/模态/方向/档位/状态等)一律普通下拉无搜索框;时间口径与
+ * 类型口径走 ToggleGroup/RangeToggle(见 T2),本件不再收编。
+ * 宽度经 `width` 档位 prop(短 `sm:w-40` / 中 `sm:w-48` / 长缺省 `sm:w-56`)。
  */
 import { Check, ChevronsUpDown } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
@@ -41,6 +43,10 @@ const props = withDefaults(defineProps<{
   /** Stable test id; derived ids use `-search`, `-option-<value>`. */
   testid?: string
   class?: string
+  /** T1 白名单:仅四类传 true(展开带搜索框);缺省 false = 普通下拉。 */
+  searchable?: boolean
+  /** T2 宽度档:短文案 `sm:w-40`、中文案 `sm:w-48`、缺省 `sm:w-56`。 */
+  width?: string
 }>(), {
   placeholder: '',
   searchPlaceholder: '',
@@ -48,6 +54,8 @@ const props = withDefaults(defineProps<{
   disabled: false,
   testid: undefined,
   class: '',
+  searchable: false,
+  width: 'w-full justify-between font-normal sm:w-56',
 })
 
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
@@ -69,8 +77,7 @@ function pick(value: string): void {
         role="combobox"
         :aria-label="label"
         :disabled="disabled"
-        class="w-full justify-between font-normal sm:w-56"
-        :class="props.class"
+        :class="[props.width, 'font-normal', props.class]"
         :data-testid="testid"
       >
         <span class="flex min-w-0 items-center gap-2">
@@ -83,6 +90,7 @@ function pick(value: string): void {
     <PopoverContent class="w-(--reka-popover-trigger-width) p-0" align="start">
       <Command>
         <CommandInput
+          v-if="searchable"
           :placeholder="searchPlaceholder || placeholder"
           :aria-label="label"
           :data-testid="testid ? `${testid}-search` : undefined"

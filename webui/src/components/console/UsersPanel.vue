@@ -630,6 +630,7 @@ function roleOf(row: AdminUserRow) {
         <FilterBar>
           <!-- UNTRISEPTIUM_V1 令③:按第三方绑定平台筛选(如 GitHub;选项源 = 登录提供方) -->
           <FilterSelect
+            width="w-full justify-between font-normal sm:w-40"
             v-model="oauthFilter"
             :options="oauthFilterOptions"
             :label="t('users.oauthFilterAria')"
@@ -638,6 +639,7 @@ function roleOf(row: AdminUserRow) {
           />
           <!-- UNQUADBIUM_V1 令⑦:状态筛选(词表 = 统一状态语汇) -->
           <FilterSelect
+            width="w-full justify-between font-normal sm:w-40"
             v-model="statusFilter"
             :options="statusFilterOptions"
             :label="t('users.statusFilterAria')"
@@ -645,6 +647,7 @@ function roleOf(row: AdminUserRow) {
           />
           <!-- UNQUADBIUM_V1 令⑦:邮箱域筛选(选项源 = 识别分布数据) -->
           <FilterSelect
+            width="w-full justify-between font-normal sm:w-40"
             v-model="emailDomainFilter"
             :options="emailDomainFilterOptions"
             :label="t('users.emailDomainFilterAria')"

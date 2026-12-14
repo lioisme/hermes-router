@@ -184,6 +184,8 @@ watch(
       if (!e) continue
       const normalized = normalizeError(e)
       if (normalized.kind === 'aborted') continue
+      // T5 静默刷新:已有缓存则轮询失败不弹(门面同口径)
+      if (kpiHandle.data.value !== null || daily13Handle.data.value !== null) continue
       // 同源失败(同一后端故障打三块)只报一次:签名 = 档 + 码 + 状态
       const sig = `${normalized.kind}:${normalized.code ?? ''}:${normalized.status}`
       if (seen.has(sig)) continue
