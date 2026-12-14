@@ -188,14 +188,11 @@ describe('Activity center (RewardsPortalPage)', () => {
     w.unmount()
   })
 
-  it('redeems a gift code in the activity center', async () => {
+  it('no longer carries the redemption form (T4: moved back to the wallet)', async () => {
     const w = await mountPage()
-    const input = w.get('[data-testid="rewards-redeem-input"]')
-    await input.setValue('CODE-AAAA')
-    await w.get('form').trigger('submit')
-    await flushPromises()
-    expect(rewardsApi.redeemCode).toHaveBeenCalledWith('CODE-AAAA')
-    expect(w.get('[data-testid="rewards-redeem-result"]').text()).toContain('Welcome gift')
+    expect(w.find('[data-testid="rewards-redeem-input"]').exists()).toBe(false)
+    expect(w.find('[data-testid="rewards-redeem-submit"]').exists()).toBe(false)
+    expect(w.find('[data-testid="rewards-redeem-result"]').exists()).toBe(false)
     w.unmount()
   })
 })

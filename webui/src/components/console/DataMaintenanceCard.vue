@@ -9,9 +9,11 @@
 import { Download, RefreshCw, TriangleAlert, Upload } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { CARD_W } from '@/lib/cards'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { maintenanceApi } from '@/api'
+import type { ArchiveStatusDto } from '@/api'
+import { useAsyncData } from '@/composables/useAsyncData'
 import { t } from '@/locales'
 import { useConfirm } from '@/composables/useConfirm'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -34,6 +36,27 @@ const restoreBusy = ref(false)
 const restoreFile = ref<File | null>(null)
 /** CRAFT_V1 D15:存在未生效恢复(pending)提示;简化 = 上传成功后置位(会话内可见) */
 const pendingRestart = ref(false)
+
+// ── T13:归档管理面(状态/阈值/热行数/立即归档/最近清单)──
+const archiveHandle = useAsyncData(() => maintenanceApi.archiveStatus())
+const archiveStatus = computed<ArchiveStatusDto | null>(() => archiveHandle.data.value)
+const archiveBusy = ref(false)
+
+async function runArchive(): Promise<void> {
+  archiveBusy.value = true
+  try {
+    const res = await maintenanceApi.runArchive()
+    const touched = res.results.filter(r => !r.skipped && !r.error).length
+    notifySuccess('dataMaintenance.archiveRunDone', { n: String(touched) })
+    await archiveHandle.run()
+  }
+  catch (e) {
+    notifyError(e)
+  }
+  finally {
+    archiveBusy.value = false
+  }
+}
 
 // ── PINNACLE_V1 D0:主密钥轮换(仅初始管理员;四密文域重密封)──
 const rotateBusy = ref(false)
@@ -175,6 +198,56 @@ async function restore(): Promise<void> {
             {{ t('dataMaintenance.restoreAction') }}
           </Button>
         </div>
+      </Field>
+
+      <!-- T13:数据自动归档(按表阈值;账本表仅冷备不删) -->
+      <Field>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-medium">{{ t('dataMaintenance.archiveTitle') }}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="archiveBusy"
+            data-testid="dm-archive-run"
+            @click="runArchive"
+          >
+            <MorphIcon :icon="RefreshCw" reducedMotion="user" data-icon="inline-start" />
+            {{ t('dataMaintenance.archiveRun') }}
+          </Button>
+        </div>
+        <template v-if="archiveStatus">
+          <p class="text-xs text-muted-foreground" data-testid="dm-archive-summary">
+            {{ t('dataMaintenance.archiveHotCallLogs', { n: String(archiveStatus.call_logs_hot_rows) }) }}
+            {{ t('dataMaintenance.archiveLowWater', { n: String(archiveStatus.low_water_pct) }) }}
+            {{ t('dataMaintenance.archiveBatch', { n: String(archiveStatus.batch_rows) }) }}
+          </p>
+          <ul class="flex flex-col gap-1 text-xs" data-testid="dm-archive-tables">
+            <li
+              v-for="tbl in archiveStatus.tables"
+              :key="tbl.table"
+              class="flex flex-wrap items-center gap-2"
+            >
+              <span class="font-mono">{{ tbl.table }}</span>
+              <span class="tabular-nums">{{ t('dataMaintenance.archiveThreshold', { n: String(tbl.threshold) }) }}</span>
+              <span class="tabular-nums">{{ t('dataMaintenance.archiveHotRows', { n: String(tbl.hot_rows) }) }}</span>
+              <span class="tabular-nums">
+                {{ tbl.deletable ? t('dataMaintenance.archiveDeletable') : t('dataMaintenance.archiveColdOnly') }}
+              </span>
+            </li>
+          </ul>
+          <ul v-if="archiveStatus.runs.length" class="flex flex-col gap-1 text-xs" data-testid="dm-archive-runs">
+            <li
+              v-for="run in archiveStatus.runs.slice(0, 5)"
+              :key="run.id"
+              class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+            >
+              <span class="font-mono">{{ run.table }}</span>
+              <span>{{ t('dataMaintenance.archiveRunRows', { n: String(run.rows) }) }}</span>
+              <span>{{ run.status }}</span>
+            </li>
+          </ul>
+          <p v-else class="text-xs text-muted-foreground">{{ t('dataMaintenance.archiveNever') }}</p>
+        </template>
       </Field>
 
       <!-- PINNACLE_V1 D0:主密钥轮换(四密文域重密封;仅初始管理员) -->

@@ -3230,6 +3230,13 @@ INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_privacy_enab
 INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_terms_enabled', 'false', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_privacy_content', '{}', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_terms_content', '{}', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_call_logs_rows', '1000000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_wallet_tx_rows', '1000000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_ledger_rows', '2000000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_outbox_rows', '100000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_quota_usage_rows', '500000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_low_water_pct', '50', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_batch_rows', '100000', 1795337122);
 -- index idx_admin_events_at
 CREATE INDEX idx_admin_events_at ON admin_events(at);
 -- index idx_announcement_reads_user

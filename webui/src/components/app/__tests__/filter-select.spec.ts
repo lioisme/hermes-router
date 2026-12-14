@@ -55,8 +55,14 @@ describe('FilterSelect', () => {
     expect(wrapper!.get('[data-testid="provider-filter"]').text()).toContain('Beta Cloud')
   })
 
-  it('search: 输入过滤选项,无命中出空态', async () => {
+  it('searchable-off-by-default: 缺省展开无搜索框(T1 白名单)', async () => {
     mountSelect()
+    await open()
+    expect(document.body.querySelector('[data-testid="provider-filter-search"]')).toBeNull()
+  })
+
+  it('search: 显式 searchable 后输入过滤选项,无命中出空态', async () => {
+    mountSelect({ searchable: true })
     await open()
     const input = document.body.querySelector('[data-testid="provider-filter-search"]') as HTMLInputElement | null
     expect(input, '搜索框 testid 必须由 testid 派生').not.toBeNull()

@@ -70,6 +70,9 @@ export const identityEndpoints = {
   adminRestore: '/api/v1/admin/restore',
   // PINNACLE_V1 D0:主密钥轮换(四密文域重密封;仅初始管理员)
   adminRotateSecret: '/api/v1/admin/rotate-secret',
+  // T13:归档状态/清单 + 立即归档(管理面数据管理)
+  adminArchive: '/api/v1/admin/archive',
+  adminArchiveRun: '/api/v1/admin/archive/run',
 
   // PORTAL_V3 D9:发件邮箱池
   adminMailSenders: '/api/v1/admin/mail-senders',

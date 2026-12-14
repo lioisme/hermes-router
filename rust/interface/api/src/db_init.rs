@@ -835,7 +835,9 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
 /// 先按形状修复已知旧代结构差异(仅 MAGPIE 三处),再与基线逐对象对账
 /// (fail-closed,差异明细全量报出)→ 通过则删旧迁移账本、封印代次。
 pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Error> {
-    migrate_existing_database_impl(config, false).await.map(|_| ())
+    migrate_existing_database_impl(config, false)
+        .await
+        .map(|_| ())
 }
 
 /// `status/--dry-run` 专用(MIGRATION_LEDGER_V1):只报不写。
@@ -935,11 +937,6 @@ fn parity_diffs(
     diffs
 }
 
-/// dry-run 报告整形:每条差异原样透出;空列表表示预演后干净。
-fn shape_dry_run_diffs(diffs: Vec<String>) -> Vec<String> {
-    diffs
-}
-
 /// `hermes-router migrate --status`(MIGRATION_LEDGER_V1):
 /// 代次/账本在场/校验三态只读读数(不改库)。
 pub async fn migration_status(config: &Config) -> Result<String, sqlx::Error> {
@@ -958,11 +955,10 @@ pub async fn migration_status(config: &Config) -> Result<String, sqlx::Error> {
             Ok(()) => lines.push("ledger checksums:    OK".to_string()),
             Err(e) => lines.push(format!("ledger checksums:    FAIL ({e})")),
         }
-        let rows: Vec<(i64, String)> = sqlx::query_as(
-            "SELECT version, name FROM schema_migrations ORDER BY version",
-        )
-        .fetch_all(&mut conn)
-        .await?;
+        let rows: Vec<(i64, String)> =
+            sqlx::query_as("SELECT version, name FROM schema_migrations ORDER BY version")
+                .fetch_all(&mut conn)
+                .await?;
         lines.push(format!("ledger rows:         {}", rows.len()));
         for (v, n) in &rows {
             lines.push(format!("  v{v} {n}"));
@@ -1985,12 +1981,14 @@ CREATE TABLE wallet_redeem_code_claims (
         .unwrap();
         assert_eq!(missing, 4, "漂移缺席的营销表必须全部补齐");
         // 篡改账本基线指纹 → 守卫拦截。
-        sqlx::query("UPDATE schema_migrations SET checksum = 'tampered' WHERE version = ? AND name = ?")
-            .bind(BASELINE_STEP_VERSION)
-            .bind(BASELINE_STEP_NAME)
-            .execute(&mut conn)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE schema_migrations SET checksum = 'tampered' WHERE version = ? AND name = ?",
+        )
+        .bind(BASELINE_STEP_VERSION)
+        .bind(BASELINE_STEP_NAME)
+        .execute(&mut conn)
+        .await
+        .unwrap();
         conn.close().await.unwrap();
 
         let err = ensure_schema_current(&config).await.unwrap_err();

@@ -852,6 +852,31 @@ pub const PAGE_SIZE_MAX_DEFAULT: i64 = 100;
 pub const PAGE_SIZE_MAX_MIN: i64 = 10;
 pub const PAGE_SIZE_MAX_MAX: i64 = 1000;
 
+// T13(2026-12-14 大令⑬):按表归档阈值(system_settings 热层;env 为初值源,
+// 缺行回落 env/缺省,见 archive::run 的解析口径)。每表三键:
+// {table}_archive_rows(热行上限)/ _low_water_pct / _batch_rows。
+// 账本两表仅导出不删(wallet_transactions 用户存活禁删 / ledger_* 无条件
+// 禁删,见 docs/DATA.md),阈值键同样登记供管理面热调导出触发点。
+pub const KEY_ARCHIVE_CALL_LOGS_ROWS: &str = "archive_call_logs_rows";
+pub const KEY_ARCHIVE_WALLET_TX_ROWS: &str = "archive_wallet_tx_rows";
+pub const KEY_ARCHIVE_LEDGER_ROWS: &str = "archive_ledger_rows";
+pub const KEY_ARCHIVE_OUTBOX_ROWS: &str = "archive_outbox_rows";
+pub const KEY_ARCHIVE_QUOTA_USAGE_ROWS: &str = "archive_quota_usage_rows";
+pub const KEY_ARCHIVE_LOW_WATER_PCT: &str = "archive_low_water_pct";
+pub const KEY_ARCHIVE_BATCH_ROWS: &str = "archive_batch_rows";
+pub const ARCHIVE_ROWS_DEFAULT: i64 = 1_000_000;
+pub const ARCHIVE_LEDGER_ROWS_DEFAULT: i64 = 2_000_000;
+pub const ARCHIVE_OUTBOX_ROWS_DEFAULT: i64 = 100_000;
+pub const ARCHIVE_QUOTA_USAGE_ROWS_DEFAULT: i64 = 500_000;
+pub const ARCHIVE_ROWS_MIN: i64 = 10_000;
+pub const ARCHIVE_ROWS_MAX: i64 = 20_000_000;
+pub const ARCHIVE_LOW_WATER_DEFAULT: i64 = 50;
+pub const ARCHIVE_LOW_WATER_MIN: i64 = 10;
+pub const ARCHIVE_LOW_WATER_MAX: i64 = 90;
+pub const ARCHIVE_BATCH_DEFAULT: i64 = 100_000;
+pub const ARCHIVE_BATCH_MIN: i64 = 5_000;
+pub const ARCHIVE_BATCH_MAX: i64 = 500_000;
+
 // NEODYMIUM_V1 ADR-ND-2:分组上限两键(GADOLINIUM_V1 D4 呈现属主面 =
 // 本面:GET/PUT/数值域在此;usage::settings 保留同值常量与读取器供查询侧
 // —— 双向禁边(platform↔usage)下绝对单源不可达,登记例外(GOVERNANCE
@@ -958,6 +983,45 @@ pub async fn body_limit_mb_api(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
         BODY_LIMIT_MB_API_MAX,
     )
     .await
+}
+
+/// T13 按表归档阈值读取器(settings 热层)— 缺行/非法回落缺省种子值钳制。
+/// 归档引擎另有 env 初值覆盖层(env 显式设置时优先于种子缺省,见
+/// `db::archive::threshold_for`);此处仅 settings 层。
+pub async fn archive_thresholds(
+    pool: &SqlitePool,
+) -> Result<(std::collections::HashMap<String, i64>, i64, i64), sqlx::Error> {
+    let mut per_table = std::collections::HashMap::new();
+    for (key, default) in [
+        (KEY_ARCHIVE_CALL_LOGS_ROWS, ARCHIVE_ROWS_DEFAULT),
+        (KEY_ARCHIVE_WALLET_TX_ROWS, ARCHIVE_ROWS_DEFAULT),
+        (KEY_ARCHIVE_LEDGER_ROWS, ARCHIVE_LEDGER_ROWS_DEFAULT),
+        (KEY_ARCHIVE_OUTBOX_ROWS, ARCHIVE_OUTBOX_ROWS_DEFAULT),
+        (
+            KEY_ARCHIVE_QUOTA_USAGE_ROWS,
+            ARCHIVE_QUOTA_USAGE_ROWS_DEFAULT,
+        ),
+    ] {
+        let v = bounded_int_setting(pool, key, default, ARCHIVE_ROWS_MIN, ARCHIVE_ROWS_MAX).await?;
+        per_table.insert(key.to_string(), v);
+    }
+    let low = bounded_int_setting(
+        pool,
+        KEY_ARCHIVE_LOW_WATER_PCT,
+        ARCHIVE_LOW_WATER_DEFAULT,
+        ARCHIVE_LOW_WATER_MIN,
+        ARCHIVE_LOW_WATER_MAX,
+    )
+    .await?;
+    let batch = bounded_int_setting(
+        pool,
+        KEY_ARCHIVE_BATCH_ROWS,
+        ARCHIVE_BATCH_DEFAULT,
+        ARCHIVE_BATCH_MIN,
+        ARCHIVE_BATCH_MAX,
+    )
+    .await?;
+    Ok((per_table, low, batch))
 }
 
 pub async fn batch_limit(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
@@ -1097,7 +1161,7 @@ pub enum SettingKind {
 }
 
 /// 网关设置键类型化注册表(唯一声明面;87 键恰一行)。
-pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 87] = [
+pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 94] = [
     (KEY_ERROR_API_KEY_DISABLED, SettingKind::Template),
     (KEY_ERROR_MODEL_NOT_FOUND, SettingKind::Template),
     (KEY_ERROR_MODEL_NO_ROUTE, SettingKind::Template),
@@ -1196,9 +1260,17 @@ pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 87] = [
     (KEY_LEGAL_TERMS_ENABLED, SettingKind::Bool),
     (KEY_LEGAL_PRIVACY_CONTENT, SettingKind::Str),
     (KEY_LEGAL_TERMS_CONTENT, SettingKind::Str),
+    // T13:按表归档阈值七键。
+    (KEY_ARCHIVE_CALL_LOGS_ROWS, SettingKind::Int),
+    (KEY_ARCHIVE_WALLET_TX_ROWS, SettingKind::Int),
+    (KEY_ARCHIVE_LEDGER_ROWS, SettingKind::Int),
+    (KEY_ARCHIVE_OUTBOX_ROWS, SettingKind::Int),
+    (KEY_ARCHIVE_QUOTA_USAGE_ROWS, SettingKind::Int),
+    (KEY_ARCHIVE_LOW_WATER_PCT, SettingKind::Int),
+    (KEY_ARCHIVE_BATCH_ROWS, SettingKind::Int),
 ];
 
-pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 50] = {
+pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 57] = {
     use NumericBound as B;
     [
         &B {
@@ -1508,6 +1580,48 @@ pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 50] = {
             min: DEBUG_CAPTURE_TOTAL_MB_MIN,
             max: DEBUG_CAPTURE_TOTAL_MB_MAX,
             seed: DEBUG_CAPTURE_TOTAL_MB_DEFAULT,
+        },
+        &B {
+            key: KEY_ARCHIVE_CALL_LOGS_ROWS,
+            min: ARCHIVE_ROWS_MIN,
+            max: ARCHIVE_ROWS_MAX,
+            seed: ARCHIVE_ROWS_DEFAULT,
+        },
+        &B {
+            key: KEY_ARCHIVE_WALLET_TX_ROWS,
+            min: ARCHIVE_ROWS_MIN,
+            max: ARCHIVE_ROWS_MAX,
+            seed: ARCHIVE_ROWS_DEFAULT,
+        },
+        &B {
+            key: KEY_ARCHIVE_LEDGER_ROWS,
+            min: ARCHIVE_ROWS_MIN,
+            max: ARCHIVE_ROWS_MAX,
+            seed: ARCHIVE_LEDGER_ROWS_DEFAULT,
+        },
+        &B {
+            key: KEY_ARCHIVE_OUTBOX_ROWS,
+            min: ARCHIVE_ROWS_MIN,
+            max: ARCHIVE_ROWS_MAX,
+            seed: ARCHIVE_OUTBOX_ROWS_DEFAULT,
+        },
+        &B {
+            key: KEY_ARCHIVE_QUOTA_USAGE_ROWS,
+            min: ARCHIVE_ROWS_MIN,
+            max: ARCHIVE_ROWS_MAX,
+            seed: ARCHIVE_QUOTA_USAGE_ROWS_DEFAULT,
+        },
+        &B {
+            key: KEY_ARCHIVE_LOW_WATER_PCT,
+            min: ARCHIVE_LOW_WATER_MIN,
+            max: ARCHIVE_LOW_WATER_MAX,
+            seed: ARCHIVE_LOW_WATER_DEFAULT,
+        },
+        &B {
+            key: KEY_ARCHIVE_BATCH_ROWS,
+            min: ARCHIVE_BATCH_MIN,
+            max: ARCHIVE_BATCH_MAX,
+            seed: ARCHIVE_BATCH_DEFAULT,
         },
     ]
 };

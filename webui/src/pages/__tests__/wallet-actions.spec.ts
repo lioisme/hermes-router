@@ -81,12 +81,12 @@ describe('WalletPage 余额卡双按钮 (AMERICIUM D3 令③)', () => {
     push.mockClear()
   })
 
-  it('gift-code redemption moved out: wallet links to the activity center', async () => {
+  it('gift-code redemption lives in the wallet (T4 2026-12-14 令④)', async () => {
     const wrapper = await mountWallet()
-    expect(wrapper.find('[data-testid="wallet-redeem-input"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="wallet-redeem-qr"]').exists()).toBe(false)
-    await wrapper.get('[data-testid="wallet-redeem-link"]').trigger('click')
-    expect(push).toHaveBeenCalledWith('/rewards')
+    // 唯一核销面 = 钱包卡片内表单;旧的跳转卡已退役
+    expect(wrapper.find('[data-testid="wallet-redeem-input"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="wallet-redeem-submit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="wallet-redeem-link"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

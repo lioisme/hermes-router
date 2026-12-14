@@ -71,7 +71,11 @@ describe('HOLMIUM_V1 D6 模型目录零排序(防回潮镜像)', () => {
     expect(code).not.toContain('<StackTable wide-scroll>')
     expect(code).toContain('MODEL_STICKY_CLS = LIB_MODEL_STICKY_CLS')
     expect(code).toContain('models-vendor-filter')
-    expect(code).toContain('models-type-filter')
-    expect(code).toContain('models-window-select')
+    // T2(2026-12-14 令②):时间窗/类型/模态改回 ToggleGroup 分段口径
+    expect(code).toContain('<ToggleGroup')
+    expect(code).toContain('models-window-')
+    expect(code).toContain('models-type-filter-option-')
+    expect(code).toContain('models-modality-filter-option-')
+    expect(code).not.toContain('models-window-select')
   })
 })

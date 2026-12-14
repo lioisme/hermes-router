@@ -267,8 +267,10 @@ fn response_encoders_map_usage_stop_and_tool_calls() {
         }
     });
 
+    // T11:Egress encode 改 Result(多 choice 显式拒绝);单 choice 用例照常成功。
     let anthropic =
-        hermes_core_protocol_anthropic_messages::ingress::encode_anthropic_response(&envelope, "m");
+        hermes_core_protocol_anthropic_messages::ingress::encode_anthropic_response(&envelope, "m")
+            .expect("single-choice anthropic encode");
     // Anthropic 口径 = 新鲜输入(prompt − cache_read − cache_write)
     assert_eq!(anthropic["usage"]["input_tokens"], 6);
     assert_eq!(anthropic["usage"]["output_tokens"], 7);

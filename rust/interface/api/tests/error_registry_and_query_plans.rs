@@ -122,7 +122,8 @@ async fn error_registry_seed_rebuild_is_idempotent_and_converges() {
     // / +oauth_binding_reauth_required，−last_routable_leg / −oauth_binding_token_invalid
     // ⇒ 297→298。
     // 2026-12-13: 营销四抽象/会话替换旧奖励/兑换码族 ⇒ 298→294(种子尾守卫同值)。
-    assert_eq!(n1, 294);
+    // 2026-12-14 T3: +marketing_ref_conflict(营销外键冲突 409)⇒ 294→295。
+    assert_eq!(n1, 295);
     // 手工造死行(历史 census 迁移的同类场景)⇒ 重建即收敛(派生物语义)
     sqlx::query(
         "INSERT INTO error_registry (code, http_status, allowed_sources, message_template, \
@@ -135,7 +136,7 @@ async fn error_registry_seed_rebuild_is_idempotent_and_converges() {
     let n2 = hermes_router_gateway::db_init::rebuild_error_registry(&pool)
         .await
         .unwrap();
-    assert_eq!(n2, 294, "死行随重建清算");
+    assert_eq!(n2, 295, "死行随重建清算");
     let ghost: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM error_registry WHERE code = 'curium_ghost_code'")
             .fetch_one(&pool)

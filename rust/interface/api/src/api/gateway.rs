@@ -135,7 +135,10 @@ mod mask_ip_tests {
 
     #[test]
     fn user_agent_keeps_head_only() {
-        assert_eq!(mask_user_agent("Mozilla/5.0 (X11; Linux x86_64)"), "Mozilla/***");
+        assert_eq!(
+            mask_user_agent("Mozilla/5.0 (X11; Linux x86_64)"),
+            "Mozilla/***"
+        );
         assert_eq!(mask_user_agent(""), "");
     }
 }

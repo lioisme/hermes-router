@@ -6,7 +6,13 @@
  */
 import { http } from '../http'
 import { endpoints } from '../endpoints'
-import type { RestoreDto, BackupFileDto, SecretRotationDto } from '../types'
+import type {
+  RestoreDto,
+  BackupFileDto,
+  SecretRotationDto,
+  ArchiveStatusDto,
+  ArchiveRunNowDto,
+} from '../types'
 
 export const maintenanceApi = {
 
@@ -28,6 +34,17 @@ export const maintenanceApi = {
       file,
       { headers: { 'Content-Type': 'application/octet-stream' }, timeout: 0 },
     )
+    return data
+  },
+
+  // ── T13:归档状态(每表阈值/热行数/水位/最近清单)──
+  async archiveStatus(): Promise<ArchiveStatusDto> {
+    const { data } = await http.get<ArchiveStatusDto>(endpoints.adminArchive)
+    return data
+  },
+  /** T13:立即触发一趟有界归档(不等待小时闸;逐表结果) */
+  async runArchive(): Promise<ArchiveRunNowDto> {
+    const { data } = await http.post<ArchiveRunNowDto>(endpoints.adminArchiveRun, null)
     return data
   },
 

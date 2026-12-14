@@ -266,8 +266,10 @@ pub fn routes() -> Router<BusinessState> {
             "/admin/settlement/{event_id}/replay",
             post(admin_settlement_replay),
         )
-        // COLD_ARCHIVE_V1: archive watermarks + recent cold files.
+        // COLD_ARCHIVE_V1 + T13: archive watermarks, thresholds, hot counts,
+        // recent cold files; run-now triggers one bounded pass immediately.
         .route("/admin/archive", get(admin_archive_status))
+        .route("/admin/archive/run", post(admin_archive_run_now))
 }
 
 // ─── Channels(物理渠道 = 服务商接入实例;CHANNEL_V1 §3.5)──────────────────
@@ -5076,7 +5078,38 @@ async fn admin_archive_status(
     .fetch_all(&app.pool)
     .await
     .map_err(GatewayError::from)?;
+    // T13:每表阈值(settings 热层)/可删标记/当前热行数一次读齐。
+    let (thresholds, low_water, batch) = crate::db::settings::archive_thresholds(&app.pool)
+        .await
+        .map_err(GatewayError::from)?;
+    // T13:热行数 = 存档表清单的 live COUNT(管理面即时事实,非缓存)。
+    let mut hot_counts: Vec<(String, i64)> = Vec::new();
+    for spec in crate::db::archive::ARCHIVE_TABLES {
+        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {}", spec.table))
+            .fetch_one(&app.pool)
+            .await
+            .map_err(GatewayError::from)?;
+        hot_counts.push((spec.table.to_string(), n));
+    }
+    let call_logs_hot: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM call_logs")
+        .fetch_one(&app.pool)
+        .await
+        .map_err(GatewayError::from)?;
+    let specs: Vec<Value> = crate::db::archive::ARCHIVE_TABLES
+        .iter()
+        .map(|spec| json!({
+            "table": spec.table,
+            "settings_key": spec.settings_key,
+            "threshold": thresholds.get(spec.settings_key).copied().unwrap_or(spec.default_rows),
+            "hot_rows": hot_counts.iter().find(|(t, _)| t == spec.table).map(|(_, n)| *n).unwrap_or(0),
+            "deletable": spec.deletable,
+        }))
+        .collect();
     Ok(Json(json!({
+        "low_water_pct": low_water,
+        "batch_rows": batch,
+        "call_logs_hot_rows": call_logs_hot,
+        "tables": specs,
         "states": states.into_iter().map(|(table, watermark_id, watermark_created_at, archived_rows, updated_at)| json!({
             "table": table,
             "watermark_id": watermark_id,
@@ -5096,6 +5129,68 @@ async fn admin_archive_status(
             "created_at": created_at,
         })).collect::<Vec<_>>(),
     })))
+}
+
+/// `POST /admin/archive/run`(T13):管理面立即触发一趟有界归档(不等待小时闸)。
+/// 返回逐表结果(未超阈值表 = skipped);失败表逐项报告不阻断其它表。
+async fn admin_archive_run_now(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+) -> Result<Json<Value>, GatewayError> {
+    let now = hermes_core_primitives::time::now_epoch();
+    let (_, low_water, batch) = crate::db::settings::archive_thresholds(&app.pool)
+        .await
+        .map_err(GatewayError::from)?;
+    let database_url = app.config.database_url.clone();
+    let mut results: Vec<Value> = Vec::new();
+    // call_logs 沿用既有一趟(含 call_matches 配对)。
+    match crate::db::archive::run_with(
+        &app.pool,
+        &database_url,
+        now,
+        crate::db::archive::call_logs_threshold(&app.pool)
+            .await
+            .map_err(GatewayError::from)?,
+        low_water,
+        batch,
+    )
+    .await
+    {
+        Ok(Some(r)) => results.push(json!({
+            "table": "call_logs", "rows": r.rows, "max_id": r.max_id,
+            "file": r.path.to_string_lossy(),
+        })),
+        Ok(None) => results.push(json!({ "table": "call_logs", "skipped": true })),
+        Err(e) => results.push(json!({ "table": "call_logs", "error": e.to_string() })),
+    }
+    for spec in crate::db::archive::ARCHIVE_TABLES {
+        let threshold = crate::db::settings::archive_thresholds(&app.pool)
+            .await
+            .map_err(GatewayError::from)?
+            .0
+            .get(spec.settings_key)
+            .copied()
+            .unwrap_or(spec.default_rows);
+        match crate::db::archive::run_one_table(
+            &app.pool,
+            &database_url,
+            now,
+            spec,
+            threshold,
+            low_water,
+            batch,
+        )
+        .await
+        {
+            Ok(Some(r)) => results.push(json!({
+                "table": spec.table, "rows": r.rows, "max_id": r.max_id,
+                "file": r.path.to_string_lossy(), "deletable": spec.deletable,
+            })),
+            Ok(None) => results.push(json!({ "table": spec.table, "skipped": true })),
+            Err(e) => results.push(json!({ "table": spec.table, "error": e.to_string() })),
+        }
+    }
+    Ok(Json(json!({ "ran_at": now, "results": results })))
 }
 
 // ═══ PRASEODYMIUM_V1:路由策略体系管理面(D1/D2/D5/D6/D7;ADR-P1/P3/P4/P6)════

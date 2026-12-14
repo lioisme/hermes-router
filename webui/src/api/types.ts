@@ -2410,6 +2410,53 @@ export interface EmailDomainRuleRestoreDto { created: number }
 /** 再归因出参(ops 面 `reclassify_model_vendors` 直出 `{updated}`) */
 export interface SettingsEnvelope { settings: SystemSettings }
 export interface SettingsUpdateDto { settings: SystemSettings; restart_required?: boolean }
+// ── T13:归档管理面(状态/阈值/热行数/清单)──
+export interface ArchiveTableStatusDto {
+  table: string
+  settings_key: string
+  threshold: number
+  hot_rows: number
+  deletable: boolean
+}
+export interface ArchiveStateDto {
+  table: string
+  watermark_id: number
+  watermark_created_at: number
+  archived_rows: number
+  updated_at: number
+}
+export interface ArchiveRunDto {
+  id: number
+  table: string
+  file: string
+  min_id: number
+  max_id: number
+  rows: number
+  bytes: number
+  status: string
+  created_at: number
+}
+export interface ArchiveStatusDto {
+  low_water_pct: number
+  batch_rows: number
+  call_logs_hot_rows: number
+  tables: ArchiveTableStatusDto[]
+  states: ArchiveStateDto[]
+  runs: ArchiveRunDto[]
+}
+export interface ArchiveRunNowDto {
+  ran_at: number
+  results: Array<{
+    table: string
+    rows?: number
+    max_id?: number
+    file?: string
+    deletable?: boolean
+    skipped?: boolean
+    error?: string
+  }>
+}
+
 export interface RestoreDto { status: string; note?: string }
 /** 备份下载是**客户端聚合**(blob + 随头文件名)，非后端 JSON 契约 */
 export interface BackupFileDto { blob: Blob; filename: string | null }

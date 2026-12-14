@@ -18,9 +18,31 @@ Back these up with the database and the master key. They are state, not cache.
 
 `call_logs` and `call_matches` are bounded by hot row count, not by time:
 
+Per-table budgets live in `system_settings` (runtime-editable via
+`PATCH /admin/settings`; the environment variables below only seed / override
+when no row exists):
+
+| Table | Setting key | Default hot rows | On pass |
+|---|---|---:|---|
+| `call_logs` + `call_matches` | `archive_call_logs_rows` | 1,000,000 | export, verify, delete |
+| `settlement_outbox` (terminal rows) | `archive_outbox_rows` | 100,000 | export, verify, delete |
+| `quota_card_usage` | `archive_quota_usage_rows` | 500,000 | export, verify, delete |
+| `wallet_transactions` | `archive_wallet_tx_rows` | 1,000,000 | export + watermark only |
+| `ledger_entries` | `archive_ledger_rows` | 2,000,000 | export + watermark only |
+
+Shared knobs: `archive_low_water_pct` (default 50, 10–90) and
+`archive_batch_rows` (default 100,000, 10,000–500,000). `wallet_transactions`
+and the ledger are append-only at the database boundary (`wallet_tx_no_delete`
+applies while the user row exists, `trg_ledger_*_no_delete` always) — they are
+cold-backed up, never deleted from the hot database.
+
 | Variable | Default | Range |
 |---|---:|---:|
 | `HERMES_ROUTER_ARCHIVE_CALL_LOGS_ROWS` | 1,000,000 | 100,000–20,000,000 |
+| `HERMES_ROUTER_ARCHIVE_OUTBOX_ROWS` | 100,000 | 10,000–20,000,000 |
+| `HERMES_ROUTER_ARCHIVE_QUOTA_USAGE_ROWS` | 500,000 | 10,000–20,000,000 |
+| `HERMES_ROUTER_ARCHIVE_WALLET_TX_ROWS` | 1,000,000 | 10,000–20,000,000 |
+| `HERMES_ROUTER_ARCHIVE_LEDGER_ROWS` | 2,000,000 | 10,000–20,000,000 |
 | `HERMES_ROUTER_ARCHIVE_LOW_WATER_PCT` | 50 | 10–90 |
 | `HERMES_ROUTER_ARCHIVE_BATCH_ROWS` | 100,000 | 10,000–500,000 |
 
@@ -31,8 +53,11 @@ over several hourly passes.
 
 Cold files are streamed NDJSON (`*.ndjson.gz`, one JSON object per line) under
 `HERMES_ROUTER_ARCHIVE_DIR` (default `<database dir>/archive/call_logs/`).
-`archive_runs` records the file, id range, row count and status;
-`archive_state` records the hot watermark. Read them with:
+`archive_runs` records the file, id range, row count and status (`verified`
+means the export was re-read and its SHA-256 logged; `done` means the pass
+finished); `archive_state` records the hot watermark. Operators can inspect all
+of this and trigger a pass from **Console → Settings → Data** or via
+`GET /admin/archive` / `POST /admin/archive/run`. Read cold files with:
 
 ```bash
 zcat /data/archive/call_logs/call_logs-*.ndjson.gz | jq -c 'select(.user_id=="u_…")'

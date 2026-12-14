@@ -308,7 +308,9 @@ VALUES
     ('marketing_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('invalid_config', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('invalid_condition', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
-    ('redeem_expired', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z')
+    ('redeem_expired', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    -- T3(MIGRATION_LEDGER_V1 附带):营销外键引用冲突 = 业务可达 409,非 500。
+    ('marketing_ref_conflict', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-14T00:00:00Z')
 ON CONFLICT(code) DO NOTHING;
 
 -- ── 终检:码面覆盖必须等于出稿时的码数(漏行 = 本缺陷,强制失败;
@@ -361,5 +363,6 @@ INSERT INTO _tmp_error_registry_guard (ok)
 --   / +oauth_binding_reauth_required，−last_routable_leg / −oauth_binding_token_invalid ⇒ 297→298。
 -- 2026-12-13 promotion/session: gift/task/activity/code codes replace the retired
 -- reward item/gate/task/drop and redeem-admin codes ⇒ 298→294。
-SELECT (SELECT COUNT(*) FROM error_registry) = 294;
+-- 2026-12-14 T3(MIGRATION_LEDGER_V1): +marketing_ref_conflict(营销外键引用冲突;409)⇒ 294→295。
+SELECT (SELECT COUNT(*) FROM error_registry) = 295;
 DROP TABLE _tmp_error_registry_guard;

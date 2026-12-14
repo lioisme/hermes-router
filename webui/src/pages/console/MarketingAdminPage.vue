@@ -642,8 +642,8 @@ watch(tab, (t) => {
   visitedTabs.add(t)
   if (t === 'gifts') void giftsHandle.run()
   else if (t === 'tasks') { void tasksHandle.run(); void taskOptionsHandle.run() }
-  else if (t === 'activities') { void activitiesHandle.run(); void giftOptionsHandle.run() }
-  else if (t === 'codes') void codeBatchesHandle.run()
+  else if (t === 'activities') { void activitiesHandle.run(); void giftOptionsHandle.run(); void taskOptionsHandle.run() }
+  else if (t === 'codes') { void codeBatchesHandle.run(); void giftOptionsHandle.run() }
 }, { immediate: true })
 
 const visibleCodeBatches = computed(() => {
