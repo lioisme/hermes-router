@@ -7,8 +7,8 @@ describes the classes, encryption rules, lifecycle and permissions.
 
 | Class | Stored in | Examples |
 |---|---|---|
-| Channel credential | `channel_credentials` | Upstream API keys, OAuth access/refresh tokens, account identifiers |
-| Provider credential | `provider_credentials` | User-submitted upstream keys for a provider instance |
+| Channel credential | `channel_credentials` | Upstream credential material: OAuth access/refresh tokens, account identifiers, pasted keys or cookies |
+| Provider credential | `provider_credentials` | User-submitted upstream credential for a provider instance |
 | Payment secret | `payment_providers` | PSP key, PID, callback secret |
 | Mail secret | `mail_senders` | SMTP password or token |
 | Identity OAuth secret | `oauth_providers` | Client id/secret for GitHub, GitLab, Google, Telegram or generic OIDC |

@@ -48,6 +48,8 @@ node scripts/validation/icon_contrast.mjs .
 node scripts/validation/secret_input_single_eye.mjs .
 node scripts/validation/db_write_discipline.mjs .
 node scripts/validation/section_toolbar.mjs .
+node scripts/validation/filter_row_budget.mjs .
+node scripts/validation/driver_genericity.mjs .
 node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/lobe_assets.mjs --check

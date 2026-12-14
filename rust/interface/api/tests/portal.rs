@@ -923,6 +923,10 @@ async fn provider_drivers_catalog_only() {
     assert_eq!(status, 200);
     let rows = body["drivers"].as_array().unwrap();
     assert!(!rows.is_empty());
+    assert!(
+        body["unlinked_drivers"].is_array(),
+        "T9: 未链接驱动诊断字段必须存在: {body}"
+    );
     for d in rows {
         assert!(d["name"].is_string(), "{d}");
         assert!(

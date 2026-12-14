@@ -122,10 +122,10 @@ test.describe('j20 吐司覆盖', () => {
   })
 
   test('写失败:兑换无效码浮出错误吐司(非静默)', async ({ page }) => {
-    await loginAs(page, 'alice', 'User#12345', '/rewards')
-    // 无效兑换码 → 后端 404 redeem_invalid → 必须吐错误吐司
-    await page.getByTestId('rewards-redeem-input').fill('ZZZZ-ZZZZ-ZZZZ-ZZZZ')
-    await page.getByTestId('rewards-redeem-submit').click()
+    await loginAs(page, 'alice', 'User#12345', '/wallet')
+    // 无效兑换码 → 后端 404 redeem_invalid → 必须吐错误吐司(核销面在钱包,T4 迁移)
+    await page.getByTestId('wallet-redeem-input').fill('ZZZZ-ZZZZ-ZZZZ-ZZZZ')
+    await page.getByTestId('wallet-redeem-submit').click()
     await expectToast(page, 'error', '兑换码无效')
   })
 

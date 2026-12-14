@@ -70,6 +70,10 @@ const CODE_PATTERNS = [
   //   而「陈旧映射」那一侧反而把在用的码列成嫌疑名单(本次审计实测:31 条陈旧里
   //   大半是 iam 在发的码)。补臂按精准形态采,不做泛匹配(泛匹配会吞 settings 键)。
   ['err\\(\\s*StatusCode::[A-Z_]+,\\s*"([a-z0-9_]+)"', /StatusCode::[A-Z_]+,\s*"([a-z0-9_]+)"/, true],
+  // ④ T4(2026-12-15 令④):驱动框架 `DriverError::new("码", …)` 形态 —— 旧采集
+  //   只有 with_code/常量/iam 位置参三形,Star 任务的 409/502 码因此长期漏检
+  //   (`oauth_binding_reauth_required` 缺五语文案却全绿)。
+  ['DriverError::new\\(\\s*"([a-z0-9_]+)"', /DriverError::new\(\s*"([a-z0-9_]+)"/, true],
 ];
 
 /** ③ 形态外发射码:枚举臂/位置参构造,无法用字面量形态安全采集 ⇒ 显式登记(每条可 grep 核) */

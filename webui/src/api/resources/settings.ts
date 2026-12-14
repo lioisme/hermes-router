@@ -40,6 +40,14 @@ export const settingsApi = {
     price_sync_interval_hours?: number
     catalog_auto_sync_enabled?: boolean
     catalog_sync_interval_hours?: number
+    // T7:归档阈值七键(域 = 服务端数值边界)
+    archive_call_logs_rows?: number
+    archive_wallet_tx_rows?: number
+    archive_ledger_rows?: number
+    archive_outbox_rows?: number
+    archive_quota_usage_rows?: number
+    archive_low_water_pct?: number
+    archive_batch_rows?: number
     // CALIBER_V1 D7: 协议转换开关(默认停用)
     protocol_conversion_enabled?: boolean
     // WO-141 令⑤:响应压缩开关(gzip/brotli;默认启用)

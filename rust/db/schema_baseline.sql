@@ -2495,7 +2495,10 @@ CREATE TABLE archive_runs (
     status      TEXT NOT NULL DEFAULT 'exported'
                 CHECK (status IN ('exported','verified','done','failed')),
     created_at  INTEGER NOT NULL,
-    finished_at INTEGER
+    finished_at INTEGER,
+    -- T7(2026-12-15 令⑦):管理面文件元数据(迁移 32→33 同列尾序)
+    checksum        TEXT,
+    companion_path  TEXT
 );
 -- table schema_migrations
 -- MIGRATION_LEDGER_V1(2026-12-14 业主令⑫):迁移账本(代码派生行;

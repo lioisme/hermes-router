@@ -224,7 +224,7 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         :options="windowFilterOptions"
         :label="windowLabel"
         testid="models-window-filter"
-        width="w-full justify-between font-normal sm:w-32"
+        width="w-full justify-between font-normal sm:w-28"
         @update:model-value="(v) => { windowHours = Number(v) }"
       />
       <FilterSelect
@@ -232,7 +232,7 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         :options="vendorFilterOptions"
         :label="t('models.filterVendor')"
         testid="models-vendor-filter"
-        width="w-full justify-between font-normal sm:w-56"
+        width="w-full justify-between font-normal sm:w-44"
         searchable
         @update:model-value="(v) => { filterVendor = v === 'all' ? '' : v }"
       >
@@ -249,7 +249,7 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         :options="typeFilterOptions"
         :label="t('models.filterType')"
         testid="models-type-filter"
-        width="w-full justify-between font-normal sm:w-32"
+        width="w-full justify-between font-normal sm:w-28"
         @update:model-value="(v) => { filterType = v === 'all' ? '' : v }"
       />
       <FilterSelect
@@ -257,7 +257,7 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         :options="modalityFilterOptions"
         :label="t('models.filterModality')"
         testid="models-modality-filter"
-        width="w-full justify-between font-normal sm:w-32"
+        width="w-full justify-between font-normal sm:w-28"
         @update:model-value="(v) => { filterModality = v === 'all' ? '' : v }"
       />
       <FilterSelect
@@ -265,14 +265,14 @@ watch([query, pageSize, filterVendor, filterType, filterModality, filterTag], ()
         :options="tagFilterOptions"
         :label="t('models.filterTag')"
         testid="models-tag-filter"
-        width="w-full justify-between font-normal sm:w-48"
+        width="w-full justify-between font-normal sm:w-40"
         @update:model-value="(v) => { filterTag = v === 'all' ? '' : v }"
       />
       <SearchInput
         v-model="query"
         :placeholder="t('common.search')"
         testid="models-search"
-        width="w-full sm:w-56"
+        width="w-full sm:w-44"
       />
         </FilterBar>
         <!-- V175(SELENIUM_V1 R5):取数窗口/口径说明是表级事实,唯一落点 =

@@ -6,36 +6,9 @@ import ActivityCard from '@/components/app/ActivityCard.vue'
 import type { RewardActivityDto } from '@/api'
 
 /**
- * Activity card radius + 3D flip invariants (renamed from RewardDropCard).
- * Radius source of truth; perspective on the card; inner keeps preserve-3d.
+ * T2(2026-12-15 令②):活动卡 = 普通卡片;任务要求常驻卡内;无「弹窗」徽标、
+ * 无任务弹窗入口。
  */
-const source = (async () => {
-  const mods = import.meta.glob('../ActivityCard.vue', { query: '?raw', import: 'default', eager: true })
-  return Object.values(mods)[0] ?? ''
-})()
-
-describe('ActivityCard radius single source', () => {
-  it('radius variable exists and face/badge reference it', async () => {
-    const code = await source
-    expect(code).toContain('--reward-card-radius: calc(var(--radius) * 1.6)')
-    expect(code).toContain('border-radius: var(--reward-card-radius)')
-    expect(code).toContain('.reward-card__badge { border-radius: 999px; }')
-  })
-
-  it('3D flip: perspective on card + preserve-3d inner without clipping', async () => {
-    const code = await source
-    expect(code).toMatch(/\.reward-card\s*\{[^}]*perspective: 1200px;/s)
-    const inner = code.match(/\.reward-card__inner\s*\{[^}]*\}/s)?.[0] ?? ''
-    expect(inner).toContain('transform-style: preserve-3d')
-    expect(inner).not.toContain('overflow: hidden')
-    expect(code).toMatch(/\.reward-card__face\s*\{[^}]*overflow: hidden;/s)
-    const glowIdx = code.indexOf('class="reward-card__glow"')
-    const innerIdx = code.indexOf('class="reward-card__inner"')
-    expect(glowIdx).toBeGreaterThan(-1)
-    expect(innerIdx).toBeGreaterThan(glowIdx)
-  })
-})
-
 function activityFixture(overrides: Partial<RewardActivityDto> = {}): RewardActivityDto {
   return {
     id: 1,
@@ -90,8 +63,8 @@ function activityFixture(overrides: Partial<RewardActivityDto> = {}): RewardActi
   }
 }
 
-describe('ActivityCard gift / task / popup facts', () => {
-  it('renders gift value, days, models, task progress and popup badge', () => {
+describe('ActivityCard standard card', () => {
+  it('renders gift value, days, models, progress and inline task requirements', () => {
     const w = mountInHost(ActivityCard, { props: { activity: activityFixture() } })
     const text = w.text()
     expect(text).toContain('Welcome activity')
@@ -100,22 +73,26 @@ describe('ActivityCard gift / task / popup facts', () => {
     expect(text).toContain(t('rewards.rewardDays', { days: '30' }))
     expect(text).toContain('gpt-x')
     expect(text).toContain(t('rewards.taskProgress', { done: '0', total: '1' }))
-    expect(text).toContain(t('rewards.popupBadge'))
+    expect(text).toContain(t('rewards.tasksTitle'))
+    expect(text).toContain(t('marketing.driver.github_star'))
     w.unmount()
   })
 
-  it('activity_ prefix serial keeps the last 8 characters', () => {
+  it('has no popup badge and no task-dialog entry', () => {
     const w = mountInHost(ActivityCard, { props: { activity: activityFixture() } })
-    expect(w.text()).toContain('1234EFGH')
+    const text = w.text()
+    expect(text).not.toContain('弹窗')
+    expect(w.find('[data-testid="activity-tasks-dialog"]').exists()).toBe(false)
     w.unmount()
   })
 
-  it('unmet tasks show taskUnmet, never claimable, and expose the task dialog entry', () => {
+  it('unmet tasks show taskUnmet and keep the claim button disabled', () => {
     const w = mountInHost(ActivityCard, { props: { activity: activityFixture() } })
     const text = w.text()
     expect(text).toContain(t('rewards.taskUnmet'))
     expect(text).not.toContain(t('rewards.claimable'))
-    expect(text).toContain(t('rewards.viewTasks', { n: '1' }))
+    const claim = w.get('[data-testid="activity-claim"]')
+    expect(claim.attributes('disabled')).toBeDefined()
     w.unmount()
   })
 

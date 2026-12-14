@@ -71,10 +71,11 @@ The server does not compile or pull the application image during a release.
 
 `hermes-router migrate` is the only supported schema migration path:
 
-- Empty database: create the baseline and seeds (generation 32).
+- Empty database: create the baseline and seeds (generation 33).
 - Existing database: verify the generation, apply upgrade SQL in order, seal the
-  new generation. Generations 30→31 (promotion tables) and 31→32
-  (`user_sessions`) are both applied when migrating a generation-30 database.
+  new generation. Generations 30→31 (promotion tables), 31→32 (`user_sessions`)
+  and 32→33 (archive file metadata) are applied in order when migrating an older
+  database.
 - A database already stamped at the current generation is still checked against
   the baseline: missing promotion objects are recreated by the idempotent repair
   segment, and any remaining structural difference fails the parity check

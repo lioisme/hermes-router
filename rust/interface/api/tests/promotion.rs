@@ -292,3 +292,127 @@ async fn admin_lists_gifts_tasks_activities_and_codes() {
         assert_eq!(body["total"], json!(1), "{key}: {body}");
     }
 }
+
+/// T3(2026-12-15 令③):Star 任务的校验错误必须保留稳定码 —— 旧实现把
+/// 「缺授权 409 / GitHub 不可用 502」压成 400 `invalid_condition`。
+#[tokio::test]
+async fn github_star_claim_preserves_verification_error_codes() {
+    let (state, pool, _dir) = setup().await;
+    let (admin, _alice, _bob) = admin_and_users(&state, &pool).await;
+    let alice_row = users::register_auto(&pool, "promo-star", Some("promo-star@x.com"), "h")
+        .await
+        .unwrap();
+    let alice = access_token(&state, &alice_row.id);
+    let gift = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"star gift","amount_micros":1_000_000,"valid_days":0}),
+    )
+    .await;
+    let task = create_task(&state, &admin, "github_star", json!({"repo":"acme/app"})).await;
+    let activity = create_activity(&state, &admin, gift, &[task], 1).await;
+    let claim_uri = format!("/api/v1/rewards/activities/{activity}/claim");
+
+    // 无绑定令牌:409 reauth(领取时核验,而非「任务条件无效」)。
+    let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"]["code"],
+        json!("oauth_binding_reauth_required"),
+        "{body}"
+    );
+
+    // 令牌在场但 GitHub 不可达:502 可重试码。
+    let secret = state.master_secret();
+    hermes_router_oauth::binding_token::store(
+        &pool,
+        &alice_row.id,
+        "github",
+        "gho_test_token",
+        secret.as_str(),
+        hermes_core_primitives::time::now_epoch(),
+    )
+    .await
+    .unwrap();
+    std::env::set_var("HERMES_ROUTER_GITHUB_API_BASE", "http://127.0.0.1:1");
+    let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
+    std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
+    assert_eq!(
+        body["error"]["code"],
+        json!("reward_star_check_failed"),
+        "{body}"
+    );
+}
+
+/// T3(2026-12-15 令③):领取时只关心「任务返回有没有完成」——
+/// GitHub 404 = 未 Star ⇒ 422 `reward_task_not_met`（failed_tasks 明细）；
+/// 204 = 已 Star ⇒ 领取成功。错误码不再被压平成 `invalid_condition`。
+#[tokio::test]
+async fn github_star_claim_reports_task_not_met_then_succeeds() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let starred = Arc::new(AtomicBool::new(false));
+    let flag = starred.clone();
+    let app = axum::Router::new().route(
+        "/user/starred/{owner}/{repo}",
+        axum::routing::get(move || {
+            let flag = flag.clone();
+            async move {
+                if flag.load(Ordering::SeqCst) {
+                    axum::http::StatusCode::NO_CONTENT
+                } else {
+                    axum::http::StatusCode::NOT_FOUND
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let (state, pool, _dir) = setup().await;
+    let (admin, _alice, _bob) = admin_and_users(&state, &pool).await;
+    let alice_row = users::register_auto(&pool, "promo-star-ok", Some("star-ok@x.com"), "h")
+        .await
+        .unwrap();
+    let alice = access_token(&state, &alice_row.id);
+    let gift = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"star gift","amount_micros":1_000_000,"valid_days":0}),
+    )
+    .await;
+    let task = create_task(&state, &admin, "github_star", json!({"repo":"acme/app"})).await;
+    let activity = create_activity(&state, &admin, gift, &[task], 1).await;
+    let secret = state.master_secret();
+    hermes_router_oauth::binding_token::store(
+        &pool,
+        &alice_row.id,
+        "github",
+        "gho_test_token",
+        secret.as_str(),
+        hermes_core_primitives::time::now_epoch(),
+    )
+    .await
+    .unwrap();
+    std::env::set_var("HERMES_ROUTER_GITHUB_API_BASE", format!("http://{addr}"));
+    let claim_uri = format!("/api/v1/rewards/activities/{activity}/claim");
+
+    let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["error"]["code"],
+        json!("reward_task_not_met"),
+        "{body}"
+    );
+    assert_eq!(body["failed_tasks"][0]["kind"], json!("github_star"));
+
+    starred.store(true, Ordering::SeqCst);
+    let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
+    std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

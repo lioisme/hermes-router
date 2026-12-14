@@ -13,6 +13,7 @@ import { Mail, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { mailApi } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { MAIL_DOMAIN_STATS_QUERY_KEY } from '@/lib/query'
 import { t } from '@/locales'
 import { formatNumber } from '@/lib/money'
 import { PieChart } from '@/lib/components'
@@ -24,7 +25,11 @@ const props = withDefaults(defineProps<{
   showTotal?: boolean
 }>(), { showTotal: false })
 
-const stats = useAsyncData(signal => mailApi.emailDomainStats(signal), { arrayKey: 'domains' })
+// T6:共享键(分析面板 setup 预取)⇒ 与主分析请求并行;缓存内命中即零骨架。
+const stats = useAsyncData(
+  signal => mailApi.emailDomainStats(signal),
+  { arrayKey: 'domains', queryKey: MAIL_DOMAIN_STATS_QUERY_KEY, staleTime: 60_000, gcTime: 300_000 },
+)
 
 const total = computed(() => stats.data.value?.total ?? 0)
 

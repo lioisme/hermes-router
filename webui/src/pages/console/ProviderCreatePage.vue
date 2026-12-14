@@ -15,8 +15,8 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { providerInstancesApi } from '@/api'
 import type { ProviderDriver } from '@/api'
-import { useAsyncData } from '@/composables/useAsyncData'
 import { t } from '@/locales'
+import { useProviderDrivers } from '@/composables/useProviderDrivers'
 import type { ProviderFormState } from '@/lib/providerForm'
 import { initialFormState, toCreateBody, validProviderCapacity } from '@/lib/providerForm'
 import { draftErrors, draftFormError } from '@/lib/domain/endpointDraft'
@@ -26,14 +26,15 @@ import { filterDrivers } from '@/lib/domain/driverFilters'
 import { DRIVER_TAG_ORDER, driverTagBadge } from '@/lib/domain/driverTags'
 import type { DriverTag, DriverType } from '@/api'
 import { Button } from '@/components/ui/button'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { notifyError, notifySuccess, notifyWarn } from '@/lib/notify'
 import { Card, CardContent } from '@/components/ui/card'
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 const route = useRoute()
 const router = useRouter()
 
-const driversHandle = useAsyncData(() => providerInstancesApi.drivers(), { staleTime: Infinity, gcTime: Infinity })
-const drivers = computed<ProviderDriver[]>(() => driversHandle.data.value ?? [])
+// T9(2026-12-15 令⑨):共享目录 + 未链接驱动诊断(有限 staleTime,免硬刷新)。
+const { handle: driversHandle, drivers, unlinked: unlinkedDrivers } = useProviderDrivers()
 
 const driverQuery = ref('')
 const driverTypeFilter = ref<DriverType | 'all'>('all')
@@ -133,6 +134,12 @@ async function submit() {
       :back-to="selected ? undefined : '/console/providers'"
       :on-back="selected ? backToDriverList : undefined"
     />
+
+    <Alert v-if="unlinkedDrivers.length" variant="destructive" data-testid="driver-unlinked-warning">
+      <AlertDescription>
+        {{ t('provider.unlinkedDriversNotice', { names: unlinkedDrivers.join(', ') }) }}
+      </AlertDescription>
+    </Alert>
 
     <div v-if="driversHandle.phase.value === 'loading'" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       <CardSkeleton v-for="i in 6" :key="i" :rows="2" />

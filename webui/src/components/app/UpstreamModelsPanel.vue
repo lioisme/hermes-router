@@ -21,6 +21,7 @@ import { computed, ref, watch } from 'vue'
 import { providerInstancesApi } from '@/api'
 import type { ProviderDriver, ProviderInstance, ProviderInstanceModel, UpstreamCatalogModel } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { useProviderDrivers } from '@/composables/useProviderDrivers'
 import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useConfirm } from '@/composables/useConfirm'
 import { t } from '@/locales'
@@ -62,11 +63,7 @@ const instances = computed<ProviderInstance[]>(() => instancesHandle.data.value?
 /** FERMIUM_V1 D2/D3(令②③④):驱动目录能力单源 —— 获取按钮按声明渲染
  *  (list_models=false 且声明内置快照 ⇒ 「导入内置模型」;两者皆无 ⇒ 无获取入口),
  *  清理差集只对实时目录驱动开放(快照不是上游存在的证据)。 */
-const driversHandle = useAsyncData(() => providerInstancesApi.drivers(), {
-  staleTime: Infinity,
-  gcTime: Infinity,
-})
-const drivers = computed<ProviderDriver[]>(() => driversHandle.data.value ?? [])
+const { drivers } = useProviderDrivers()
 const effectiveDriver = computed<ProviderDriver | null>(() => {
   const name = instances.value.find(i => i.id === effectiveInstance.value)?.driver_name
   return name ? drivers.value.find(d => d.name === name) ?? null : null

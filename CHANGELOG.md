@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- **Breaking:** task verification errors are no longer flattened. Claiming a
+  `github_star` task now returns `409 oauth_binding_reauth_required` when the
+  GitHub authorization is missing/expired and `502 reward_star_check_failed`
+  when GitHub is unreachable; an unstarred repo returns
+  `422 reward_task_not_met`. The console offers the OAuth binding flow (with the
+  current password when the account has one) instead of starting a login.
+- **Breaking:** archive triggers compare pending row counts, not
+  `COUNT(*) - max_id`; the automatic worker and the manual run share the same
+  `system_settings` low-water/batch values, and all seven archive keys are
+  writable through `PATCH /admin/settings`. `archive_runs` now persists the
+  SHA-256 checksum, the `call_matches` companion path and failed runs (schema
+  32 → 33). New endpoints list, download and batch-delete cold files.
+- The rewards center uses standard cards: activity requirements are rendered
+  inline and the "popup" badge and requirement dialog are retired.
+- Sessions use the standard table plus batch selection (revoke/delete).
+- The user analytics tab shows its skeleton during chunk load, prefetches the
+  mail-domain distribution in parallel and left-aligns the time filter.
+- The provider driver catalog is a shared, short-lived cache; the console warns
+  when existing instances reference drivers that the running binary does not
+  link. New bundles appear without a hard refresh.
+- Terminology: gift code displays as 兑换码 (Gift code), activities use 活动,
+  task conditions use 任务条件, gifts use 礼品; provider-side "厂商" and
+  standalone "实例" are retired from user-facing strings.
 - **Breaking:** marketing and redemption are now one surface with four
   abstractions: gifts (balance / tokens / subscription-reserved), tasks,
   activities and gift-code batches. Reward items, gates, drops and the separate

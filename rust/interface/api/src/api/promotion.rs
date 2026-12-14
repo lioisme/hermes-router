@@ -322,10 +322,19 @@ fn token_unreadable() -> GatewayError {
     )
 }
 
+/// T3(2026-12-15 令③):驱动的稳定码/状态是错误契约的一部分 —— 旧实现把
+/// 「缺令牌 409 / GitHub 502」全压成 400 `invalid_condition`,前端只能显示
+/// 「任务条件无效」。此处逐字保留驱动给出的码与态;5xx 用服务端错误型。
 fn driver_error(e: DriverError) -> GatewayError {
+    let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST);
+    let error_type = if status.is_server_error() {
+        ERROR_TYPE_SERVER
+    } else {
+        ERROR_TYPE_INVALID_REQUEST
+    };
     GatewayError::new(
-        StatusCode::BAD_REQUEST,
-        ApiError::new(e.to_string(), ERROR_TYPE_INVALID_REQUEST).with_code("invalid_condition"),
+        status,
+        ApiError::new(e.message, error_type).with_code(e.code),
     )
 }
 
@@ -2306,4 +2315,44 @@ async fn admin_list_cards(
         "page": page,
         "page_size": page_size,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// T3(2026-12-15 令③):驱动稳定码/状态必须原样上行 —— 旧实现全部压成
+    /// 400 `invalid_condition`,Star 任务因此永远显示「任务条件无效」。
+    #[test]
+    fn driver_error_preserves_code_and_status() {
+        let reauth = driver_error(DriverError::new(
+            "oauth_binding_reauth_required",
+            409,
+            "GitHub authorization is stale",
+        ));
+        assert_eq!(reauth.status, StatusCode::CONFLICT);
+        assert_eq!(
+            reauth.error.code.as_deref(),
+            Some("oauth_binding_reauth_required")
+        );
+
+        let upstream = driver_error(DriverError::new(
+            "reward_star_check_failed",
+            502,
+            "GitHub star check failed",
+        ));
+        assert_eq!(upstream.status, StatusCode::BAD_GATEWAY);
+        assert_eq!(
+            upstream.error.code.as_deref(),
+            Some("reward_star_check_failed")
+        );
+
+        let config = driver_error(DriverError::new(
+            "invalid_reward_config",
+            422,
+            "bad task params",
+        ));
+        assert_eq!(config.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(config.error.code.as_deref(), Some("invalid_reward_config"));
+    }
 }

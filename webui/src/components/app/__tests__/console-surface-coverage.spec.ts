@@ -18,7 +18,16 @@ const apiMock = vi.hoisted(() => {
     legalApi: { adminState: vi.fn(p), update: vi.fn(p) },
     paymentApi: { orders: vi.fn(p), cancel: vi.fn(p) },
     reservedNamesApi: { groups: vi.fn(p), create: vi.fn(p), update: vi.fn(p), remove: vi.fn(p) },
-    maintenanceApi: { status: vi.fn(p), exportDb: vi.fn(p), importDb: vi.fn(p) },
+    maintenanceApi: {
+      status: vi.fn(p),
+      exportDb: vi.fn(p),
+      importDb: vi.fn(p),
+      archiveStatus: vi.fn(p),
+      runArchive: vi.fn(p),
+      archiveRuns: vi.fn(p),
+      archiveDownload: vi.fn(p),
+      archiveBatchDelete: vi.fn(p),
+    },
     announcementsApi: { adminList: vi.fn(p) },
   }
 })

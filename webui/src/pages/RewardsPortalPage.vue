@@ -3,15 +3,15 @@
  * Activity center: claim activities, redeem gift codes, review claims and
  * quota cards. No polling; claims re-fetch on demand.
  */
-import { Gift, Inbox, KeyRound, TriangleAlert } from 'lucide'
+import { Gift, Inbox, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import {
   rewardsApi,
+  oauthErrorMessage,
   type QuotaCardDto,
   type RewardActivityDto,
   type RewardCardDetailDto,
-  type RewardConditionDto,
   type RewardFailedTaskDto,
   type RewardIssueDto,
 } from '@/api'
@@ -21,9 +21,10 @@ import { formatNumber, formatUsd } from '@/lib/money'
 import { formatDateTime, EMPTY_VALUE } from '@/lib/format'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { rewardErrorDetail, rewardFailedTasks } from '@/lib/domain/marketing'
-import { notifyFromApiError, notifySuccess } from '@/lib/notify'
+import { notifyErrorText, notifyFromApiError, notifySuccess } from '@/lib/notify'
 import { oauthApi } from '@/oauth/api'
 import { useUiStore } from '@/stores/ui'
+import { useSessionStore } from '@/stores/session'
 import {
   ActivityCard,
   CardSkeleton,
@@ -31,8 +32,8 @@ import {
   LoadingOverlay,
   PageHeader,
   PagerBar,
+  PasswordInput,
   QuotaCardsTable,
-  ActivityTasksDialog,
   StackTable,
   StatCards,
   TablePanelSkeleton,
@@ -53,7 +54,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   TableBody,
@@ -65,6 +65,7 @@ import {
 import { COL } from '@/lib/columns'
 
 const ui = useUiStore()
+const session = useSessionStore()
 
 const activitiesHandle = useAsyncData(signal => rewardsApi.activities(signal))
 const activities = computed(() => activitiesHandle.data.value ?? [])
@@ -103,42 +104,42 @@ const stats = computed(() => {
 })
 
 const claiming = ref<number | null>(null)
-const claimStates = reactive<Record<number, 'idle' | 'opening' | 'revealed'>>({})
-const awarded = reactive<Record<number, number>>({})
 const claimBusy = computed(() => claiming.value !== null)
 
-// Clear the reveal face once the server says the activity is claimable again.
-watch(activities, (rows) => {
-  for (const a of rows) {
-    if (a.claimable && !a.claimed && claimStates[a.id] === 'revealed') claimStates[a.id] = 'idle'
-  }
-})
-
 const reauthBusy = ref(false)
+const reauthPasswordOpen = ref(false)
+const reauthPassword = ref('')
 
-async function reauthGithub() {
-  if (reauthBusy.value) return
+/** T3(2026-12-15 令③):重新授权 = **绑定流**(登录流可能切换身份)。
+ *  有密码账号先收当前密码;无密码账号直接跳转。 */
+async function startGithubLink(password: string): Promise<void> {
   reauthBusy.value = true
   try {
-    const res = await oauthApi.start('github')
+    const res = await oauthApi.linkStart('github', password)
     if (res.authorize_url) window.location.href = res.authorize_url
   }
   catch (e) {
-    notifyFromApiError(e)
+    notifyErrorText(oauthErrorMessage(e))
   }
   finally {
     reauthBusy.value = false
   }
 }
 
-const tasksOpen = ref(false)
-const tasksTitle = ref('')
-const tasksConditions = ref<RewardConditionDto[]>([])
+function reauthGithub(): void {
+  if (reauthBusy.value) return
+  if (session.me?.password_set === false) {
+    void startGithubLink('')
+    return
+  }
+  reauthPassword.value = ''
+  reauthPasswordOpen.value = true
+}
 
-function openTasks(title: string, tasks: RewardConditionDto[]) {
-  tasksTitle.value = title
-  tasksConditions.value = tasks
-  tasksOpen.value = true
+async function confirmReauth(): Promise<void> {
+  if (!reauthPassword.value) return
+  await startGithubLink(reauthPassword.value)
+  reauthPasswordOpen.value = false
 }
 
 const claimFailure = ref<{ message: string, tasks: RewardFailedTaskDto[] } | null>(null)
@@ -146,36 +147,21 @@ const claimFailure = ref<{ message: string, tasks: RewardFailedTaskDto[] } | nul
 function reportClaimFailure(e: unknown) {
   notifyFromApiError(e)
   const failed = rewardFailedTasks(e)
-  const detail = rewardErrorDetail(e)
-  if (failed.length || detail?.message) {
-    claimFailure.value = { message: detail?.message ?? '', tasks: failed }
+  // T3:324 仅「任务未达成」需要明细弹层;409/502 等校验错误由本地化吐司承载,
+  // 不再把后端英文 message 直接铺进弹层。
+  if (failed.length) {
+    claimFailure.value = { message: rewardErrorDetail(e)?.message ?? '', tasks: failed }
   }
-}
-
-function needsBindingToken(activity: RewardActivityDto): boolean {
-  return activity.tasks.some(x => x.action === 'binding_token')
-}
-
-function progressPct(activity: RewardActivityDto): number {
-  const target = activity.progress.target ?? 0
-  if (target <= 0) return 0
-  return Math.min(100, Math.round((activity.progress.current / target) * 100))
 }
 
 async function claim(activity: RewardActivityDto) {
   if (claimBusy.value) return
   claiming.value = activity.id
-  claimStates[activity.id] = 'opening'
   try {
-    const out = await rewardsApi.claimActivity(activity.id)
-    awarded[activity.id] = out.gift.kind === 'balance'
-      ? (out.balance_micros ?? 0)
-      : (out.cards[0]?.tokens_total ?? out.gift.tokens ?? 0)
-    claimStates[activity.id] = 'revealed'
+    await rewardsApi.claimActivity(activity.id)
     notifySuccess('rewards.claimSuccess')
     void Promise.all([activitiesHandle.run(), cardsHandle.run(), issuesHandle.run()])
   } catch (e) {
-    claimStates[activity.id] = 'idle'
     reportClaimFailure(e)
   } finally {
     claiming.value = null
@@ -259,45 +245,14 @@ function issueStatusText(row: RewardIssueDto): string {
             </EmptyHeader>
           </Empty>
           <div v-else class="grid gap-4 @min-stack/main:grid-cols-2 @5xl/main:grid-cols-3">
-            <div v-for="activity in activities" :key="activity.id" class="flex flex-col gap-2">
-              <ActivityCard
-                :activity="activity"
-                :state="claimStates[activity.id] ?? 'idle'"
-                :awarded="awarded[activity.id] ?? 0"
-                :disabled="claimBusy"
-                @claim="claim(activity)"
-                @view-tasks="openTasks(activity.title || activity.code, activity.tasks)"
-                @reauth="reauthGithub"
-              />
-              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Badge v-if="activity.popup" variant="secondary">{{ t('rewards.popupBadge') }}</Badge>
-                <span class="tabular-nums">{{ formatNumber(activity.progress.current) }} / {{ formatNumber(activity.progress.target ?? 0) }}</span>
-                <span v-if="activity.daily_limit" class="tabular-nums">
-                  {{ t('rewards.dailyProgress', { used: String(activity.claimed_today), limit: String(activity.daily_limit) }) }}
-                </span>
-                <span v-if="activity.verification_required && !activity.claimed">{{ t('rewards.verifyOnClaim') }}</span>
-              </div>
-              <Progress :model-value="progressPct(activity)" class="h-1.5" />
-              <div class="flex items-center justify-end gap-2">
-                <Button
-                  v-if="needsBindingToken(activity) && !activity.claimed"
-                  variant="ghost"
-                  size="sm"
-                  :disabled="reauthBusy"
-                  @click="reauthGithub"
-                >
-                  <MorphIcon :icon="KeyRound" reducedMotion="user" data-icon="inline-start" />
-                  {{ t('rewards.reauthGithub') }}
-                </Button>
-                <Button
-                  :disabled="activity.claimed || !activity.claimable || claimBusy"
-                  size="sm"
-                  @click="claim(activity)"
-                >
-                  {{ activity.claimed ? t('rewards.claimed') : t('rewards.claim') }}
-                </Button>
-              </div>
-            </div>
+            <ActivityCard
+              v-for="activity in activities"
+              :key="activity.id"
+              :activity="activity"
+              :disabled="claimBusy"
+              @claim="claim(activity)"
+              @reauth="reauthGithub"
+            />
           </div>
           <LoadingOverlay :active="activitiesHandle.loadedOnce.value && activitiesHandle.loading.value" />
         </div>
@@ -461,11 +416,33 @@ function issueStatusText(row: RewardIssueDto): string {
       </DialogContent>
     </Dialog>
 
-    <ActivityTasksDialog
-      v-model:open="tasksOpen"
-      :title="tasksTitle"
-      :tasks="tasksConditions"
-    />
+    <Dialog
+      :open="reauthPasswordOpen"
+      @update:open="(open: boolean) => { reauthPasswordOpen = open }"
+    >
+      <DialogContent data-testid="rewards-reauth-password">
+        <DialogHeader>
+          <DialogTitle>{{ t('rewards.reauthPasswordTitle') }}</DialogTitle>
+        </DialogHeader>
+        <div class="flex flex-col gap-2 text-sm">
+          <p class="text-muted-foreground">{{ t('rewards.reauthPasswordBody') }}</p>
+          <PasswordInput
+            v-model="reauthPassword"
+            :placeholder="t('settings.currentPassword')"
+            :aria-label="t('settings.currentPassword')"
+            autocomplete="current-password"
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" :disabled="reauthBusy" @click="reauthPasswordOpen = false">
+            {{ t('common.cancel') }}
+          </Button>
+          <Button :disabled="!reauthPassword || reauthBusy" @click="confirmReauth">
+            {{ t('common.confirm') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <Dialog
       :open="!!claimFailure"

@@ -176,6 +176,31 @@ test.describe('触控目标 ≥44×44（HIG）', () => {
   })
 })
 
+test.describe('桌面筛选单行', () => {
+  for (const vp of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
+    test.describe(`${vp.width}x${vp.height}`, () => {
+      test.use({ viewport: vp })
+
+      test('模型目录筛选行保持一行', async ({ page }) => {
+        await gotoApp(page, '/models')
+        await page.waitForLoadState('load')
+        await page.waitForTimeout(400)
+        const box = await page.evaluate(() => {
+          const bar = document.querySelector('[data-testid="filter-bar"]')
+          if (!(bar instanceof HTMLElement)) return null
+          const tops = [...bar.children]
+            .filter(el => el instanceof HTMLElement && el.getClientRects().length > 0)
+            .map(el => Math.round(el.getBoundingClientRect().top))
+          return { count: tops.length, distinct: new Set(tops).size }
+        })
+        expect(box, '模型目录筛选行缺失').not.toBeNull()
+        expect(box!.count, '筛选行控件数').toBeGreaterThanOrEqual(6)
+        expect(box!.distinct, '筛选行折行(控件顶边不一致)').toBe(1)
+      })
+    })
+  }
+})
+
 test.describe('浮层宽度不越视口', () => {
   test.use({ viewport: { width: 320, height: 568 } })
 

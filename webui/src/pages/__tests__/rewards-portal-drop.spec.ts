@@ -130,6 +130,7 @@ vi.mock('@/api', async (importOriginal) => {
 vi.mock('@/stores/ui', () => ({ useUiStore: () => ({ listPageSize: 20 }) }))
 vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => ({ ask: vi.fn(async () => true) }) }))
 vi.mock('@/lib/notify', () => ({
+  notifyErrorText: vi.fn(),
   notifyFromApiError: vi.fn(),
   notifySuccess: vi.fn(),
 }))
@@ -160,21 +161,23 @@ describe('Activity center (RewardsPortalPage)', () => {
 
   it('claims a balance activity and a token activity', async () => {
     const w = await mountPage()
-    const cards = w.findAll('[data-testid="activity-card"]')
-    await cards[0]!.trigger('click')
+    const claims = w.findAll('[data-testid="activity-claim"]')
+    await claims[0]!.trigger('click')
     await flushPromises()
     expect(rewardsApi.claimActivity).toHaveBeenCalledWith(1)
 
-    await cards[1]!.trigger('click')
+    await claims[1]!.trigger('click')
     await flushPromises()
     expect(rewardsApi.claimActivity).toHaveBeenCalledWith(2)
     w.unmount()
   })
 
-  it('shows popup badge, claim history and my quota cards', async () => {
+  it('renders standard cards with inline requirements, no popup badge', async () => {
     const w = await mountPage()
     const text = w.text()
-    expect(text).toContain(t('rewards.popupBadge'))
+    expect(text).not.toContain('弹窗')
+    expect(text).toContain(t('rewards.tasksTitle'))
+    expect(text).toContain(t('marketing.driver.github_star'))
     expect(text).toContain('#1')
     expect(text).toContain('Starter card')
     expect(rewardsApi.cards).toHaveBeenCalledWith(1, 20, expect.anything())

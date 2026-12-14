@@ -4,7 +4,8 @@ import { defineComponent, h as render } from 'vue'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import SessionsPage from '@/pages/SessionsPage.vue'
 import { authApi } from '@/api'
-import { notifySuccess } from '@/lib/notify'
+import { notifyBatchResult, notifySuccess } from '@/lib/notify'
+import { t } from '@/locales'
 
 const sessions = [
   {
@@ -36,6 +37,7 @@ const sessions = [
 vi.mock('@/lib/notify', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/notify')>(),
   notifySuccess: vi.fn(),
+  notifyBatchResult: vi.fn(),
 }))
 
 vi.mock('@/composables/useConfirm', () => ({
@@ -49,10 +51,11 @@ vi.mock('@/api', async (importOriginal) => {
     authApi: {
       ...original.authApi,
       sessions: vi.fn(async () => ({ object: 'list', data: sessions, total: sessions.length })),
-      revokeSessions: vi.fn(async () => ({
+      revokeSessions: vi.fn(async (_ids: string[], op: 'revoke' | 'delete') => ({
         results: [{ id: 's-other', ok: true }],
         succeeded: 1,
         failed: 0,
+        op,
       })),
     },
   }
@@ -64,39 +67,56 @@ function mountPage() {
   }))
 }
 
+function buttonByText(wrapper: ReturnType<typeof mountPage>, text: string) {
+  const button = wrapper.findAll('button').find(b => b.text().includes(text))
+  if (!button) throw new Error(`button not found: ${text}`)
+  return button
+}
+
 beforeEach(() => {
   vi.mocked(notifySuccess).mockClear()
+  vi.mocked(notifyBatchResult).mockClear()
   vi.mocked(authApi.revokeSessions).mockClear()
 })
 
-describe('SessionsPage', () => {
-  it('lists UA/IP and marks the current session', async () => {
+describe('SessionsPage standard table', () => {
+  it('lists UA/IP/status in a table and marks the current session', async () => {
     const wrapper = mountPage()
     await flushPromises()
     const list = wrapper.get('[data-testid="sessions-list"]')
     expect(list.text()).toContain('Chrome on macOS')
     expect(list.text()).toContain('Safari on iPhone')
     expect(list.text()).toContain('127.0.0.1')
-    expect(wrapper.findAll('[data-testid^="sessions-select-"]')).toHaveLength(2)
+    expect(list.text()).toContain(t('sessions.current'))
+    expect(wrapper.findAll('[data-testid^="sessions-select-s-"]')).toHaveLength(2)
+    expect(wrapper.find('table').exists()).toBe(true)
+  })
+
+  it('select-all checks every row and the toolbar reports the count', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[data-testid="sessions-select-all"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain(t('batch.selected', { n: 2 }))
   })
 
   it('revokes selected sessions through the batch endpoint', async () => {
     const wrapper = mountPage()
     await flushPromises()
     await wrapper.get('[data-testid="sessions-select-s-other"]').trigger('click')
-    await wrapper.get('[data-testid="sessions-revoke"]').trigger('click')
+    await buttonByText(wrapper, t('sessions.revokeSelected')).trigger('click')
     await flushPromises()
     expect(vi.mocked(authApi.revokeSessions)).toHaveBeenCalledWith(['s-other'], 'revoke')
-    expect(vi.mocked(notifySuccess)).toHaveBeenCalled()
+    expect(vi.mocked(notifyBatchResult)).toHaveBeenCalledWith(expect.objectContaining({ succeeded: 1, failed: 0 }))
   })
 
-  it('deletes selected sessions and reports success', async () => {
+  it('deletes selected sessions and reports the batch result', async () => {
     const wrapper = mountPage()
     await flushPromises()
     await wrapper.get('[data-testid="sessions-select-s-other"]').trigger('click')
-    await wrapper.get('[data-testid="sessions-delete"]').trigger('click')
+    await buttonByText(wrapper, t('sessions.deleteSelected')).trigger('click')
     await flushPromises()
     expect(vi.mocked(authApi.revokeSessions)).toHaveBeenCalledWith(['s-other'], 'delete')
-    expect(vi.mocked(notifySuccess)).toHaveBeenCalledWith('sessions.deletedOk')
+    expect(vi.mocked(notifyBatchResult)).toHaveBeenCalledWith(expect.objectContaining({ succeeded: 1, failed: 0 }))
   })
 })

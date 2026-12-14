@@ -31,7 +31,8 @@ when no row exists):
 | `ledger_entries` | `archive_ledger_rows` | 2,000,000 | export + watermark only |
 
 Shared knobs: `archive_low_water_pct` (default 50, 10–90) and
-`archive_batch_rows` (default 100,000, 10,000–500,000). `wallet_transactions`
+`archive_batch_rows` (default 100,000, 5,000–500,000; the environment override
+is clamped to 10,000–500,000). `wallet_transactions`
 and the ledger are append-only at the database boundary (`wallet_tx_no_delete`
 applies while the user row exists, `trg_ledger_*_no_delete` always) — they are
 cold-backed up, never deleted from the hot database.
@@ -46,18 +47,32 @@ cold-backed up, never deleted from the hot database.
 | `HERMES_ROUTER_ARCHIVE_LOW_WATER_PCT` | 50 | 10–90 |
 | `HERMES_ROUTER_ARCHIVE_BATCH_ROWS` | 100,000 | 10,000–500,000 |
 
-When the hot count exceeds the budget, the oldest **settled** calls (no live
-hold and no pending settlement intent) are exported and deleted until the
-low-water mark. Each pass handles at most one batch; a large backlog drains
-over several hourly passes.
+When the **pending row count** (eligible rows for deletable tables; rows above
+the archive watermark for export-only tables) exceeds the budget, the oldest
+rows are exported and — for deletable tables — deleted until the low-water
+mark. The trigger is a row count, never `COUNT(*) - max_id`. Each pass handles
+at most one batch; a large backlog drains over several hourly passes. Both the
+automatic worker and `POST /admin/archive/run` read the same `system_settings`
+values; the environment variables only seed a missing row.
 
 Cold files are streamed NDJSON (`*.ndjson.gz`, one JSON object per line) under
-`HERMES_ROUTER_ARCHIVE_DIR` (default `<database dir>/archive/call_logs/`).
-`archive_runs` records the file, id range, row count and status (`verified`
-means the export was re-read and its SHA-256 logged; `done` means the pass
-finished); `archive_state` records the hot watermark. Operators can inspect all
-of this and trigger a pass from **Console → Settings → Data** or via
-`GET /admin/archive` / `POST /admin/archive/run`. Read cold files with:
+`HERMES_ROUTER_ARCHIVE_DIR` (default `<database dir>/archive/<table>/`).
+`call_logs` passes also write the paired `call_matches` file and record its path
+in `archive_runs.companion_path`. `archive_runs` records the file, id range, row
+count, SHA-256 checksum and status (`verified`, `done`, `failed`); `archive_state`
+records the hot watermark. Operators manage archives from **Console → Settings →
+Data** or via:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /admin/archive` | thresholds, hot counts, watermarks, latest runs |
+| `GET /admin/archive/runs?page&page_size&table&status` | paged file manifest (file presence, checksum, bytes) |
+| `GET /admin/archive/runs/{id}/download[?part=companion]` | download a cold file (path must stay under the archive root) |
+| `POST /admin/archive/runs/batch` `{ids, op:"delete"}` | delete cold files and run rows (watermarks untouched) |
+| `POST /admin/archive/run` | trigger one bounded pass now |
+
+Deleting an archive file is irreversible; it is not a rollback source. Read cold
+files with:
 
 ```bash
 zcat /data/archive/call_logs/call_logs-*.ndjson.gz | jq -c 'select(.user_id=="u_…")'

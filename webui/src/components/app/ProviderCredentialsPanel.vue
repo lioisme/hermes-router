@@ -12,6 +12,7 @@ import { computed, ref, watch } from 'vue'
 import { providerInstancesApi } from '@/api'
 import type { ChannelBalanceDto, ClaimQuotaDto, EntityHealthDto, ProviderCredential, ProviderInstance, ProviderInstancesEnvelope } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { useProviderDrivers } from '@/composables/useProviderDrivers'
 import { useUiStore } from '@/stores/ui'
 import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useConfirm } from '@/composables/useConfirm'
@@ -102,10 +103,9 @@ const credentials = computed<ProviderCredential[]>(() => credentialsHandle.data.
 // 能力位单源 = 驱动目录 capabilities.claim_quota(行随 driver_name 归属,
 // 禁按驱动 id 特判)。流程 = 取上游风控配置 → enabled 则弹官方滑块(用户解,
 // 一次性验证串)→ 验证串随领取上送;失败分类如实提示(3007 = 验证码未过可重试;
-// 1003 = 已领过;1005 = 当日额度用尽)。能力位复用上方 driversHandle。
+// 1003 = 已领过;1005 = 当日额度用尽)。能力位复用驱动目录(useProviderDrivers)。
 function rowClaimable(row: ProviderCredential): boolean {
-  const drivers = driversHandle.data.value ?? []
-  return !!drivers.find(d => d.name === row.driver_name)?.capabilities?.claim_quota
+  return !!drivers.value.find(d => d.name === row.driver_name)?.capabilities?.claim_quota
 }
 async function claimRow(row: ProviderCredential) {
   busyId.value = row.id
@@ -212,7 +212,7 @@ watch(detailRow, async (row) => {
   detailBalance.value = null
   detailBalanceState.value = 'idle'
   if (!row) return
-  const capable = driversHandle.data.value?.find(d => d.name === row.driver_name)?.capabilities?.query_balance
+  const capable = drivers.value.find(d => d.name === row.driver_name)?.capabilities?.query_balance
   if (!capable) return
   detailBalanceState.value = 'loading'
   try {
@@ -251,19 +251,16 @@ const createSubmitting = ref(false)
 const createForm = ref({ label: '', api_key: '' })
 // FERMIUM_V1 D7(令⑧):平台引导凭据创建 = 类型感知(驱动 credential_acquisition
 // 手贴集单源;与用户面 CredentialsPage 同构,admin 面禁止再单 Key 假设)。
-const driversHandle = useAsyncData(() => providerInstancesApi.drivers(), {
-  staleTime: Infinity,
-  gcTime: Infinity,
-})
+const { drivers } = useProviderDrivers()
 const createDriver = computed(() => {
   const instance = instances.value.find(i => i.id === effectiveInstance.value)
-  return driversHandle.data.value?.find(d => d.name === instance?.driver_name) ?? null
+  return drivers.value.find(d => d.name === instance?.driver_name) ?? null
 })
 
 /** LANTHANUM D10:行图标键 = 行 `driver_name` × 驱动注册表(单源 BrandIcon 渲染链;
  *  旧恒 null = 恒兜底图标,违反 DESIGN「凡呈现厂商身份处必挂 DriverIcon」呈现律)。 */
 function driverIconKey(row: ProviderCredential): string | null {
-  return driversHandle.data.value?.find(d => d.name === row.driver_name)?.icon_key ?? null
+  return drivers.value.find(d => d.name === row.driver_name)?.icon_key ?? null
 }
 const createPasteKinds = computed(() =>
   (createDriver.value?.credential_acquisition_detail ?? [])

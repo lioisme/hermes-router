@@ -74,7 +74,7 @@ Rust binary** with the console embedded.
 - **Usage & billing analytics** — call logs, summaries, daily and timeseries
   reports, timezone-aware, per-key attribution, cached-token accounting.
 - **Wallet economy** — micro-USD balance, top-ups through payment providers,
-  redeem codes, withdrawals, invites and reward campaigns.
+  gift codes, withdrawals, invites and activities.
 - **Stateless auth** — JWT access + refresh tokens; no server-side session store;
   force-logout bumps `token_version` (all sessions revoked).
 - **Web console** — Vue 3 + shadcn-vue, light/dark, five locales, embedded in the
@@ -150,7 +150,7 @@ default; see `.env.example` only when you need to override something.
 
 Then open the console and create a **provider** (driver + base URL + key), an
 **upstream model**, a **platform model** with pricing, and credit the account
-(wallet adjustment or a redeem code). Create an `sk-…` key for the caller, then
+(wallet adjustment or a gift code). Create an `sk-…` key for the caller, then
 call:
 
 ```bash

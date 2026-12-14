@@ -33,6 +33,7 @@ pub static PRESET: crate::preset::GenericPreset = crate::preset::GenericPreset {
     // UNPENTENNIUM D1(业主令①):应用创建页直达(缺省 SaaS 实例;self-hosted 以
     // `{base}/-/user_settings/applications` 自行换算,链接为准入便利位非权威)
     setup_url: "https://gitlab.com/-/user_settings/applications",
+    persist_access_token: false,
 };
 
 pub type GitLabProvider = PresetProvider;

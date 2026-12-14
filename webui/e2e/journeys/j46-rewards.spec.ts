@@ -42,11 +42,12 @@ test.describe('J46 marketing activities and gift codes', () => {
     expect(activity.status(), await activity.text()).toBe(200)
 
     await gotoApp(page, '/rewards')
-    const card = page.getByRole('button', { name: new RegExp(title) })
+    const card = page.getByTestId('activity-card').filter({ hasText: title })
     // 活动列表 = 真实网关往返;满载矩阵下首屏可慢于默认 8s。
     await expect(card).toBeVisible({ timeout: 20_000 })
-    await card.click()
-    await expect(card).toHaveClass(/is-revealed/, { timeout: 10_000 })
+    await card.getByTestId('activity-claim').click()
+    // T2(2026-12-15 令②):普通卡片 + 领取后状态位;无翻面动画。
+    await expect(card.getByTestId('activity-status')).toContainText('已领取', { timeout: 10_000 })
     expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)
   })
 
@@ -70,11 +71,11 @@ test.describe('J46 marketing activities and gift codes', () => {
     const codes = (await batch.json()).codes as string[]
     expect(codes).toHaveLength(1)
 
-    await gotoApp(page, '/rewards')
+    await gotoApp(page, '/wallet')
     // 满载矩阵下 actionTimeout(10s) 会先于默认 expect 超时;给输入框显式预算。
-    await page.getByTestId('rewards-redeem-input').fill(codes[0], { timeout: 20_000 })
-    await page.getByTestId('rewards-redeem-submit').click()
-    await expect(page.getByTestId('rewards-redeem-result')).toBeVisible({ timeout: 10_000 })
+    await page.getByTestId('wallet-redeem-input').fill(codes[0], { timeout: 20_000 })
+    await page.getByTestId('wallet-redeem-submit').click()
+    await expect(page.getByTestId('wallet-redeem-result')).toBeVisible({ timeout: 10_000 })
     expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)
   })
 })

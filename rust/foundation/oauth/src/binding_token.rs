@@ -1,8 +1,9 @@
 //! 用户绑定平台的访问令牌(WO-162 令②:GitHub Star 校验)。
 //!
 //! 为什么需要:GitHub 登录/绑定的 access_token 原流程「用完即弃」,无法在领取奖励时
-//! 代表用户校验 Star。本模块把令牌**密文**落 `oauth_binding_tokens`,仅 GitHub 持久化
-//! (`PERSIST_PROVIDERS`),解绑即删;回显走受控 reveal(AAD 绑定 user+provider)。
+//! 代表用户校验 Star。本模块把令牌**密文**落 `oauth_binding_tokens`;是否持久化
+//! 由**提供方声明位**决定(`OAuthProvider::persists_access_token`,T8),解绑即删;
+//! 回显走受控 reveal(AAD 绑定 user+provider)。
 //!
 //! 安全:
 //! * AEAD 单源 = `hermes_core_primitives::crypto`(库内其余凭证域同源);
@@ -14,9 +15,6 @@
 
 use hermes_core_primitives::crypto::{self, CryptoError};
 use sqlx::{SqliteConnection, SqlitePool};
-
-/// 需要持久化访问令牌的提供方(白名单;其余平台登录令牌仍用完即弃)。
-pub const PERSIST_PROVIDERS: [&str; 1] = ["github"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum BindingTokenError {

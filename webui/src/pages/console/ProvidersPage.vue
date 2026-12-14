@@ -16,7 +16,8 @@ import { MorphIcon } from 'morphicons/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { providerInstancesApi, batchApi } from '@/api'
-import type { BatchOp, BatchResult, ProviderDriver, ProviderInstance } from '@/api'
+import type { BatchOp, BatchResult, ProviderInstance } from '@/api'
+import { useProviderDrivers } from '@/composables/useProviderDrivers'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useConfirm } from '@/composables/useConfirm'
@@ -37,6 +38,7 @@ import { Boxes, KeyRound, Pencil, Trash2 } from 'lucide'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -67,8 +69,7 @@ const pageSize = computed({
   set: (v: number) => { ui.listPageSize = v; page.value = 1 },
 })
 
-const driversHandle = useAsyncData(() => providerInstancesApi.drivers(), { staleTime: Infinity, gcTime: Infinity })
-const drivers = computed<ProviderDriver[]>(() => driversHandle.data.value ?? [])
+const { handle: driversHandle, drivers, unlinked: unlinkedDrivers } = useProviderDrivers()
 const driverOf = (name: string) => drivers.value.find(d => d.name === name)
 
 // WO-118 令⑦:实例列表按驱动筛选(服务端 driver 参数;变更重置页码并立即重取)。
@@ -212,6 +213,12 @@ function actionsOf(row: ProviderInstance) {
 <template>
   <div class="flex flex-col gap-6">
     <PageHeader :title="t('provider.title')" :subtitle="t('provider.subtitle')" />
+
+    <Alert v-if="unlinkedDrivers.length" variant="destructive" data-testid="driver-unlinked-warning">
+      <AlertDescription>
+        {{ t('provider.unlinkedDriversNotice', { names: unlinkedDrivers.join(', ') }) }}
+      </AlertDescription>
+    </Alert>
 
     <!-- LANTHANUM_V1 D9(WO-110 TG12,Q-2 业主拍板「列表页双 Tab」):页顶 Tab
          「提供商实例 | 凭证」—— 实例 Tab 维持 DUBNIUM D5 表格台账;凭证 Tab =

@@ -12,7 +12,7 @@
  * 不出现 —— 动作闭集按消费方点名扩张,其余六页零渲染差异)。
  */
 import { computed, ref } from 'vue'
-import { Check, Copy } from 'lucide'
+import { Check, Copy, Download } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { Button } from '@/components/ui/button'
 import { t } from '@/locales'
@@ -24,12 +24,17 @@ const props = defineProps<{
   busy?: boolean
   /** 批量复制动作(MOSCOVIUM 令⑥;仅兑换码管理启用) */
   copyable?: boolean
+  /** T7:批量下载动作(仅归档管理启用) */
+  downloadable?: boolean
+  /** 动作文案覆盖(缺省 batch.*;会话页把 disable 位用于「吊销」) */
+  labels?: Partial<Record<'enable' | 'disable' | 'delete' | 'clear', string>>
 }>()
 
 const emit = defineEmits<{
   action: [kind: 'enable' | 'disable' | 'delete']
   clear: []
   copy: []
+  download: []
 }>()
 
 const hasSelection = computed(() => props.count > 0)
@@ -64,7 +69,7 @@ function onCopy(): void {
       :disabled="!hasSelection || busy"
       @click="emit('action', 'enable')"
     >
-      {{ t('batch.enable') }}
+      {{ props.labels?.enable ?? t('batch.enable') }}
     </Button>
     <Button
       variant="outline"
@@ -72,7 +77,7 @@ function onCopy(): void {
       :disabled="!hasSelection || busy"
       @click="emit('action', 'disable')"
     >
-      {{ t('batch.disable') }}
+      {{ props.labels?.disable ?? t('batch.disable') }}
     </Button>
     <Button
       variant="destructive"
@@ -80,7 +85,7 @@ function onCopy(): void {
       :disabled="!hasSelection || busy"
       @click="emit('action', 'delete')"
     >
-      {{ t('batch.delete') }}
+      {{ props.labels?.delete ?? t('batch.delete') }}
     </Button>
     <Button
       v-if="props.copyable"
@@ -94,12 +99,23 @@ function onCopy(): void {
       {{ t('batch.copy') }}
     </Button>
     <Button
+      v-if="props.downloadable"
+      variant="ghost"
+      size="sm"
+      :disabled="!hasSelection || busy"
+      data-testid="batch-download"
+      @click="emit('download')"
+    >
+      <MorphIcon :icon="Download" reducedMotion="user" class="size-4" data-icon="inline-start" />
+      {{ t('batch.download') }}
+    </Button>
+    <Button
       variant="ghost"
       size="sm"
       :disabled="!hasSelection || busy"
       @click="emit('clear')"
     >
-      {{ t('batch.clear') }}
+      {{ props.labels?.clear ?? t('batch.clear') }}
     </Button>
   </div>
 </template>

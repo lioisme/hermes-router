@@ -1,10 +1,10 @@
 # Marketing and promotion
 
 The promotion domain decides who receives what: gifts (payloads), tasks
-(verifiable conditions), activities (a campaign that combines tasks with one
-gift) and gift codes (batch-generated redemption codes). The domain is generic:
-it knows conditions, limits, claims and quota cards, not AI vendors or call
-usage. Those facts are supplied by condition drivers.
+(verifiable conditions), activities (a window combining tasks with one gift)
+and gift codes (batch-generated codes). The domain is generic: it knows
+conditions, limits, claims and quota cards, not specific upstream services or
+call usage. Those facts are supplied by condition drivers.
 
 ## Abstractions
 
@@ -74,9 +74,9 @@ as unknown and blocks claiming until an administrator fixes it.
 
 An activity references exactly one gift and at least one enabled task. It has an
 optional `starts_at`/`ends_at` window (epoch seconds, `ends_at` must be greater
-than `starts_at`), three independent limits and a `popup` flag. The flag is
-carried by both admin and user responses; the console decides how to surface the
-reminder.
+than `starts_at`), three independent limits and a `popup` flag. The flag selects
+the bottom-left dock reminder only; activity cards themselves are standard cards
+and requirements are rendered inline (no requirements dialog, no "popup" badge).
 
 | Column | Scope | `NULL` meaning |
 |---|---|---|

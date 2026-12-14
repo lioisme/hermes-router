@@ -17,6 +17,7 @@
  */
 
 import { defineAsyncComponent } from 'vue'
+import UsersAnalyticsSkeletonComponent from '@/components/console/UsersAnalyticsSkeleton.vue'
 
 export { default as ActivityCard } from '@/components/app/ActivityCard.vue'
 export { default as ActivityHeatmap } from '@/components/app/ActivityHeatmap.vue'
@@ -67,7 +68,6 @@ export { default as LegalSettingsCard } from '@/components/console/LegalSettings
 // WO-165 令②⑥⑪:营销条件编辑器/事实行(manifest 驱动,零 kind 分支)
 export { default as MarketingConditionEditor } from '@/components/app/MarketingConditionEditor.vue'
 export { default as MarketingConditionSummary } from '@/components/app/MarketingConditionSummary.vue'
-export { default as ActivityTasksDialog } from '@/components/app/ActivityTasksDialog.vue'
 export { default as LoadingOverlay } from '@/components/app/LoadingOverlay.vue'
 export { default as MetricTwoLine } from '@/components/app/MetricTwoLine.vue'
 export { default as MobileCard } from '@/components/app/MobileCard.vue'
@@ -131,11 +131,16 @@ export { default as MailOutboxCard } from '@/components/console/MailOutboxCard.v
 export { default as MailPolicyCard } from '@/components/console/MailPolicyCard.vue'
 export { default as MailSendersCard } from '@/components/console/MailSendersCard.vue'
 export { default as MailDomainDistributionCard } from '@/components/console/MailDomainDistributionCard.vue'
+// T6(2026-12-15 令⑥):分析面板的 chunk 期骨架(defineAsyncComponent loadingComponent)
+export { UsersAnalyticsSkeletonComponent as UsersAnalyticsSkeleton }
 // MAGNESIUM_V1 D5(业主令⑤):用户域数据分析(增长/活跃/邮箱/第三方)。
 // 异步出厂:仅打开「数据分析」Tab 才加载图表引擎闭包(路由 chunk 保持轻)。
-export const UsersAnalyticsPanel = defineAsyncComponent(
-  () => import('@/components/console/UsersAnalyticsPanel.vue'),
-)
+// T6:loadingComponent 让动态 import 期间立即出同形骨架,消除空白等待。
+export const UsersAnalyticsPanel = defineAsyncComponent({
+  loader: () => import('@/components/console/UsersAnalyticsPanel.vue'),
+  loadingComponent: UsersAnalyticsSkeletonComponent,
+  delay: 0,
+})
 export { default as ModelMetadataSyncCard } from '@/components/console/ModelMetadataSyncCard.vue'
 export { default as ModelSyncCard } from '@/components/console/ModelSyncCard.vue'
 export { default as BillingHoldCard } from '@/components/console/BillingHoldCard.vue'
@@ -212,7 +217,6 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   MobileCardList: 'components/app/MobileCardList.vue',
   MarketingConditionEditor: 'components/app/MarketingConditionEditor.vue',
   MarketingConditionSummary: 'components/app/MarketingConditionSummary.vue',
-  ActivityTasksDialog: 'components/app/ActivityTasksDialog.vue',
   ModelCallsCard: 'components/app/ModelCallsCard.vue',
   ModelIcon: 'components/app/ModelIcon.vue',
   MultiSelectCombobox: 'components/app/MultiSelectCombobox.vue',
@@ -265,6 +269,7 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   MailPolicyCard: 'components/console/MailPolicyCard.vue',
   MailSendersCard: 'components/console/MailSendersCard.vue',
   MailDomainDistributionCard: 'components/console/MailDomainDistributionCard.vue',
+  UsersAnalyticsSkeleton: 'components/console/UsersAnalyticsSkeleton.vue',
   UsersAnalyticsPanel: 'components/console/UsersAnalyticsPanel.vue',
   ModelMetadataSyncCard: 'components/console/ModelMetadataSyncCard.vue',
   ModelSyncCard: 'components/console/ModelSyncCard.vue',

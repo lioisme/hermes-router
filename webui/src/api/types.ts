@@ -2435,11 +2435,19 @@ export interface ArchiveRunDto {
   bytes: number
   status: string
   created_at: number
+  // T7:管理清单补充字段(status.runs 最近 20 条不带 ⇒ 可选)
+  filename?: string
+  file_exists?: boolean
+  companion_path?: string | null
+  companion_exists?: boolean
+  checksum?: string | null
+  finished_at?: number | null
 }
 export interface ArchiveStatusDto {
   low_water_pct: number
   batch_rows: number
   call_logs_hot_rows: number
+  call_logs_threshold: number
   tables: ArchiveTableStatusDto[]
   states: ArchiveStateDto[]
   runs: ArchiveRunDto[]
@@ -2460,6 +2468,15 @@ export interface ArchiveRunNowDto {
 export interface RestoreDto { status: string; note?: string }
 /** 备份下载是**客户端聚合**(blob + 随头文件名)，非后端 JSON 契约 */
 export interface BackupFileDto { blob: Blob; filename: string | null }
+/** T7:归档文件分页清单 */
+export interface ArchiveRunsDto {
+  object: string
+  data: ArchiveRunDto[]
+  total: number
+  page: number
+  page_size: number
+}
+export interface ArchiveFileDto { blob: Blob; filename: string | null }
 export interface SecretRotationCountsDto {
   channel_credentials: number
   api_keys: number
@@ -2977,7 +2994,12 @@ export interface CredentialMetrics {
   last_error_code: string | null
 }
 
-export interface ProviderDriversEnvelope { drivers: ProviderDriver[]; total: number }
+export interface ProviderDriversEnvelope {
+  drivers: ProviderDriver[]
+  total: number
+  /** T9:DB 中已有实例引用、但本二进制未链接的驱动名(部署/改名诊断)。 */
+  unlinked_drivers?: string[]
+}
 export interface ProviderInstancesEnvelope { provider_instances: ProviderInstance[]; total: number }
 export interface ProviderEndpointsEnvelope {
   /** DUBNIUM_V1 D4:实例引用 = 专业 ID。 */

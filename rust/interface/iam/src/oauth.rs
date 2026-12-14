@@ -457,10 +457,10 @@ pub(crate) async fn oauth_callback(
     }
 }
 
-/// WO-162(令②):持久化绑定平台访问令牌(仅 `PERSIST_PROVIDERS`;密文落库)。
-/// 失败不阻断登录/绑定(奖励领取时按「令牌缺失」fail-closed 提示重新授权)。
+/// WO-162(令②):持久化绑定平台访问令牌(是否持久化 = 提供方声明位,T8 令⑧;
+/// 密文落库)。失败不阻断登录/绑定(奖励领取时按「令牌缺失」fail-closed 提示重新授权)。
 async fn persist_binding_token(iam: &IamState, user_id: &str, provider: &str, token: &str) {
-    if !hermes_router_oauth::binding_token::PERSIST_PROVIDERS.contains(&provider) {
+    if !hermes_router_oauth::persists_access_token(provider) {
         return;
     }
     let secret = iam.master_key.read().clone();

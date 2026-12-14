@@ -14,7 +14,7 @@ client model → virtual model → virtual model route(s) → channel → endpoi
 |---|---|---|
 | Platform model | `virtual_models` | Public model name, prices, modalities, tier, routing policy |
 | Route | `virtual_model_routes` | Links a platform model to an upstream model with weight and priority |
-| Upstream model | `physical_models` | Vendor model id on a specific channel |
+| Upstream model | `physical_models` | Upstream model id on a specific provider |
 | Channel | `channels` | Upstream connection: protocol set, UA policy, attempt policy |
 | Endpoint | `channel_endpoints` | Base URL, priority, protocol subset, enabled flag |
 | Credential | `channel_credentials` | Encrypted upstream key or OAuth material |

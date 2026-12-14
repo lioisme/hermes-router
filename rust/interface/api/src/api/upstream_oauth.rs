@@ -34,10 +34,10 @@ use hermes_router_platform::error::GatewayError;
 
 /// 浏览器回跳唯一路径(与 10 家驱动 `redirect_path` 同源)。
 pub const UPSTREAM_OAUTH_CALLBACK_PATH: &str = "/upstream-oauth/callback";
-/// TENNESSINE_V1:上游强校验回跳路径别名(商汤小浣熊实测:redirect 路径非
-/// `/auth/callback` ⇒ 授权页报「授权链接无效」;参考平台本地回调同路径,
-/// Lamp-Guide 注册表 `CallbackPath: "/auth/callback"` 同源)。同 handler 同
-/// fail-closed 语义(state 绑定/暂存/单次消费),仅路径别名。
+/// T8(2026-12-15 令⑧):兼容回调别名 —— 部分上游授权页把回跳路径白名单限死在
+/// `/auth/callback`;本别名与主路径同一 handler、同一 fail-closed 语义(state
+/// 绑定/暂存/单次消费),**不含任何提供商分支**。已登记为框架级兼容豁免
+/// (`docs/DRIVERS.md`),新增别名须走同一登记。
 pub const UPSTREAM_OAUTH_CALLBACK_ALIAS_PATH: &str = "/auth/callback";
 
 const FLOW_TTL_SECS: i64 = 600;
@@ -52,11 +52,10 @@ fn flow_kind_name(kind: UpstreamFlowKind) -> &'static str {
     kind.as_str()
 }
 
-/// COPERNICIUM_V1 S06(G7-T3,令⑨):铸造身份材料挖掘单源 —— 各驱动铸造响应的
-/// `meta` 身份键异构(cline=email/userId、zcode=user_id/display_name、
-/// loomy=userid/phone、trae=uid/nickname、lobsterai=user_id/nickname…),
+/// COPERNICIUM_V1 S06(G7-T3,令⑨):铸造身份材料挖掘单源 —— 上游驱动铸造响应的
+/// `meta` 身份键与命名风格异构(邮箱/用户 id/显示名/昵称/手机号的常见拼写),
 /// 按稳定优先级取首个非空字符串值;仅作**自动备注名**,不做账号列扩面
-/// (`account_key` 仍限 email/uid 既有口径)。
+/// (`account_key` 仍限 email/uid 既有口径)。T8:注释不点名具体平台。
 pub fn identity_from_meta(meta: &Value) -> Option<&str> {
     const IDENTITY_KEYS: [&str; 8] = [
         "email",

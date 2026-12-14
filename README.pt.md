@@ -76,8 +76,8 @@ incorporada.
   diários e séries temporais, com fuso horário, atribuição por chave e contagem de
   tokens em cache.
 - **Economia de carteira** — saldo em micro-USD, carregamentos através de
-  fornecedores de pagamento, códigos de resgate, levantamentos, convites e
-  campanhas de recompensa.
+  fornecedores de pagamento, códigos de presente, levantamentos, convites e
+  atividades de recompensa.
 - **Autenticação sem estado** — tokens JWT de acesso + refresh; sem armazenamento
   de sessões no servidor; o logout forçado incrementa `token_version` (todas as
   sessões são revogadas).
@@ -155,7 +155,7 @@ funcionais; consulte `.env.example` apenas quando precisar de os substituir.
 
 Depois abra a consola e crie um **fornecedor** (driver + base URL + chave), um
 **modelo upstream**, um **modelo de plataforma** com preços, e credite a conta
-(ajuste de carteira ou código de resgate). Crie uma chave `sk-…` para o chamador e
+(ajuste de carteira ou código de presente). Crie uma chave `sk-…` para o chamador e
 execute:
 
 ```bash

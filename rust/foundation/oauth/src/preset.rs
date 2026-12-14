@@ -48,6 +48,9 @@ pub struct GenericPreset {
     /// UNPENTENNIUM D1(业主令①):平台「创建 OAuth 应用」官方页直达链接
     /// (管理台编辑面渲染外链;空串 = 无 — self-hosted 实例以缺省 SaaS 页为准)
     pub setup_url: &'static str,
+    /// T8(2026-12-15 令⑧):该平台的 access token 是否加密持久化(绑定证据面
+    /// 需要,如 GitHub Star 任务)。声明位取代宿主 `PERSIST_PROVIDERS` 硬编码名单。
+    pub persist_access_token: bool,
 }
 
 /// {base} 占位解析(config 覆盖位 > 缺省值;去尾斜杠)。
@@ -203,6 +206,10 @@ impl OAuthProvider for PresetProvider {
 
     fn config_fields(&self) -> &'static [OAuthConfigField] {
         self.preset.config_fields
+    }
+
+    fn persists_access_token(&self) -> bool {
+        self.preset.persist_access_token
     }
 
     fn authorize_url(

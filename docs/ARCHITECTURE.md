@@ -114,12 +114,12 @@ policy. See [CORE_BOUNDARY.md](CORE_BOUNDARY.md).
 ## Persistence
 
 The schema baseline is `rust/db/schema_baseline.sql`; the generation constant is
-`SCHEMA_GENERATION = 32` in `rust/interface/api/src/db_init.rs`. An empty
+`SCHEMA_GENERATION = 33` in `rust/interface/api/src/db_init.rs`. An empty
 database is initialized from the baseline and seeds. An existing database must
 match the generation exactly; upgrade SQL is applied only through the migration
 command. Generations 30→31 (promotion tables: gifts, tasks, activities, gift
-codes, gift issues) and 31→32 (per-session `user_sessions`) are applied in
-order.
+codes, gift issues), 31→32 (per-session `user_sessions`) and 32→33 (archive file
+metadata) are applied in order.
 
 Important table groups:
 

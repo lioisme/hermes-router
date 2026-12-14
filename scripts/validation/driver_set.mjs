@@ -36,12 +36,27 @@ const checkCommon = (d, label) => {
   if (!existsSync(build) || !/include!\("[^"]*edge_guard\.rs"\)/.test(readFileSync(build, 'utf8'))) {
     failures.push(`${label}: build.rs 未接 edge_guard.rs`)
   }
-  const i18n = join(dir, 'i18n.json')
-  if (!existsSync(i18n)) failures.push(`${label}: i18n.json 缺失`)
-  else {
-    const parsed = JSON.parse(readFileSync(i18n, 'utf8'))
+  // T4(2026-12-15 令④):驱动自带资源面 = 目录内全部 i18n*.json(不止 i18n.json;
+  // agnes 的双门面各有资源)。五语 display_name + description 必须非空,
+  // form 标签若声明也不得为空 —— 值级缺译不再靠肉眼抽查。
+  const i18nFiles = existsSync(dir)
+    ? readdirSync(dir).filter(f => /^i18n.*\.json$/.test(f))
+    : []
+  if (i18nFiles.length === 0) failures.push(`${label}: i18n 资源缺失`)
+  for (const file of i18nFiles) {
+    const parsed = JSON.parse(readFileSync(join(dir, file), 'utf8'))
     for (const code of localeNames()) {
-      if (!parsed[code]?.description) failures.push(`${label}: i18n 缺 ${code} 描述`)
+      const doc = parsed[code]
+      if (!doc?.description) failures.push(`${label}/${file}: i18n 缺 ${code} 描述`)
+      // display_name 可选(缺省回落 manifest);声明了就必须有值(agnes 曾五语全中文)。
+      if (doc && 'display_name' in doc && !doc.display_name) {
+        failures.push(`${label}/${file}: i18n 缺 ${code} 显示名`)
+      }
+      if (doc?.form) {
+        for (const [key, labelDoc] of Object.entries(doc.form)) {
+          if (!labelDoc?.label) failures.push(`${label}/${file}: ${code} form.${key} 缺标签`)
+        }
+      }
     }
   }
   const src = readFileSync(join(dir, 'src/lib.rs'), 'utf8')

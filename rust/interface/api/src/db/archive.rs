@@ -68,6 +68,11 @@ fn archive_dir(database_url: &str) -> PathBuf {
         .join("archive")
 }
 
+/// T7:管理面下载/删除的路径边界 —— 冷文件必须位于归档根内(canonical 后判定)。
+pub fn archive_root(database_url: &str) -> PathBuf {
+    archive_dir(database_url)
+}
+
 /// Candidate predicate: terminal, settled, and no live settlement intent.
 pub(crate) const ARCHIVABLE: &str = "status IS NOT NULL AND settlement_status <> 'unsettled' \
      AND NOT EXISTS (SELECT 1 FROM settlement_outbox o \
@@ -196,6 +201,45 @@ fn row_json(row: &sqlx::sqlite::SqliteRow) -> Value {
     Value::Object(map)
 }
 
+/// T7:导出文件 SHA-256 hex(回读校验后落库,供管理面展示与复核)。
+fn sha256_file(path: &Path) -> Result<String, sqlx::Error> {
+    let raw = std::fs::read(path).map_err(sqlx::Error::Io)?;
+    let digest = Sha256::digest(&raw);
+    use std::fmt::Write as _;
+    let mut hex = String::with_capacity(64);
+    for b in digest.iter() {
+        let _ = write!(hex, "{b:02x}");
+    }
+    Ok(hex)
+}
+
+/// T7(2026-12-15 令⑦):失败趟尽量登记(`status='failed'`;错误进日志)。
+/// 归档管理面因此能看到失败历史,而不是只剩进程日志。
+async fn record_failed_run(
+    pool: &SqlitePool,
+    table: &str,
+    path: &Path,
+    min_id: i64,
+    max_id: i64,
+    now: i64,
+    error: &sqlx::Error,
+) {
+    tracing::warn!(table, error = %error, "archive run failed");
+    let _ = sqlx::query(
+        "INSERT INTO archive_runs \
+         (table_name, file_path, min_id, max_id, rows, bytes, status, created_at, finished_at) \
+         VALUES (?, ?, ?, ?, 0, 0, 'failed', ?, ?)",
+    )
+    .bind(table)
+    .bind(path.to_string_lossy().to_string())
+    .bind(min_id)
+    .bind(max_id)
+    .bind(now)
+    .bind(now)
+    .execute(pool)
+    .await;
+}
+
 async fn export_table(
     pool: &SqlitePool,
     table: &str,
@@ -240,6 +284,9 @@ async fn export_table(
 /// T13 泛化单表归档趟:超阈值 → 导出最旧已终态行到低水位 → sha256 回读校验
 /// → (deletable 时)短事务分块删 → 水位推进 + archive_runs 置 verified/done。
 /// 不可删表(账本)仅导出+水位,水位之后行下一趟不再重导。
+/// T7(2026-12-15 令⑦):触发量纲 = **未归档/热行数**(COUNT),不是
+/// `COUNT(*) - watermark(max_id)`。旧式把 id 当行数:可删表首趟后差值转负,
+/// 自动归档长期不再触发;稀疏 id 时又严重高估。
 pub async fn run_one_table(
     pool: &SqlitePool,
     database_url: &str,
@@ -249,20 +296,25 @@ pub async fn run_one_table(
     low_water: i64,
     batch: i64,
 ) -> Result<Option<ArchiveReport>, sqlx::Error> {
-    let rows: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {}", spec.table))
-        .fetch_one(pool)
-        .await?;
     let watermark: i64 =
         sqlx::query_scalar("SELECT watermark_id FROM archive_state WHERE table_name = ?")
             .bind(spec.table)
             .fetch_one(pool)
             .await
             .unwrap_or(0);
-    if rows - watermark <= threshold {
+    // 待归档行 = 谓词命中且 id > 水位(可删表删后自然减少;账本表以未归档行计)。
+    let pending: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM {} WHERE id > ? AND ({})",
+        spec.table, spec.predicate
+    ))
+    .bind(watermark)
+    .fetch_one(pool)
+    .await?;
+    if pending <= threshold {
         return Ok(None);
     }
     let target = threshold * low_water / 100;
-    let release = (rows - watermark - target).min(batch);
+    let release = (pending - target).min(batch);
     if release <= 0 {
         return Ok(None);
     }
@@ -299,38 +351,39 @@ pub async fn run_one_table(
     let dir = archive_dir(database_url).join(spec.table);
     std::fs::create_dir_all(&dir).map_err(sqlx::Error::Io)?;
     let path = dir.join(format!("{}-{now}-{max_id}.ndjson.gz", spec.table));
-    let written = export_table(
+    let written = match export_table(
         pool,
         spec.table,
         &format!("id > {watermark} AND ({})", spec.predicate),
         max_id,
         &path,
     )
-    .await?;
+    .await
+    {
+        Ok(n) => n,
+        Err(e) => {
+            record_failed_run(pool, spec.table, &path, min_id, max_id, now, &e).await;
+            return Err(e);
+        }
+    };
     if written != expected as u64 {
         let _ = std::fs::remove_file(&path);
-        return Err(sqlx::Error::Protocol(format!(
+        let err = sqlx::Error::Protocol(format!(
             "archive verify failed ({table}): expected {expected}, wrote {written}",
             table = spec.table
-        )));
+        ));
+        record_failed_run(pool, spec.table, &path, min_id, max_id, now, &err).await;
+        return Err(err);
     }
     let bytes = std::fs::metadata(&path)
         .map(|m| m.len() as i64)
         .unwrap_or(0);
-    // T13:导出后回读 sha256(verified 状态即校验通过;摘要落完成日志,
-    // archive_runs 加列待迁移框架后续批)。
-    let checksum = {
-        let raw = std::fs::read(&path).map_err(sqlx::Error::Io)?;
-        let digest = Sha256::digest(&raw);
-        use std::fmt::Write as _;
-        let mut hex = String::with_capacity(64);
-        for b in digest.iter() {
-            let _ = write!(hex, "{b:02x}");
-        }
-        hex
-    };
+    // T13/T7:导出后回读 sha256(verified 状态即校验通过;摘要随行落库)。
+    let checksum = sha256_file(&path)?;
     let run_id: i64 = sqlx::query_scalar(
-        "INSERT INTO archive_runs          (table_name, file_path, min_id, max_id, rows, bytes, status, created_at)          VALUES (?, ?, ?, ?, ?, ?, 'verified', ?) RETURNING id",
+        "INSERT INTO archive_runs \
+         (table_name, file_path, min_id, max_id, rows, bytes, status, created_at, checksum) \
+         VALUES (?, ?, ?, ?, ?, ?, 'verified', ?, ?) RETURNING id",
     )
     .bind(spec.table)
     .bind(path.to_string_lossy().to_string())
@@ -339,6 +392,7 @@ pub async fn run_one_table(
     .bind(expected)
     .bind(bytes)
     .bind(now)
+    .bind(&checksum)
     .fetch_one(pool)
     .await?;
     let mut deleted_total = 0i64;
@@ -397,22 +451,44 @@ pub async fn run_one_table(
     }))
 }
 
-/// Run one bounded archive pass. Returns `None` when the hot table is below the
-/// threshold or archiving is disabled.
+/// Run one bounded archive pass (auto worker). Threshold-gated per table; the
+/// low-water/batch knobs come from settings (env is only the initial fallback)
+/// so the automatic and manual paths share one behaviour. Returns one report per
+/// table actually archived; empty when disabled or all tables are below threshold.
 pub async fn run(
     pool: &SqlitePool,
     database_url: &str,
     now: i64,
-) -> Result<Option<ArchiveReport>, sqlx::Error> {
+) -> Result<Vec<ArchiveReport>, sqlx::Error> {
     if !enabled() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let threshold = call_logs_threshold(pool).await?;
-    let low_water = env_i64("HERMES_ROUTER_ARCHIVE_LOW_WATER_PCT", 50, 10, 90);
-    let batch = env_i64("HERMES_ROUTER_ARCHIVE_BATCH_ROWS", 100_000, 10_000, 500_000);
-    // T13:settings 热层在阈值层覆盖 env(call_logs 沿用既有 env 口径不变)。
-    let mut first: Option<ArchiveReport> =
-        run_with(pool, database_url, now, threshold, low_water, batch).await?;
+    let (thresholds, low_water, batch) =
+        hermes_router_platform::db::settings::archive_thresholds(pool).await?;
+    let call_logs_threshold = thresholds
+        .get(hermes_router_platform::db::settings::KEY_ARCHIVE_CALL_LOGS_ROWS)
+        .copied()
+        .unwrap_or_else(|| {
+            env_i64(
+                "HERMES_ROUTER_ARCHIVE_CALL_LOGS_ROWS",
+                1_000_000,
+                100_000,
+                20_000_000,
+            )
+        });
+    let mut reports = Vec::new();
+    if let Some(report) = run_with(
+        pool,
+        database_url,
+        now,
+        call_logs_threshold,
+        low_water,
+        batch,
+    )
+    .await?
+    {
+        reports.push(report);
+    }
     for spec in ARCHIVE_TABLES {
         let threshold = match threshold_for(pool, spec).await {
             Ok(v) => v,
@@ -422,18 +498,14 @@ pub async fn run(
             }
         };
         match run_one_table(pool, database_url, now, spec, threshold, low_water, batch).await {
-            Ok(Some(report)) => {
-                if first.is_none() {
-                    first = Some(report);
-                }
-            }
+            Ok(Some(report)) => reports.push(report),
             Ok(None) => {}
             Err(e) => {
                 tracing::error!(table = spec.table, error = %e, "archive pass failed for table");
             }
         }
     }
-    Ok(first)
+    Ok(reports)
 }
 
 /// Explicit-limit variant (tests / future runtime settings).
@@ -445,14 +517,16 @@ pub async fn run_with(
     low_water: i64,
     batch: i64,
 ) -> Result<Option<ArchiveReport>, sqlx::Error> {
-    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM call_logs")
-        .fetch_one(pool)
-        .await?;
-    if rows <= threshold {
+    let eligible: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM call_logs WHERE {ARCHIVABLE}"
+    ))
+    .fetch_one(pool)
+    .await?;
+    if eligible <= threshold {
         return Ok(None);
     }
     let target = threshold * low_water / 100;
-    let release = (rows - target).min(batch);
+    let release = (eligible - target).min(batch);
     if release <= 0 {
         return Ok(None);
     }
@@ -487,12 +561,20 @@ pub async fn run_with(
     let path = dir.join(format!("call_logs-{now}-{max_id}.ndjson.gz"));
     let matches_path = dir.join(format!("call_matches-{now}-{max_id}.ndjson.gz"));
 
-    let logs_written = export_table(pool, "call_logs", ARCHIVABLE, max_id, &path).await?;
+    let logs_written = match export_table(pool, "call_logs", ARCHIVABLE, max_id, &path).await {
+        Ok(n) => n,
+        Err(e) => {
+            record_failed_run(pool, "call_logs", &path, min_id, max_id, now, &e).await;
+            return Err(e);
+        }
+    };
     if logs_written != expected as u64 {
         let _ = std::fs::remove_file(&path);
-        return Err(sqlx::Error::Protocol(format!(
+        let err = sqlx::Error::Protocol(format!(
             "archive verify failed: expected {expected}, wrote {logs_written}"
-        )));
+        ));
+        record_failed_run(pool, "call_logs", &path, min_id, max_id, now, &err).await;
+        return Err(err);
     }
     let matches_predicate = format!(
         "request_id IN (SELECT request_id FROM call_logs WHERE id <= {max_id} AND {ARCHIVABLE})"
@@ -508,12 +590,15 @@ pub async fn run_with(
     {
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(&matches_path);
+        record_failed_run(pool, "call_logs", &path, min_id, max_id, now, &e).await;
         return Err(e);
     }
 
     let bytes = std::fs::metadata(&path)
         .map(|m| m.len() as i64)
         .unwrap_or(0);
+    let checksum = sha256_file(&path)?;
+    let companion = matches_path.to_string_lossy().to_string();
     // The export is read-only; the delete is split into short transactions so a
     // cold archive pass never holds the single SQLite write lock for a whole
     // 100k-row batch. Each chunk is independently durable; archive_state is
@@ -527,8 +612,8 @@ pub async fn run_with(
     .await?;
     let run_id: i64 = sqlx::query_scalar(
         "INSERT INTO archive_runs \
-         (table_name, file_path, min_id, max_id, rows, bytes, status, created_at) \
-         VALUES ('call_logs', ?, ?, ?, ?, ?, 'exported', ?) RETURNING id",
+         (table_name, file_path, min_id, max_id, rows, bytes, status, created_at, checksum, companion_path) \
+         VALUES ('call_logs', ?, ?, ?, ?, ?, 'exported', ?, ?, ?) RETURNING id",
     )
     .bind(path.to_string_lossy().to_string())
     .bind(min_id)
@@ -536,6 +621,8 @@ pub async fn run_with(
     .bind(expected)
     .bind(bytes)
     .bind(now)
+    .bind(&checksum)
+    .bind(&companion)
     .fetch_one(pool)
     .await?;
     const DELETE_CHUNK: i64 = 5_000;

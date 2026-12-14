@@ -1,22 +1,22 @@
 {
   "zh": {
     "display_name": "AgnesAI",
-    "description": "AgnesAI 标准 OpenAI 兼容接入（Chat Completions + 模型目录，API Key；国际版 / 中国版双门面）"
+    "description": "AgnesAI 标准 OpenAI 兼容接入（Chat Completions + 模型目录，凭证；国际版 / 中国版双门面）"
   },
   "en": {
     "display_name": "AgnesAI",
-    "description": "AgnesAI standard OpenAI-compatible access (Chat Completions + model catalog, API Key; international and China facades)"
+    "description": "AgnesAI standard OpenAI-compatible access (Chat Completions + model catalog, credential; international and China facades)"
   },
   "ja": {
     "display_name": "AgnesAI",
-    "description": "AgnesAI 標準 OpenAI 互換アクセス（Chat Completions + モデルカタログ、API キー；国際版 / 中国版の二門面）"
+    "description": "AgnesAI 標準 OpenAI 互換アクセス（Chat Completions + モデルカタログ、認証情報；国際版 / 中国リージョンの二面）"
   },
   "ko": {
     "display_name": "AgnesAI",
-    "description": "AgnesAI 표준 OpenAI 호환 접속(Chat Completions + 모델 카탈로그, API 키; 국제판/중국판 두门面)"
+    "description": "AgnesAI 표준 OpenAI 호환 접속(Chat Completions + 모델 카탈로그, 자격 증명; 국제판/중국판 두 가지 구성)"
   },
   "pt": {
     "display_name": "AgnesAI",
-    "description": "Acesso padrão compatível com OpenAI da AgnesAI (Chat Completions + catálogo de modelos, API Key; fachadas internacional e China)"
+    "description": "Acesso padrão compatível com OpenAI da AgnesAI (Chat Completions + catálogo de modelos, credencial; fachadas internacional e China)"
   }
 }

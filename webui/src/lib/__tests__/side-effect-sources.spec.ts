@@ -61,7 +61,12 @@ const REGISTERED: Array<{ file: string, kind: PatternKey, count: number, why: st
     why: '2.5s 自动关表:随 teardown() 清,且 teardown 在 onBeforeUnmount 里再兜一次',
   },
   { file: 'components/app/LoadingOverlay.vue', kind: 'timeout', count: 1, why: '250ms 延迟浮现是官方形态;watch 两分支都 clearTimeout,另有 onBeforeUnmount' },
-  { file: 'components/layout/ActivityDock.vue', kind: 'timeout', count: 1, why: 'Activity claim reveal timer; onBeforeUnmount clears it' },
+  {
+    file: 'components/console/DataMaintenanceCard.vue',
+    kind: 'timeout',
+    count: 2,
+    why: 'T7 归档下载:①对象 URL 在触发点击后的下一拍释放(不占用组件状态);②批量下载逐文件 300ms 节流(用户手势链,不持有组件状态,无需 teardown)',
+  },
   { file: 'components/layout/ActivityDock.vue', kind: 'interval', count: 1, why: 'Activity popup clock ticker; onBeforeUnmount clears it' },
   { file: 'components/layout/ActivityDock.vue', kind: 'listener', count: 1, why: 'visibilitychange refreshes popup state; onBeforeUnmount removes it' },
   {

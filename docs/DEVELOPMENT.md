@@ -50,6 +50,8 @@ node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/validation/db_write_discipline.mjs .
 node scripts/validation/section_toolbar.mjs .
+node scripts/validation/filter_row_budget.mjs .
+node scripts/validation/driver_genericity.mjs .
 node scripts/validation/seo_contract.mjs .
 node scripts/validation/chunk_budget.mjs .
 node scripts/lobe_assets.mjs --check
@@ -63,11 +65,12 @@ and produce misleading failures.
 ## Database schema
 
 - The only schema source is `rust/db/schema_baseline.sql`; `SCHEMA_GENERATION`
-  in `rust/interface/api/src/db_init.rs` is `32`.
+  in `rust/interface/api/src/db_init.rs` is `33`.
 - An empty database is created from the baseline. An existing database is
   upgraded with `hermes-router migrate`, which applies generation upgrades in
   order: 30→31 (promotion tables: gifts, tasks, activities, gift codes, gift
-  issues) then 31→32 (`user_sessions`, replacing `used_refresh_jti`).
+  issues), 31→32 (`user_sessions`, replacing `used_refresh_jti`) and 32→33
+  (archive run `checksum` / `companion_path` metadata).
 - `schema_migrations` is the migration ledger: one baseline fingerprint row plus
   one checksum row per generation step (and its idempotent repair segment). The
   startup guard verifies the recorded checksums when the ledger exists; a

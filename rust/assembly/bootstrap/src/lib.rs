@@ -361,14 +361,17 @@ impl HermesRouterContext {
                 ticker.tick().await;
                 let now = hermes_core_primitives::time::now_epoch();
                 match hermes_router_gateway::db::archive::run(&pool, &database_url, now).await {
-                    Ok(Some(report)) => tracing::info!(
-                        rows = report.rows,
-                        max_id = report.max_id,
-                        path = %report.path.display(),
-                        "call log archive pass completed"
-                    ),
-                    Ok(None) => {}
-                    Err(e) => tracing::error!(error = %e, "call log archive pass failed"),
+                    Ok(reports) => {
+                        for report in reports {
+                            tracing::info!(
+                                rows = report.rows,
+                                max_id = report.max_id,
+                                path = %report.path.display(),
+                                "archive pass completed"
+                            );
+                        }
+                    }
+                    Err(e) => tracing::error!(error = %e, "archive pass failed"),
                 }
             }
         });

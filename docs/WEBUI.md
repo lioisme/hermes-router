@@ -121,7 +121,8 @@ filters inside that table's card.
 - User-facing copy avoids infrastructure narration; hints explain what a field
   does, not how the database stores it.
 - `i18n.spec` enforces key parity, non-empty string leaves, no copied source
-  language, dynamic-key domains, placeholder parity and message compilation.
+  language, duplicate-key detection in the locale sources, dynamic-key domains,
+  placeholder parity and message compilation.
   `scripts/lib/locales.mjs` derives the language list from the dictionary files;
   CI runs the marketing driver label gate and `npm run test:i18n`.
 

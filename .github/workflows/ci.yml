@@ -446,6 +446,8 @@ jobs:
           node scripts/validation/ui_discipline.mjs --self-test
           node scripts/validation/filter_uniformity.mjs --self-test
           node scripts/validation/skeleton_standard.mjs --self-test
+          node scripts/validation/filter_row_budget.mjs --self-test
+          node scripts/validation/driver_genericity.mjs --self-test
           node scripts/validation/http_responsibility_single_source.mjs --self-test
           node scripts/validation/seo_contract.mjs --self-test
           node scripts/validation/theme_contract.mjs .
@@ -458,6 +460,8 @@ jobs:
           node scripts/validation/ui_discipline.mjs .
           node scripts/validation/filter_uniformity.mjs .
           node scripts/validation/skeleton_standard.mjs .
+          node scripts/validation/filter_row_budget.mjs .
+          node scripts/validation/driver_genericity.mjs .
           node scripts/validation/http_responsibility_single_source.mjs .
           node scripts/validation/seo_contract.mjs .
 

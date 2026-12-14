@@ -1,19 +1,22 @@
 <script setup lang="ts">
 /**
- * 2026-12-13 owner brief §9: user session management.
+ * T5(2026-12-15 令⑤):会话管理 = 标准表格 + 批量多选。
  *
- * Lists every session with UA/IP/timestamps, marks the current one, and
- * supports partial-success batch revoke/delete.
+ * 与凭证/用户/提供商列表同构:StackTable + useBatchSelection + BatchToolbar +
+ * BatchRowCheckbox + TablePanelSkeleton;移动档由 StackTable 自动降级卡片。
  */
-import { onMounted, ref } from 'vue'
+import { computed } from 'vue'
+import { MonitorSmartphone, TriangleAlert } from 'lucide'
+import { MorphIcon } from 'morphicons/vue'
 import { t } from '@/locales'
 import { authApi, type SessionDto } from '@/api'
-import { formatEpochSeconds } from '@/lib/format'
-import { notifySuccess } from '@/lib/notify'
+import { useAsyncData } from '@/composables/useAsyncData'
+import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useConfirm } from '@/composables/useConfirm'
+import { formatEpochSeconds } from '@/lib/format'
+import { notifyBatchResult } from '@/lib/notify'
+import { COL } from '@/lib/columns'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Empty,
@@ -22,35 +25,37 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
-import { MonitorSmartphone } from 'lucide'
-import { MorphIcon } from 'morphicons/vue'
-import { CardSkeleton, PageHeader } from '@/lib/components'
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  BatchRowCheckbox,
+  BatchToolbar,
+  PageHeader,
+  StackTable,
+  TablePanelSkeleton,
+} from '@/lib/components'
 
 const { ask } = useConfirm()
-const sessions = ref<SessionDto[]>([])
-const selected = ref<string[]>([])
-const loading = ref(true)
-const busy = ref(false)
+const handle = useAsyncData(signal => authApi.sessions(signal), { arrayKey: 'data' })
+const rows = computed<SessionDto[]>(() => handle.data.value?.data ?? [])
+const batch = useBatchSelection(() => rows.value.map(s => s.id))
+const busy = computed(() => handle.loading.value && handle.loadedOnce.value)
 
-async function load(): Promise<void> {
-  loading.value = true
-  try {
-    sessions.value = (await authApi.sessions()).data
-    selected.value = selected.value.filter(id => sessions.value.some(s => s.id === id))
-  }
-  finally {
-    loading.value = false
-  }
+function statusOf(session: SessionDto): { text: string, variant: 'secondary' | 'destructive' | 'outline' } {
+  if (session.current) return { text: t('sessions.current'), variant: 'secondary' }
+  if (session.revoked_at) return { text: t('sessions.revoked'), variant: 'destructive' }
+  if (session.active) return { text: t('sessions.active'), variant: 'outline' }
+  return { text: t('sessions.revoked'), variant: 'destructive' }
 }
 
-function toggle(id: string, checked: boolean): void {
-  selected.value = checked
-    ? [...selected.value, id]
-    : selected.value.filter(item => item !== id)
-}
-
-async function run(op: 'revoke' | 'delete'): Promise<void> {
-  if (selected.value.length === 0 || busy.value) return
+async function runBatch(kind: 'enable' | 'disable' | 'delete'): Promise<void> {
+  if (kind === 'enable' || batch.count.value === 0) return
+  const op = kind === 'delete' ? 'delete' : 'revoke'
   const ok = await ask({
     title: t(op === 'revoke' ? 'sessions.revokeConfirmTitle' : 'sessions.deleteConfirmTitle'),
     body: t(op === 'revoke' ? 'sessions.revokeConfirmBody' : 'sessions.deleteConfirmBody'),
@@ -58,23 +63,12 @@ async function run(op: 'revoke' | 'delete'): Promise<void> {
     destructive: true,
   })
   if (!ok) return
-  busy.value = true
-  try {
-    const result = await authApi.revokeSessions(selected.value, op)
-    notifySuccess(op === 'revoke' ? 'sessions.revokedOk' : 'sessions.deletedOk')
-    if (result.failed > 0) {
-      await load()
-      return
-    }
-    selected.value = []
-    await load()
-  }
-  finally {
-    busy.value = false
-  }
+  const ids = [...batch.selected.value] as string[]
+  const result = await authApi.revokeSessions(ids, op)
+  notifyBatchResult(result)
+  batch.clear()
+  await handle.run()
 }
-
-onMounted(load)
 </script>
 
 <template>
@@ -84,74 +78,110 @@ onMounted(load)
       :subtitle="t('sessions.subtitle')"
     />
 
-    <div class="flex flex-wrap items-center gap-2">
-      <Button
-        variant="outline"
-        :disabled="selected.length === 0 || busy"
-        data-testid="sessions-revoke"
-        @click="run('revoke')"
-      >
-        {{ t('sessions.revokeSelected') }} ({{ selected.length }})
-      </Button>
-      <Button
-        variant="destructive"
-        :disabled="selected.length === 0 || busy"
-        data-testid="sessions-delete"
-        @click="run('delete')"
-      >
-        {{ t('sessions.deleteSelected') }} ({{ selected.length }})
-      </Button>
+    <div
+      v-if="rows.length > 0"
+      class="flex flex-wrap items-center gap-2"
+    >
+      <BatchToolbar
+        :count="batch.count.value"
+        :busy="busy"
+        :labels="{
+          disable: t('sessions.revokeSelected'),
+          delete: t('sessions.deleteSelected'),
+        }"
+        @action="runBatch"
+        @clear="batch.clear()"
+      />
     </div>
 
-    <CardSkeleton v-if="loading" :rows="3" />
+    <TablePanelSkeleton
+      v-if="handle.phase.value === 'loading'"
+      bare
+      :gap="4"
+      :rows="8"
+    />
 
-    <Card v-else-if="sessions.length === 0">
-      <CardContent class="py-10">
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <MorphIcon :icon="MonitorSmartphone" reducedMotion="user" />
-            </EmptyMedia>
-            <EmptyTitle>{{ t('sessions.empty') }}</EmptyTitle>
-            <EmptyDescription>{{ t('sessions.subtitle') }}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      </CardContent>
-    </Card>
+    <Empty
+      v-else-if="handle.error.value"
+      class="py-10"
+      data-testid="sessions-error"
+    >
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <MorphIcon :icon="TriangleAlert" reducedMotion="user" />
+        </EmptyMedia>
+        <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
 
-    <div v-else class="flex flex-col gap-3" data-testid="sessions-list">
-      <Card v-for="session in sessions" :key="session.id">
-        <CardContent class="flex flex-col gap-3 py-4">
-          <div class="flex items-start gap-3">
-            <Checkbox
-              :model-value="selected.includes(session.id)"
-              :disabled="busy"
-              :aria-label="session.user_agent || t('sessions.unknownUa')"
-              :data-testid="`sessions-select-${session.id}`"
-              @update:model-value="(value: boolean | 'indeterminate') => toggle(session.id, value === true)"
-            />
-            <div class="flex min-w-0 flex-1 flex-col gap-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="truncate font-medium">
-                  {{ t('sessions.userAgent') }}: {{ session.user_agent || t('sessions.unknownUa') }}
-                </span>
-                <Badge v-if="session.current" variant="secondary">{{ t('sessions.current') }}</Badge>
-                <Badge v-else-if="session.revoked_at" variant="destructive">{{ t('sessions.revoked') }}</Badge>
-                <Badge v-else-if="session.active" variant="outline">{{ t('sessions.active') }}</Badge>
-              </div>
-              <div class="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-                <span data-testid="sessions-ip">{{ t('sessions.ip') }}: <span class="break-all font-mono">{{ session.ip || '—' }}</span></span>
-                <span>{{ t('common.createdAt') }}: {{ formatEpochSeconds(session.created_at) }}</span>
-                <span>{{ t('sessions.lastSeen') }}: {{ formatEpochSeconds(session.last_seen_at) }}</span>
-                <span>{{ t('sessions.expires') }}: {{ formatEpochSeconds(session.expires_at) }}</span>
-              </div>
-              <p v-if="session.revoked_reason" class="text-xs text-muted-foreground">
-                {{ t('sessions.revoked') }}: {{ session.revoked_reason }}
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+    <Empty
+      v-else-if="rows.length === 0"
+      class="py-10"
+      data-testid="sessions-empty"
+    >
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <MorphIcon :icon="MonitorSmartphone" reducedMotion="user" />
+        </EmptyMedia>
+        <EmptyTitle>{{ t('sessions.empty') }}</EmptyTitle>
+        <EmptyDescription>{{ t('sessions.subtitle') }}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+
+    <div v-else data-testid="sessions-list">
+      <StackTable :caption="t('nav.sessions')">
+        <TableHeader>
+          <TableRow>
+            <TableHead :class="COL.check.cls">
+              <Checkbox
+                :model-value="batch.allSelected.value || (batch.someSelected.value ? 'indeterminate' : false)"
+                :aria-label="t('batch.selectAll')"
+                :disabled="busy"
+                data-testid="sessions-select-all"
+                @update:model-value="batch.toggleAll()"
+              />
+            </TableHead>
+            <TableHead :class="COL.badge.cls">{{ t('common.status') }}</TableHead>
+            <TableHead :class="COL.text.cls">{{ t('sessions.userAgent') }}</TableHead>
+            <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('sessions.ip') }}</TableHead>
+            <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('common.createdAt') }}</TableHead>
+            <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('sessions.lastSeen') }}</TableHead>
+            <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('sessions.expires') }}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <TableRow
+            v-for="session in rows"
+            :key="session.id"
+            v-memo="[session, batch.selected.value.has(session.id), busy]"
+          >
+            <TableCell :class="COL.check.cls">
+              <BatchRowCheckbox
+                :ids="batch.selected.value"
+                :id="session.id"
+                :label="session.user_agent || t('sessions.unknownUa')"
+                :disabled="busy"
+                :data-testid="`sessions-select-${session.id}`"
+                @toggle="batch.toggle(session.id)"
+              />
+            </TableCell>
+            <TableCell :class="COL.badge.cls">
+              <Badge :variant="statusOf(session).variant">{{ statusOf(session).text }}</Badge>
+            </TableCell>
+            <TableCell :class="COL.text.cls">
+              <span class="truncate">
+                {{ session.user_agent || t('sessions.unknownUa') }}
+              </span>
+            </TableCell>
+            <TableCell :class="COL.text.cls">
+              <span class="font-mono break-all" data-testid="sessions-ip">{{ session.ip || '—' }}</span>
+            </TableCell>
+            <TableCell :class="COL.datetime.cls">{{ formatEpochSeconds(session.created_at) }}</TableCell>
+            <TableCell :class="COL.datetime.cls">{{ formatEpochSeconds(session.last_seen_at) }}</TableCell>
+            <TableCell :class="COL.datetime.cls">{{ formatEpochSeconds(session.expires_at) }}</TableCell>
+          </TableRow>
+        </TableBody>
+      </StackTable>
     </div>
   </div>
 </template>

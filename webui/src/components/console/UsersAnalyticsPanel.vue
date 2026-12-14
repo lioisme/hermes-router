@@ -14,8 +14,9 @@
 import { computed, ref, watch } from 'vue'
 import { TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
-import { usersApi } from '@/api'
+import { mailApi, usersApi } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { queryClient, MAIL_DOMAIN_STATS_QUERY_KEY } from '@/lib/query'
 import { t } from '@/locales'
 import { formatPercent } from '@/lib/format'
 import { formatQty } from '@/lib/number'
@@ -31,7 +32,6 @@ import {
 } from '@/lib/domain/userAnalytics'
 import {
   BarChart,
-  CardSkeleton,
   ChartCard,
   FilterBar,
   LoadingOverlay,
@@ -40,6 +40,7 @@ import {
   RangeToggle,
   StatCards,
   TrendChart,
+  UsersAnalyticsSkeleton,
   type StatItem,
 } from '@/lib/components'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -50,6 +51,14 @@ const handle = useAsyncData(
   signal => usersApi.analytics(daysOf(range.value), signal),
   { arrayKey: 'growth' },
 )
+
+// T6(2026-12-15 令⑥):域名分布与主分析并行取数 —— 共享 queryKey 预取,
+// MailDomainPie 挂载时直接命中缓存,不再产生「主数据就绪后才出现的二级骨架」。
+void queryClient.prefetchQuery({
+  queryKey: MAIL_DOMAIN_STATS_QUERY_KEY,
+  queryFn: ({ signal }) => mailApi.emailDomainStats(signal),
+  staleTime: 60_000,
+})
 
 watch(range, () => { void handle.run() })
 
@@ -99,7 +108,7 @@ const oauthItems = computed(() => (data.value ? toOauthItems(data.value) : []))
 
 <template>
   <div class="relative flex flex-col gap-4">
-    <FilterBar class="sm:justify-end">
+    <FilterBar>
       <RangeToggle
         v-model="range"
         :ranges="RANGE_ORDER.analytics"
@@ -107,18 +116,9 @@ const oauthItems = computed(() => (data.value ? toOauthItems(data.value) : []))
       />
     </FilterBar>
 
-    <div
+    <UsersAnalyticsSkeleton
       v-if="handle.phase.value === 'loading'"
-      class="flex flex-col gap-4"
-      data-testid="users-analytics-loading"
-    >
-      <StatCards :items="[]" loading :skeleton-count="5" />
-      <div class="grid gap-4 @3xl/main:grid-cols-2">
-        <CardSkeleton :rows="3" />
-        <CardSkeleton :rows="3" />
-      </div>
-      <CardSkeleton :rows="5" />
-    </div>
+    />
 
     <Empty
       v-else-if="handle.error.value"

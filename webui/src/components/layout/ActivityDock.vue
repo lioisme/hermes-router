@@ -4,7 +4,7 @@
  * Hidden on `/rewards`; dismissing records code → business-day expiry locally.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { X } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { rewardsApi, type RewardActivityDto } from '@/api'
@@ -16,11 +16,10 @@ import { notifyFromApiError, notifySuccess } from '@/lib/notify'
 import { Button } from '@/components/ui/button'
 
 const route = useRoute()
+const router = useRouter()
 const handle = useAsyncData(signal => rewardsApi.activities(signal))
 const activities = computed(() => handle.data.value ?? [])
-const state = ref<'idle' | 'opening' | 'revealed'>('idle')
-const awarded = ref(0)
-let timer: ReturnType<typeof setTimeout> | null = null
+const claimBusy = ref(false)
 
 /** Local "dismissed" popup activities: `code → expiry epoch seconds` (business day). */
 function readDismissed(): Record<string, number> {
@@ -81,27 +80,25 @@ function dismiss() {
 
 async function claim() {
   const target = activity.value
-  if (!target || state.value !== 'idle') return
-  state.value = 'opening'
+  if (!target || claimBusy.value) return
+  claimBusy.value = true
   try {
-    const out = await rewardsApi.claimActivity(target.id)
-    awarded.value = out.gift.kind === 'balance'
-      ? (out.balance_micros ?? 0)
-      : (out.cards[0]?.tokens_total ?? out.gift.tokens ?? 0)
-    state.value = 'revealed'
+    await rewardsApi.claimActivity(target.id)
     notifySuccess('rewards.claimSuccess')
-    timer = setTimeout(() => {
-      state.value = 'idle'
-      void handle.run()
-    }, 900)
+    await handle.run()
   } catch (e) {
-    state.value = 'idle'
     notifyFromApiError(e)
+  } finally {
+    claimBusy.value = false
   }
 }
 
+/** Binding task needs a password/re-auth flow owned by the full rewards page. */
+function reauth(): void {
+  void router.push('/rewards')
+}
+
 onBeforeUnmount(() => {
-  if (timer) clearTimeout(timer)
   if (ticker) clearInterval(ticker)
   document.removeEventListener('visibilitychange', onVisibility)
 })
@@ -140,9 +137,9 @@ onMounted(() => {
       <ActivityCard
         :activity="activity"
         variant="dock"
-        :state="state"
-        :awarded="awarded"
+        :disabled="claimBusy"
         @claim="claim"
+        @reauth="reauth"
       />
       <Button
         variant="secondary"

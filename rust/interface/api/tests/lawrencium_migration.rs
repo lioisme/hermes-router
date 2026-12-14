@@ -72,7 +72,8 @@ async fn price_book_columns_present_and_purchase_prices_retired() {
     // RESPONSIBILITY_METRICS_V1:rollup 触发器改责任域判据 ⇒ 29→30。
     // PROMOTION_V1(2026-12-13):营销四抽象 + 礼品/码批次 + 发放单 ⇒ 30→31。
     // PROMOTION_V1 session:user_sessions + 逐会话吊销 ⇒ 31→32。
-    assert_eq!(db_init::SCHEMA_GENERATION, 32);
+    // ARCHIVE_ADMIN_V1(T7):归档文件 checksum/伴生路径 ⇒ 32→33。
+    assert_eq!(db_init::SCHEMA_GENERATION, 33);
 }
 
 #[tokio::test]

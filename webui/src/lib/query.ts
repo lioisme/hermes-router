@@ -39,3 +39,11 @@ export const catalogQueryKey = (domain: 'plans' | 'vendors') => ['catalog', doma
 
 /** 公共配置快照的键(登录/注册页与管理台共用同一份缓存 = PS-03 的归一点) */
 export const PUBLIC_CONFIG_QUERY_KEY = ['public-config'] as const
+
+/** T6(2026-12-15 令⑥):邮箱域名分布 — 分析面板预取与 MailDomainPie 共享,
+ *  使域名请求与主分析请求并行,避免「主数据就绪后才出现的二级骨架」。 */
+export const MAIL_DOMAIN_STATS_QUERY_KEY = ['mail', 'email-domain-stats'] as const
+
+/** T9(2026-12-15 令⑨):提供商驱动目录 — 全站共享一次取数,有限 staleTime
+ *  让新链接的驱动在页面重进/刷新时可见(旧形态 Infinity 需硬刷新)。 */
+export const PROVIDER_DRIVERS_QUERY_KEY = ['admin', 'provider-drivers'] as const

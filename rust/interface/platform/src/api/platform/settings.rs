@@ -647,6 +647,22 @@ struct UpdateSettingsRequest {
     email_block_disposable: Option<bool>,
     #[serde(default)]
     email_reject_aliases: Option<bool>,
+    // T7(2026-12-15 令⑦):归档阈值七键(缺省 = 保留;域 = GATEWAY_NUMERIC_BOUNDS;
+    // 自动/手动归档两路同吃 settings,env 仅初值回退)
+    #[serde(default)]
+    archive_call_logs_rows: Option<i64>,
+    #[serde(default)]
+    archive_wallet_tx_rows: Option<i64>,
+    #[serde(default)]
+    archive_ledger_rows: Option<i64>,
+    #[serde(default)]
+    archive_outbox_rows: Option<i64>,
+    #[serde(default)]
+    archive_quota_usage_rows: Option<i64>,
+    #[serde(default)]
+    archive_low_water_pct: Option<i64>,
+    #[serde(default)]
+    archive_batch_rows: Option<i64>,
     // APOGEE_V1 D5(D-3):受信代理 CIDR 列表(逗号/换行分隔;空串 = 零信任;
     // 任一非法条目 400;写后 `HttpAuth::rebuild_trusted` 热重建即时生效)
     #[serde(default)]
@@ -1434,6 +1450,35 @@ async fn update_settings(
             db::settings::KEY_CATALOG_SYNC_INTERVAL_HOURS,
             body.catalog_sync_interval_hours,
         ),
+        // T7(2026-12-15 令⑦):归档阈值七键(域校验与落库同两遍律)
+        (
+            db::settings::KEY_ARCHIVE_CALL_LOGS_ROWS,
+            body.archive_call_logs_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_WALLET_TX_ROWS,
+            body.archive_wallet_tx_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_LEDGER_ROWS,
+            body.archive_ledger_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_OUTBOX_ROWS,
+            body.archive_outbox_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_QUOTA_USAGE_ROWS,
+            body.archive_quota_usage_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_LOW_WATER_PCT,
+            body.archive_low_water_pct,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_BATCH_ROWS,
+            body.archive_batch_rows,
+        ),
     ] {
         if let Some(v) = value {
             db::settings::check_numeric_bound(key, v).map_err(|msg| {
@@ -1494,6 +1539,35 @@ async fn update_settings(
         (
             db::settings::KEY_CATALOG_SYNC_INTERVAL_HOURS,
             body.catalog_sync_interval_hours,
+        ),
+        // T7(2026-12-15 令⑦):归档阈值七键
+        (
+            db::settings::KEY_ARCHIVE_CALL_LOGS_ROWS,
+            body.archive_call_logs_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_WALLET_TX_ROWS,
+            body.archive_wallet_tx_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_LEDGER_ROWS,
+            body.archive_ledger_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_OUTBOX_ROWS,
+            body.archive_outbox_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_QUOTA_USAGE_ROWS,
+            body.archive_quota_usage_rows,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_LOW_WATER_PCT,
+            body.archive_low_water_pct,
+        ),
+        (
+            db::settings::KEY_ARCHIVE_BATCH_ROWS,
+            body.archive_batch_rows,
         ),
     ] {
         if let Some(v) = value {

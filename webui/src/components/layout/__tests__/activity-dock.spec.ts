@@ -57,6 +57,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ path: '/usage' }),
+  useRouter: () => ({ push: vi.fn() }),
 }))
 
 vi.mock('@/api', async (importOriginal) => {
@@ -121,7 +122,7 @@ describe('ActivityDock popup-only and per-day dismiss', () => {
     w.unmount()
   })
 
-  it('the close button is a sibling of the card button', async () => {
+  it('the close button stays outside the activity card', async () => {
     const w = mountInHost(ActivityDock, { global: { stubs: { Transition: false } } })
     await flushPromises()
     const card = w.get('[data-testid="activity-card"]')
