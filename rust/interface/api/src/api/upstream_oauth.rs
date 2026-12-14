@@ -1040,39 +1040,7 @@ async fn callback(
     }
 }
 
-const RENEW_HORIZON_SECS: i64 = 300;
-
-/// 周期性 OAuth 续期(装配层 60s 维护闸调用)。失败只告警不改 `is_active`。
-pub async fn sweep_expiring_oauth(app: &BusinessState) {
-    let rows =
-        match channel_credentials::list_expiring_oauth(&app.pool, now_epoch() + RENEW_HORIZON_SECS)
-            .await
-        {
-            Ok(rows) => rows,
-            Err(e) => {
-                tracing::error!(error = %e, "upstream oauth renew query failed");
-                return;
-            }
-        };
-    for row in rows {
-        let view = match provider_credentials::find_by_channel_credential(&app.pool, row.id).await {
-            Ok(Some(view)) => view,
-            Ok(None) => continue,
-            Err(e) => {
-                tracing::error!(error = %e, credential = row.id, "upstream oauth renew lookup failed");
-                continue;
-            }
-        };
-        match refresh_credential_row(app, &view).await {
-            Ok(_) => tracing::info!(credential = row.id, "upstream oauth credential renewed"),
-            Err(e) => tracing::warn!(
-                credential = row.id,
-                error = ?e,
-                "upstream oauth renew failed; credential stays out of rotation until re-authorized"
-            ),
-        }
-    }
-}
+// T9(2026-12-14 令⑨):OAuth 定时续期扫描已退役(惰性续期,手动端点同口径)。
 
 pub fn admin_routes() -> Router<BusinessState> {
     Router::new()
