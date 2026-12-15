@@ -28,6 +28,8 @@ const props = defineProps<{
   downloadable?: boolean
   /** 动作文案覆盖(缺省 batch.*;会话页把 disable 位用于「吊销」) */
   labels?: Partial<Record<'enable' | 'disable' | 'delete' | 'clear', string>>
+  /** 列表无启用语义时隐藏启用钮(会话页 etc;缺省渲染) */
+  hideEnable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -64,6 +66,7 @@ function onCopy(): void {
     </span>
     <div class="flex-1" />
     <Button
+      v-if="!props.hideEnable"
       variant="outline"
       size="sm"
       :disabled="!hasSelection || busy"

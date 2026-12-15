@@ -71,7 +71,9 @@ const activity: MarketingActivityAdminDto = {
   title: 'Welcome activity',
   description: '',
   gift_id: 1,
+  gift_ids: [1],
   gift: giftBalance,
+  gifts: [giftBalance],
   task_ids: [7],
   starts_at: null,
   ends_at: null,
@@ -89,7 +91,9 @@ const codeBatch: GiftCodeBatchDto = {
   id: 3,
   batch_uid: 'batch_spring',
   gift_id: 1,
+  gift_ids: [1],
   gift: giftBalance,
+  gifts: [giftBalance],
   title: 'Spring codes',
   memo: '',
   quantity: 10,
@@ -268,10 +272,18 @@ describe('MarketingAdminPage four abstractions', () => {
     await flushPromises()
     setInput(document.querySelector('#activity-title'), 'Launch activity')
 
-    // FilterSelect: pick gift 1.
-    document.querySelector<HTMLElement>('[data-testid="activity-gift-select"]')!.click()
+    // MultiSelectCombobox: pick gift 1.
+    const giftBox = [...document.querySelectorAll<HTMLElement>('button[role="combobox"]')]
+      .find(el => el.getAttribute('aria-label') === 'Gift')
+    expect(giftBox, 'gift combobox').toBeTruthy()
+    giftBox!.click()
     await flushPromises()
-    document.querySelector<HTMLElement>('[data-testid="activity-gift-select-option-1"]')!.click()
+    const giftOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find(el => (el.textContent ?? '').includes('Ten dollars'))
+    expect(giftOption, 'gift option').toBeTruthy()
+    giftOption!.click()
+    await flushPromises()
+    giftBox!.click()
     await flushPromises()
 
     // MultiSelectCombobox: pick both tasks.
@@ -287,13 +299,15 @@ describe('MarketingAdminPage four abstractions', () => {
       option!.click()
       await flushPromises()
     }
+    taskBox!.click()
+    await flushPromises()
     document.querySelector<HTMLElement>('#activity-popup')!.click()
     await flushPromises()
     await clickDialogButton(/保存|Save/)
 
     expect(rewardsApi.createActivity).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Launch activity',
-      gift_id: 1,
+      gift_ids: [1],
       task_ids: [7, 8],
       popup: true,
     }))
@@ -308,7 +322,7 @@ describe('MarketingAdminPage four abstractions', () => {
     await clickDialogButton(/保存|Save/)
 
     expect(rewardsApi.createCodeBatch).toHaveBeenCalledWith(expect.objectContaining({
-      gift_id: 1,
+      gift_ids: [1],
       quantity: 10,
       expires_at: null,
     }))
@@ -428,7 +442,7 @@ describe('MarketingAdminPage four abstractions', () => {
     await clickMenuItem(/编辑|Edit/)
     await clickDialogButton(/保存|Save/)
     expect(rewardsApi.updateActivity).toHaveBeenCalledWith(9, expect.objectContaining({
-      gift_id: 1,
+      gift_ids: [1],
       task_ids: [7],
       popup: true,
     }))

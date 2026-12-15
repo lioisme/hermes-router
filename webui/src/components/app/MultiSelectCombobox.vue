@@ -149,6 +149,7 @@ const summary = computed(() => {
         variant="outline"
         role="combobox"
         :aria-label="props.label"
+        :title="summary"
         :disabled="props.disabled || props.loading"
         class="w-full justify-between font-normal"
         :class="props.width"
@@ -165,7 +166,7 @@ const summary = computed(() => {
       </Button>
     </PopoverTrigger>
     <PopoverContent
-      class="w-(--reka-popover-trigger-width) p-0"
+      class="w-auto min-w-(--reka-popover-trigger-width) max-w-96 p-0"
       align="start"
     >
       <!-- 分组模式:自管过滤(ORION_V1 D4) -->
@@ -246,7 +247,7 @@ const summary = computed(() => {
                 <ModelIcon :name="opt" v-if="props.showIcons"
                   size="size-3.5"
                 />
-                <span class="truncate font-mono text-md">{{ labelOf(opt) }}</span>
+                <span class="min-w-0 whitespace-normal break-words font-mono text-md">{{ labelOf(opt) }}</span>
                 <span
                   v-if="disabledSet.has(opt)"
                   class="ml-auto shrink-0 text-2xs text-muted-foreground"
@@ -284,7 +285,7 @@ const summary = computed(() => {
               <ModelIcon :name="opt" v-if="props.showIcons"
                 size="size-3.5"
               />
-              <span class="truncate font-mono text-md">{{ labelOf(opt) }}</span>
+              <span class="min-w-0 whitespace-normal break-words font-mono text-md">{{ labelOf(opt) }}</span>
             </CommandItem>
           </CommandGroup>
         </CommandList>

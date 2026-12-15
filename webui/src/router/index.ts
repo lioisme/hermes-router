@@ -162,6 +162,11 @@ const routes: RouteRecordRaw[] = [
         meta: { titleKey: 'nav.credentials' },
       },
       {
+        path: 'credentials/new',
+        component: () => import('@/pages/user/CredentialCreatePage.vue'),
+        meta: { titleKey: 'provider.addCredential' },
+      },
+      {
         path: 'credentials/:id',
         component: () => import('@/pages/user/CredentialDetailPage.vue'),
         meta: { titleKey: 'provider.credentialDetail' },

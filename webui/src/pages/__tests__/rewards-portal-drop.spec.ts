@@ -172,12 +172,17 @@ describe('Activity center (RewardsPortalPage)', () => {
     w.unmount()
   })
 
-  it('renders standard cards with inline requirements, no popup badge', async () => {
+  it('renders standard cards with progress; the task list opens from a dialog', async () => {
     const w = await mountPage()
     const text = w.text()
     expect(text).not.toContain('弹窗')
-    expect(text).toContain(t('rewards.tasksTitle'))
-    expect(text).toContain(t('marketing.driver.github_star'))
+    // 2026-12-15 令⑥:任务清单不再内联。
+    expect(text).not.toContain(t('rewards.tasksTitle'))
+    await w.get('[data-testid="activity-tasks-open"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(t('rewards.tasksDialogTitle'))
+    })
+    expect(document.body.textContent).toContain(t('marketing.driver.github_star'))
     expect(text).toContain('#1')
     expect(text).toContain('Starter card')
     expect(rewardsApi.cards).toHaveBeenCalledWith(1, 20, expect.anything())

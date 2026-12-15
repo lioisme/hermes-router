@@ -138,6 +138,7 @@ onMounted(() => {
         :activity="activity"
         variant="dock"
         :disabled="claimBusy"
+        :show-tasks="false"
         @claim="claim"
         @reauth="reauth"
       />

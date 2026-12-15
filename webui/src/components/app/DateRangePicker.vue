@@ -97,6 +97,7 @@ const hasValue = computed(() => Boolean(props.from || props.to))
           :disabled="disabled"
           class="w-full justify-start gap-2 pr-8 font-normal"
           :aria-label="label"
+          :title="label"
         >
           <MorphIcon :icon="Calendar" reducedMotion="user" class="size-4 text-muted-foreground" />
           <span :class="cn('truncate', !hasValue && 'text-muted-foreground')">{{ label }}</span>

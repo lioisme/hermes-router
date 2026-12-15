@@ -297,7 +297,7 @@ async function restore(): Promise<void> {
 <template>
   <Card :class="CARD_W.settings">
     <CardHeader>
-      <CardTitle class="flex items-center gap-2 text-base">
+      <CardTitle class="flex items-center gap-2">
         <span>{{ t('dataMaintenance.title') }}</span>
       </CardTitle>
       <CardDescription>{{ t('dataMaintenance.subtitle') }}</CardDescription>

@@ -20,6 +20,7 @@ import { defineAsyncComponent } from 'vue'
 import UsersAnalyticsSkeletonComponent from '@/components/console/UsersAnalyticsSkeleton.vue'
 
 export { default as ActivityCard } from '@/components/app/ActivityCard.vue'
+export { default as ActivityTasksDialog } from '@/components/app/ActivityTasksDialog.vue'
 export { default as ActivityHeatmap } from '@/components/app/ActivityHeatmap.vue'
 export { default as AmountPair } from '@/components/app/AmountPair.vue'
 export { default as AppTooltip } from '@/components/app/AppTooltip.vue'
@@ -169,6 +170,7 @@ export type { StatItem } from '@/components/app/StatCards.vue'
 /** 名 → 相对路径(`src/` 起;对账 spec 与文件系统 1:1 互证)。 */
 export const BUSINESS_COMPONENTS: Record<string, string> = {
   ActivityCard: 'components/app/ActivityCard.vue',
+  ActivityTasksDialog: 'components/app/ActivityTasksDialog.vue',
   ActivityHeatmap: 'components/app/ActivityHeatmap.vue',
   AmountPair: 'components/app/AmountPair.vue',
   AppTooltip: 'components/app/AppTooltip.vue',

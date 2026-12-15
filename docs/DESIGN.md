@@ -244,6 +244,9 @@ ellipsis plus tooltip. Tables otherwise collapse into cards rather than hide
 columns without a way to reach them. Primary actions stay reachable with one
 hand. Touch targets are at least 44 by 44 CSS pixels. Text does not overflow its
 container at the longest supported locale string, and truncation always has a
-title or tooltip. Fixed overlays (reward dock, toasts, auth/footer chrome)
-respect `env(safe-area-inset-*)`; the viewport declares `viewport-fit=cover`.
+title or tooltip. Dropdown filters open a menu that may grow wider than its
+trigger; option labels wrap instead of being truncated, and a truncated trigger
+exposes the full selected label through `title`. Fixed overlays (reward dock,
+toasts, auth/footer chrome) respect `env(safe-area-inset-*)`; the viewport
+declares `viewport-fit=cover`.
 

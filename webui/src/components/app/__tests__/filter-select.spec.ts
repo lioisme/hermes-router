@@ -78,6 +78,16 @@ describe('FilterSelect', () => {
     expect(document.body.textContent).toContain('No results')
   })
 
+  it('options are not truncated and the trigger exposes the full label as title', async () => {
+    mountSelect()
+    await open()
+    const item = document.body.querySelector('[data-testid="provider-filter-option-beta"]')
+    const label = item?.querySelector('span.min-w-0')
+    expect(label?.className).not.toContain('truncate')
+    await wrapper!.setProps({ modelValue: 'beta' })
+    expect(wrapper!.get('[data-testid="provider-filter"]').attributes('title')).toBe('Beta Cloud')
+  })
+
   it('disabled: 触发钮禁用且不开浮层', async () => {
     mountSelect({ disabled: true })
     const trigger = wrapper!.get('[data-testid="provider-filter"]')

@@ -76,6 +76,7 @@ function pick(value: string): void {
         variant="outline"
         role="combobox"
         :aria-label="label"
+        :title="selected?.label ?? placeholder"
         :disabled="disabled"
         :class="[props.width, 'font-normal', props.class]"
         :data-testid="testid"
@@ -87,7 +88,7 @@ function pick(value: string): void {
         <MorphIcon :icon="ChevronsUpDown" reducedMotion="user" class="size-4 shrink-0 opacity-50" />
       </Button>
     </PopoverTrigger>
-    <PopoverContent class="w-(--reka-popover-trigger-width) p-0" align="start">
+    <PopoverContent class="w-auto min-w-(--reka-popover-trigger-width) max-w-96 p-0" align="start">
       <Command>
         <CommandInput
           v-if="searchable"
@@ -102,18 +103,18 @@ function pick(value: string): void {
               v-for="option in options"
               :key="option.value"
               :value="`${option.value} ${option.label}`"
-              class="gap-2"
+              class="items-start gap-2"
               :data-testid="testid ? `${testid}-option-${option.value}` : undefined"
               @select="() => pick(option.value)"
             >
               <MorphIcon
                 :icon="Check"
                 reducedMotion="user"
-                class="size-4"
+                class="mt-0.5 size-4 shrink-0"
                 :class="option.value === modelValue ? 'opacity-100' : 'opacity-0'"
               />
               <slot name="icon" :option="option" />
-              <span class="truncate">{{ option.label }}</span>
+              <span class="min-w-0 whitespace-normal break-words">{{ option.label }}</span>
             </CommandItem>
           </CommandGroup>
         </CommandList>

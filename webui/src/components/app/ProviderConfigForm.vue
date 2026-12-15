@@ -123,7 +123,7 @@ const submitLabel = computed(() => (props.mode === 'create' ? t('common.create')
     <!-- overflow-visible:CSS sticky 的滚动祖先必须是页面,不能被 Card 默认 overflow-hidden 关进卡片盒 -->
     <Card class="overflow-visible">
       <CardHeader>
-        <CardTitle class="flex min-w-0 items-center gap-2 text-base">
+        <CardTitle class="flex min-w-0 items-center gap-2">
           <DriverIcon :icon-key="driver?.icon_key ?? null" :label="driverLabel" size="size-5" />
           <span class="truncate">{{ t('provider.sectionIdentity') }}</span>
         </CardTitle>

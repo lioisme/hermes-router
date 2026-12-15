@@ -85,6 +85,7 @@ withDefaults(defineProps<{
          宿主 id 供 `lib/scrollHost.ts` 换页回顶登记。 -->
     <div
       id="public-scroll"
+      tabindex="0"
       class="relative z-10 flex min-h-0 flex-1 flex-col overflow-x-clip overflow-y-auto"
     >
     <!-- STRONTIUM_V1 D12(业主令⑭):认证卡与 Appbar 保持距离 —— 窄卡档

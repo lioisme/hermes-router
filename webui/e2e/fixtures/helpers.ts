@@ -265,6 +265,10 @@ export function appRoutes(): string[] {
     '/ecosystem',
     // RADIUM_V1 D8(令⑥):用户域唯一凭据管理面(实例目录页退役,旧路径仅 redirect)
     '/credentials',
+    // 2026-12-15 令⑤:添加凭证 = 独立创建页,进同一窄屏几何/重复文本/axe 矩阵
+    '/credentials/new',
+    // 2026-12-15 令⑥:活动中心(任务清单弹层),进同一矩阵
+    '/rewards',
     // SAMARIUM_V1 D3:收银台(支付域独立界面;intent 驱动但为完整功能页,
     // 按矩阵单源纪律入列 —— 豁免登记行随之撤销)
     '/checkout',

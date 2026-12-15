@@ -168,12 +168,10 @@ async function submitRedeem() {
   }
 }
 
-function redeemedValue(): string {
-  const gift = redeemResult.value?.gift
-  if (!gift) return ''
-  if (gift.kind === 'balance') return formatUsd((redeemResult.value?.balance_micros ?? 0) / 1_000_000)
-  return `${formatNumber(redeemResult.value?.cards[0]?.tokens_total ?? gift.tokens ?? 0)} Token`
-}
+const redeemBalance = computed(() => redeemResult.value?.balance_micros ?? null)
+const redeemTokens = computed(() =>
+  (redeemResult.value?.cards ?? []).reduce((n, c) => n + c.tokens_total, 0),
+)
 
 
 
@@ -282,8 +280,11 @@ onMounted(() => {
         </div>
         <div v-if="redeemResult" class="mt-4 flex flex-wrap items-center gap-2 text-sm" data-testid="wallet-redeem-result">
           <Badge variant="secondary"><MorphIcon :icon="Ticket" reducedMotion="user" data-icon="inline-start" />{{ redeemResult.gift.title || redeemResult.gift.code }}</Badge>
-          <span class="tabular-nums">{{ redeemedValue() }}</span>
-          <span v-if="redeemResult.gift.valid_days > 0" class="text-muted-foreground">{{ t('rewards.rewardDays', { days: String(redeemResult.gift.valid_days) }) }}</span>
+          <Badge v-if="redeemResult.gifts.length > 1" variant="outline">{{ t('rewards.giftCount', { n: redeemResult.gifts.length }) }}</Badge>
+          <span v-if="redeemBalance" class="tabular-nums">{{ t('wallet.balance') }} {{ formatUsd(redeemBalance / 1_000_000) }}</span>
+          <span v-if="redeemTokens > 0" class="tabular-nums">{{ formatNumber(redeemTokens) }} Token</span>
+          <span v-if="!redeemBalance && redeemTokens === 0" class="tabular-nums">{{ t('rewards.giftCount', { n: redeemResult.gifts.length }) }}</span>
+          <span v-if="redeemResult.gifts.length === 1 && redeemResult.gift.valid_days > 0" class="text-muted-foreground">{{ t('rewards.rewardDays', { days: String(redeemResult.gift.valid_days) }) }}</span>
         </div>
       </CardContent>
     </Card>

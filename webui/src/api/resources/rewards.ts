@@ -95,9 +95,9 @@ export const rewardsApi = {
   },
 
   // ── Admin: gifts ──
-  async adminGifts(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<GiftPageDto> {
+  async adminGifts(page = 1, pageSize = 20, signal?: AbortSignal, q?: string, kind?: string): Promise<GiftPageDto> {
     const { data } = await http.get<GiftPageDto>(
-      `${endpoints.adminMarketingGifts}${qs({ page, page_size: pageSize, q })}`,
+      `${endpoints.adminMarketingGifts}${qs({ page, page_size: pageSize, q, kind })}`,
       { signal },
     )
     return data
@@ -114,9 +114,9 @@ export const rewardsApi = {
   },
 
   // ── Admin: tasks ──
-  async adminTasks(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<MarketingTaskPageDto> {
+  async adminTasks(page = 1, pageSize = 20, signal?: AbortSignal, q?: string, kind?: string): Promise<MarketingTaskPageDto> {
     const { data } = await http.get<MarketingTaskPageDto>(
-      `${endpoints.adminMarketingTasks}${qs({ page, page_size: pageSize, q })}`,
+      `${endpoints.adminMarketingTasks}${qs({ page, page_size: pageSize, q, kind })}`,
       { signal },
     )
     return data
@@ -133,9 +133,9 @@ export const rewardsApi = {
   },
 
   // ── Admin: activities ──
-  async adminActivities(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<MarketingActivityPageDto> {
+  async adminActivities(page = 1, pageSize = 20, signal?: AbortSignal, q?: string, giftId?: number): Promise<MarketingActivityPageDto> {
     const { data } = await http.get<MarketingActivityPageDto>(
-      `${endpoints.adminMarketingActivities}${qs({ page, page_size: pageSize, q })}`,
+      `${endpoints.adminMarketingActivities}${qs({ page, page_size: pageSize, q, gift_id: giftId })}`,
       { signal },
     )
     return data
@@ -152,9 +152,9 @@ export const rewardsApi = {
   },
 
   // ── Admin: gift-code batches / items ──
-  async adminCodeBatches(page = 1, pageSize = 20, signal?: AbortSignal, q?: string): Promise<GiftCodeBatchPageDto> {
+  async adminCodeBatches(page = 1, pageSize = 20, signal?: AbortSignal, q?: string, isActive?: boolean): Promise<GiftCodeBatchPageDto> {
     const { data } = await http.get<GiftCodeBatchPageDto>(
-      `${endpoints.adminMarketingCodes}${qs({ page, page_size: pageSize, q })}`,
+      `${endpoints.adminMarketingCodes}${qs({ page, page_size: pageSize, q, is_active: isActive })}`,
       { signal },
     )
     return data

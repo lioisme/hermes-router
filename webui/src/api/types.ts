@@ -3192,7 +3192,7 @@ export interface RewardModelRefDto {
 
 export type GiftKind = 'balance' | 'tokens' | 'subscription'
 
-/** Gift (a single deliverable attached to one activity or code batch). */
+/** Gift (a deliverable attached to one or more activities / code batches). */
 export interface GiftDto {
   id: number
   code: string
@@ -3257,13 +3257,17 @@ export interface MarketingTaskPageDto {
   page_size: number
 }
 
-/** User activity = one gift + N tasks + limits/window. */
+/** User activity = N gifts + N tasks + limits/window. */
 export interface RewardActivityDto {
   id: number
   code: string
   title: string
   description: string
+  /** First gift (compatibility field); prefer `gifts`. */
   gift: GiftDto | null
+  gift_id?: number | null
+  gift_ids: number[]
+  gifts: GiftDto[]
   gift_models: number[] | null
   starts_at: string | null
   ends_at: string | null
@@ -3298,8 +3302,11 @@ export interface MarketingActivityAdminDto {
   code: string
   title: string
   description: string
-  gift_id: number
+  /** First gift (compatibility field); prefer `gifts`. */
+  gift_id: number | null
+  gift_ids: number[]
   gift: GiftDto | null
+  gifts: GiftDto[]
   task_ids: number[]
   starts_at: string | null
   ends_at: string | null
@@ -3316,7 +3323,9 @@ export interface MarketingActivityAdminDto {
 export interface MarketingActivityWriteBody {
   title: string
   description: string
-  gift_id: number
+  gift_ids: number[]
+  /** Legacy single-gift alias; ignored when `gift_ids` is present. */
+  gift_id?: number
   task_ids: number[]
   starts_at: number | null
   ends_at: number | null
@@ -3335,20 +3344,32 @@ export interface MarketingActivityPageDto {
   page_size: number
 }
 
-/** Claim receipt: balance credit or quota-card issuance. */
+/** One gift delivery inside a claim/redeem response. */
+export interface RewardDeliveryDto {
+  gift: GiftDto
+  cards: QuotaCardDto[]
+  balance_micros: number | null
+}
+
+/** Claim receipt: balance credits and/or quota-card issuances. */
 export interface RewardActivityClaimDto {
   claim: {
     claim_uid: string
     activity_id: number
     claimed_at: string
   }
+  /** First gift (compatibility field); prefer `gifts`. */
   gift: GiftDto
+  gifts: GiftDto[]
+  deliveries: RewardDeliveryDto[]
   cards: QuotaCardDto[]
   balance_micros: number | null
 }
 
 export interface RewardCodeRedeemResultDto {
   gift: GiftDto
+  gifts: GiftDto[]
+  deliveries: RewardDeliveryDto[]
   cards: QuotaCardDto[]
   balance_micros: number | null
 }
@@ -3376,8 +3397,11 @@ export interface RewardIssuePageDto {
 export interface GiftCodeBatchDto {
   id: number
   batch_uid: string
-  gift_id: number
+  /** First gift (compatibility field); prefer `gifts`. */
+  gift_id: number | null
+  gift_ids: number[]
   gift: GiftDto | null
+  gifts: GiftDto[]
   title: string
   memo: string
   quantity: number
@@ -3396,7 +3420,9 @@ export interface GiftCodeBatchPageDto {
 }
 
 export interface GiftCodeBatchCreateBody {
-  gift_id: number
+  gift_ids: number[]
+  /** Legacy single-gift alias; ignored when `gift_ids` is present. */
+  gift_id?: number
   title: string
   memo: string
   quantity: number
@@ -3435,7 +3461,6 @@ export interface GiftCodeRevealDto {
 export interface GiftCodeClaimDto {
   id: number
   user_id: string
-  gift_id: number
   redeemed_at: string
 }
 

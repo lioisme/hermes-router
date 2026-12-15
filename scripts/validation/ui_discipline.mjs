@@ -49,7 +49,7 @@ export function checkFile(rel, raw) {
   const failures = []
   if (/<(button|input|select|textarea)\b/.test(code)) failures.push('UD-01 裸原生控件')
   if (/@min-\[46rem\]|@max-\[46rem\]/.test(code)) failures.push('UD-02 裸 46rem 断点')
-  if (/<CardTitle class="text-base">/.test(code)) failures.push('UD-03 CardTitle 重复字号')
+  if (/<CardTitle\b[^>]*\bclass="[^"]*\btext-base\b/.test(code)) failures.push('UD-03 CardTitle 重复字号')
   if (!rel.endsWith('LoadingButton.vue') && /<Button\b[^>]*>\s*<Spinner\b/.test(code)) {
     failures.push('UD-04 Button 内自拼 Spinner')
   }
@@ -86,7 +86,7 @@ if (process.argv.includes('--self-test')) {
   const samples = [
     ['裸控件', '<template><button>x</button></template>', 'UD-01'],
     ['裸断点', '<div class="@min-[46rem]:w-4" />', 'UD-02'],
-    ['卡题字号', '<CardTitle class="text-base">x</CardTitle>', 'UD-03'],
+    ['卡题字号', '<CardTitle class="flex items-center text-base">x</CardTitle>', 'UD-03'],
     ['自拼 Spinner', '<Button><Spinner />x</Button>', 'UD-04'],
     ['任意字号', '<span class="text-[13px]">x</span>', 'UD-05'],
     ['调色板', '<span class="bg-red-500">x</span>', 'UD-06'],

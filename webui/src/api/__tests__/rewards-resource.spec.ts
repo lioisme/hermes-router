@@ -52,12 +52,12 @@ describe('rewardsApi', () => {
     await rewardsApi.deleteTask(1)
 
     await rewardsApi.adminActivities()
-    expect(await rewardsApi.createActivity({ title: 'a', description: '', gift_id: 1, task_ids: [1], starts_at: null, ends_at: null, daily_limit: null, per_user_limit: 1, total_limit: null, popup: false, is_enabled: true })).toBe(1)
-    await rewardsApi.updateActivity(1, { title: 'a', description: '', gift_id: 1, task_ids: [1], starts_at: null, ends_at: null, daily_limit: null, per_user_limit: 1, total_limit: null, popup: false, is_enabled: true })
+    expect(await rewardsApi.createActivity({ title: 'a', description: '', gift_ids: [1], task_ids: [1], starts_at: null, ends_at: null, daily_limit: null, per_user_limit: 1, total_limit: null, popup: false, is_enabled: true })).toBe(1)
+    await rewardsApi.updateActivity(1, { title: 'a', description: '', gift_ids: [1], task_ids: [1], starts_at: null, ends_at: null, daily_limit: null, per_user_limit: 1, total_limit: null, popup: false, is_enabled: true })
     await rewardsApi.deleteActivity(1)
 
     await rewardsApi.adminCodeBatches()
-    await rewardsApi.createCodeBatch({ gift_id: 1, title: 'b', memo: '', quantity: 1, expires_at: null })
+    await rewardsApi.createCodeBatch({ gift_ids: [1], title: 'b', memo: '', quantity: 1, expires_at: null })
     await rewardsApi.updateCodeBatch(1, false)
     await rewardsApi.deleteCodeBatch(1)
     await rewardsApi.codeItems(1)

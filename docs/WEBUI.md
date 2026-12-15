@@ -29,16 +29,23 @@ override it at runtime.
 ### Signed-in workspace
 
 `/usage`, `/billing`, `/checkout`, `/wallet`, `/credentials`,
-`/credentials/:id`, `/invites`, `/rewards`, `/playground`, `/keys`,
-`/user/:id`, `/id/:username`, `/settings`, `/sessions`.
+`/credentials/new`, `/credentials/:id`, `/invites`, `/rewards`, `/playground`,
+`/keys`, `/user/:id`, `/id/:username`, `/settings`, `/sessions`.
 
-`/rewards` is the activity center: activities with their gift, task progress,
+`/credentials/new` is the standalone add-credential page: provider, note,
+visibility and credential material (authorization flow or pasted secret), with
+the same validation-on-submit behavior as before.
+
+`/rewards` is the activity center: activities with their gifts, task progress,
 limits and popup flag, the caller's quota cards with a detail/usage dialog, and
-gift-code redemption. `/wallet` covers balance, transactions, top-ups and
-withdrawals only; it has no code-redemption form. `/sessions` lists the caller's
-sessions (user agent, IP, created/last-seen/expires, current badge) and supports
-batch revoke or delete with per-item results; it is reachable from the Appbar
-user menu rather than the sidebar.
+the caller's gift issues. Gift-code redemption lives on `/wallet`. Activity
+cards show task progress inline and open the full task list from a "view tasks"
+dialog, so cards keep a constant height. `/wallet`
+covers balance, transactions, top-ups and withdrawals only; it has no code-
+redemption form. `/sessions` lists the caller's sessions in the same card/list
+grammar as the other tables (user agent, IP, created/last-seen/expires, current
+badge) and supports batch revoke/delete plus row actions; it is reachable from
+the Appbar user menu rather than the sidebar.
 
 Legacy bookmarks (`/dashboard`, `/logs`, `/payments/:topupNo`, `/producer`,
 `/upstream`, `/platform`, `/connections`) redirect to their current homes.

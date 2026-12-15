@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import { mountInHost } from '@/tests/host'
 import { t } from '@/locales'
@@ -10,26 +11,29 @@ import type { RewardActivityDto } from '@/api'
  * 无任务弹窗入口。
  */
 function activityFixture(overrides: Partial<RewardActivityDto> = {}): RewardActivityDto {
+  const gift = {
+    id: 1,
+    code: 'gift_1',
+    kind: 'balance' as const,
+    title: 'Welcome gift',
+    description: '',
+    amount_micros: 12_500_000,
+    tokens: null,
+    plan_code: null,
+    valid_days: 30,
+    is_enabled: true,
+    models: [{ id: 10, name: 'gpt-x' }],
+    created_at: '',
+    updated_at: '',
+  }
   return {
     id: 1,
     code: 'activity_ABCD1234EFGH',
     title: 'Welcome activity',
     description: '',
-    gift: {
-      id: 1,
-      code: 'gift_1',
-      kind: 'balance',
-      title: 'Welcome gift',
-      description: '',
-      amount_micros: 12_500_000,
-      tokens: null,
-      plan_code: null,
-      valid_days: 30,
-      is_enabled: true,
-      models: [{ id: 10, name: 'gpt-x' }],
-      created_at: '',
-      updated_at: '',
-    },
+    gift,
+    gift_ids: [1],
+    gifts: [gift],
     gift_models: null,
     starts_at: null,
     ends_at: null,
@@ -64,7 +68,7 @@ function activityFixture(overrides: Partial<RewardActivityDto> = {}): RewardActi
 }
 
 describe('ActivityCard standard card', () => {
-  it('renders gift value, days, models, progress and inline task requirements', () => {
+  it('renders gift value, days, models and progress; task list lives behind a button', async () => {
     const w = mountInHost(ActivityCard, { props: { activity: activityFixture() } })
     const text = w.text()
     expect(text).toContain('Welcome activity')
@@ -73,16 +77,22 @@ describe('ActivityCard standard card', () => {
     expect(text).toContain(t('rewards.rewardDays', { days: '30' }))
     expect(text).toContain('gpt-x')
     expect(text).toContain(t('rewards.taskProgress', { done: '0', total: '1' }))
-    expect(text).toContain(t('rewards.tasksTitle'))
-    expect(text).toContain(t('marketing.driver.github_star'))
+    // 2026-12-15 令⑥:卡片不再内联任务清单。
+    expect(text).not.toContain(t('rewards.tasksTitle'))
+    expect(text).not.toContain(t('marketing.driver.github_star'))
+    const open = w.get('[data-testid="activity-tasks-open"]')
+    expect(open.text()).toContain(t('rewards.viewTasks', { n: 1 }))
+    await open.trigger('click')
+    await flushPromises()
+    expect(w.findComponent(ActivityCard).emitted('view-tasks')).toHaveLength(1)
     w.unmount()
   })
 
-  it('has no popup badge and no task-dialog entry', () => {
+  it('has no popup badge; the task dialog is closed until the button is used', () => {
     const w = mountInHost(ActivityCard, { props: { activity: activityFixture() } })
     const text = w.text()
     expect(text).not.toContain('弹窗')
-    expect(w.find('[data-testid="activity-tasks-dialog"]').exists()).toBe(false)
+    expect(document.body.querySelector('[data-testid="activity-tasks-dialog"]')).toBeNull()
     w.unmount()
   })
 
@@ -97,6 +107,7 @@ describe('ActivityCard standard card', () => {
   })
 
   it('token gift renders the token amount and claimable state', () => {
+    const tokenGift = { ...activityFixture().gift!, kind: 'tokens' as const, title: 'Token gift', amount_micros: null, tokens: 2000, valid_days: 0 }
     const w = mountInHost(ActivityCard, {
       props: {
         activity: activityFixture({
@@ -104,7 +115,8 @@ describe('ActivityCard standard card', () => {
           popup: false,
           tasks: [{ ...activityFixture().tasks[0]!, passed: true, progress: { known: true, current: 1, target: 1 } }],
           progress: { known: true, current: 1, target: 1 },
-          gift: { ...activityFixture().gift!, kind: 'tokens', title: 'Token gift', amount_micros: null, tokens: 2000, valid_days: 0 },
+          gift: tokenGift,
+          gifts: [tokenGift],
         }),
       },
     })

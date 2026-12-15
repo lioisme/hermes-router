@@ -33,7 +33,7 @@ test.describe('J46 marketing activities and gift codes', () => {
     const activity = await admin.post('/api/v1/admin/marketing/activities', {
       title,
       description: 'j46',
-      gift_id: giftId,
+      gift_ids: [giftId],
       task_ids: [taskId],
       per_user_limit: 1,
       popup: false,
@@ -45,6 +45,10 @@ test.describe('J46 marketing activities and gift codes', () => {
     const card = page.getByTestId('activity-card').filter({ hasText: title })
     // 活动列表 = 真实网关往返;满载矩阵下首屏可慢于默认 8s。
     await expect(card).toBeVisible({ timeout: 20_000 })
+    // 2026-12-15 令⑥:任务清单在弹层里,卡内只保留进度。
+    await card.getByTestId('activity-tasks-open').click()
+    await expect(page.getByTestId('activity-tasks-dialog')).toContainText('邮箱绑定')
+    await page.keyboard.press('Escape')
     await card.getByTestId('activity-claim').click()
     // T2(2026-12-15 令②):普通卡片 + 领取后状态位;无翻面动画。
     await expect(card.getByTestId('activity-status')).toContainText('已领取', { timeout: 10_000 })
@@ -63,7 +67,7 @@ test.describe('J46 marketing activities and gift codes', () => {
     expect(gift.status(), await gift.text()).toBe(200)
     const giftId = (await gift.json()).id as number
     const batch = await admin.post('/api/v1/admin/marketing/codes', {
-      gift_id: giftId,
+      gift_ids: [giftId],
       title: 'e2e code batch',
       quantity: 1,
     })

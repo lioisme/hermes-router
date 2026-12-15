@@ -72,6 +72,7 @@ watch(
       <SiteHeader />
       <div
         id="app-scroll"
+        tabindex="0"
         class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
       >
         <!-- OBSIDIAN D2(要求②/⑦类同项):

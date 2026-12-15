@@ -1,5 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { mountInHost } from '@/tests/host'
 import { t } from '@/locales'
 
@@ -40,6 +41,23 @@ vi.mock('@/lib/notify', () => ({
 }))
 
 import CredentialsPage from '@/pages/user/CredentialsPage.vue'
+import CredentialCreatePage from '@/pages/user/CredentialCreatePage.vue'
+
+/** 添加凭证 = 独立创建页(2026-12-15 令⑤);表单测试直接挂该页。 */
+async function mountCreate() {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/credentials', component: { template: '<div />' } },
+      { path: '/credentials/new', component: { template: '<div />' } },
+    ],
+  })
+  await router.push('/credentials/new')
+  await router.isReady()
+  const w = mountInHost(CredentialCreatePage, { attachTo: document.body, global: { plugins: [router] } })
+  await flushPromises()
+  return w
+}
 
 /** custom 驱动实例:COPERNICIUM S02 令⑱收口后 = api_key 单手贴声明 */
 const instance = {
@@ -170,20 +188,14 @@ describe('CredentialsPage 类型感知提交 (FERMIUM_V1 D7 令⑧;COPERNICIUM S
         ],
       },
     ])
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     expect(document.body.querySelector('#pc-kind'), '双手贴类型须出类型选择器').toBeTruthy()
     w.unmount()
     document.body.innerHTML = ''
   })
 
   it('账密轨退役(COPERNICIUM S02 令⑱):提交载荷不含 account_key,auth_method 随声明', async () => {
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     // custom 收口后:单声明无选择器、无账号格,密码格直出
     expect(document.body.querySelector('#pc-kind')).toBeNull()
     expect(document.body.querySelector('#pc-account')).toBeNull()
@@ -212,10 +224,7 @@ describe('CredentialsPage 类型感知提交 (FERMIUM_V1 D7 令⑧;COPERNICIUM S
         credential_acquisition_detail: [{ kind: 'cookie', paste: true, minted: false }],
       },
     ])
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     const area = document.body.querySelector('[data-testid="credential-cookie-input"]') as HTMLTextAreaElement | null
     expect(area, 'Cookie 多行文本域须在').toBeTruthy()
     // 空白/换行为语义材料 —— 逐字保真(禁 trim)
@@ -228,7 +237,7 @@ describe('CredentialsPage 类型感知提交 (FERMIUM_V1 D7 令⑧;COPERNICIUM S
     submitBtn!.click()
     await flushPromises()
     expect(apiMock.providerInstancesApi.submitCredential).toHaveBeenCalledWith(
-      1,
+      '1',
       expect.objectContaining({
         auth_method: 'cookie',
         api_key: '  sid=abc; token=xyz\n',
@@ -240,10 +249,7 @@ describe('CredentialsPage 类型感知提交 (FERMIUM_V1 D7 令⑧;COPERNICIUM S
   })
 
   it('api_key 类型:单密码格 + auth_method 随提交', async () => {
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     // 默认类型 = 声明序第一项 api_key:账密轨退役后无账号格,有密码格
     expect(document.body.querySelector('#pc-account')).toBeNull()
     const key = document.body.querySelector('#pc-key')
@@ -258,10 +264,7 @@ describe('CredentialsPage 类型感知提交 (FERMIUM_V1 D7 令⑧;COPERNICIUM S
 
   it('铸造类(无手贴):扫码按钮出 QrCode 图像;短信流出手机号输入', async () => {
     apiMock.providerInstancesApi.userInstances.mockResolvedValue([mintedInstance])
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     // 粘贴路径不渲染(零手贴声明;弹层挂 teleport —— 查 body)
     await vi.waitFor(() => {
       expect(document.body.querySelector('#pc-key')).toBeNull()
@@ -272,7 +275,7 @@ describe('CredentialsPage 类型感知提交 (FERMIUM_V1 D7 令⑧;COPERNICIUM S
     expect(qrBtn, '扫码按钮须在').toBeTruthy()
     qrBtn!.click()
     // QrCode 动态载入 qrcode 库 + 编码 = 多拍微任务,waitFor 到 img 落位
-    expect(apiMock.providerInstancesApi.oauthStartQr).toHaveBeenCalledWith(2, 'loomy', false)
+    expect(apiMock.providerInstancesApi.oauthStartQr).toHaveBeenCalledWith('2', 'loomy', false)
     await vi.waitFor(() => {
       expect(document.body.querySelector('[data-testid="credential-qr-image"]')).toBeTruthy()
     })
@@ -285,10 +288,7 @@ describe('CredentialsPage 类型感知提交 (FERMIUM_V1 D7 令⑧;COPERNICIUM S
 
   it('S06(G7-T2 令⑩):发码钮 = 输入框内 trailing 图标钮(aria-label),发码后进冷却', async () => {
     apiMock.providerInstancesApi.userInstances.mockResolvedValue([mintedInstance])
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     const phone = document.body.querySelector('#pc-sms-phone') as HTMLInputElement | null
     expect(phone, '短信手机号输入须在').toBeTruthy()
     phone!.value = '13800000000'
@@ -311,10 +311,7 @@ describe('CredentialsPage 类型感知提交 (FERMIUM_V1 D7 令⑧;COPERNICIUM S
 
   it('TENNESSINE D1(令①):混合驱动授权主位 + 手贴兜底共存(排他链根修)', async () => {
     apiMock.providerInstancesApi.userInstances.mockResolvedValue([mixedInstance])
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     // 授权主位:发起授权钮(设备码 ∈ hasAuthorizationFlow)+ 主位提示词
     expect(
       [...document.body.querySelectorAll('button')]
@@ -342,10 +339,7 @@ describe('CredentialsPage 实例可见性与停用呈现 (WO-111 G9-T2 令㉑ ·
 
   it('整停但接收中的实例:可选中(可选性判据 = accepting),出停用提示不渲染提交表单', async () => {
     apiMock.providerInstancesApi.userInstances.mockResolvedValue([stoppedInstance])
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     expect(
       document.body.querySelector('[data-testid="credential-instance-stopped"]'),
       '整停实例选中须出停用提示',
@@ -360,10 +354,7 @@ describe('CredentialsPage 实例可见性与停用呈现 (WO-111 G9-T2 令㉑ ·
     apiMock.providerInstancesApi.userInstances.mockResolvedValue([
       { ...instance, id: 5, display_name: 'Open Provider' },
     ])
-    const w = mountInHost(CredentialsPage)
-    await flushPromises()
-    await w.get('[data-testid="credential-add"]').trigger('click')
-    await flushPromises()
+    const w = await mountCreate()
     const options = [...document.body.querySelectorAll('[role="option"]')]
     expect(options.some(el => el.textContent?.includes('Closed Provider'))).toBe(false)
     expect(

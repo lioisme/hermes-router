@@ -27,6 +27,7 @@ import { useUiStore } from '@/stores/ui'
 import { useSessionStore } from '@/stores/session'
 import {
   ActivityCard,
+  ActivityTasksDialog,
   CardSkeleton,
   KvRow,
   LoadingOverlay,
@@ -144,6 +145,14 @@ async function confirmReauth(): Promise<void> {
 
 const claimFailure = ref<{ message: string, tasks: RewardFailedTaskDto[] } | null>(null)
 
+/** 任务清单 = 单例弹层(2026-12-15 令⑥);卡面只保留进度与入口。 */
+const tasksOpen = ref(false)
+const tasksActivity = ref<RewardActivityDto | null>(null)
+function openTasks(activity: RewardActivityDto): void {
+  tasksActivity.value = activity
+  tasksOpen.value = true
+}
+
 function reportClaimFailure(e: unknown) {
   notifyFromApiError(e)
   const failed = rewardFailedTasks(e)
@@ -252,6 +261,7 @@ function issueStatusText(row: RewardIssueDto): string {
               :disabled="claimBusy"
               @claim="claim(activity)"
               @reauth="reauthGithub"
+              @view-tasks="openTasks(activity)"
             />
           </div>
           <LoadingOverlay :active="activitiesHandle.loadedOnce.value && activitiesHandle.loading.value" />
@@ -476,5 +486,12 @@ function issueStatusText(row: RewardIssueDto): string {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <ActivityTasksDialog
+      :open="tasksOpen"
+      :title="tasksActivity?.title ?? ''"
+      :tasks="tasksActivity?.tasks ?? []"
+      @update:open="(v: boolean) => (tasksOpen = v)"
+    />
   </div>
 </template>

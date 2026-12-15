@@ -29,7 +29,9 @@ const batch: GiftCodeBatchDto = {
   id: 3,
   batch_uid: 'batch_spring',
   gift_id: 1,
+  gift_ids: [1],
   gift,
+  gifts: [gift],
   title: 'Spring codes',
   memo: 'campaign',
   quantity: 10,
@@ -161,7 +163,7 @@ describe('Marketing gift-code tab', () => {
     await clickDialogButton(/保存|Save/)
 
     expect(rewardsApi.createCodeBatch).toHaveBeenCalledWith(expect.objectContaining({
-      gift_id: 1,
+      gift_ids: [1],
       quantity: 10,
       expires_at: null,
     }))

@@ -8,7 +8,7 @@
  * 单源 —— 手贴 Key/Token/账密逐类型表单;铸造类走授权流,授权码/设备码/扫码
  * （QrCode 单源出码）/短信（手机号 + 轮询完成）,不伪造粘贴入口）。
  */
-import { Eye, KeyRound, Plus, SquarePen, Trash2 } from 'lucide'
+import { Eye, KeyRound, Plus, SquarePen, Trash2, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
@@ -20,24 +20,20 @@ import { useConfirm } from '@/composables/useConfirm'
 import { t } from '@/locales'
 import { providerName } from '@/lib/domain/driverLabels'
 import { COL } from '@/lib/columns'
-import { DIALOG_WIDTH } from '@/lib/dialog'
-import { newIdempotencyKey } from '@/lib/idempotency'
-import { BatchToolbar, DriverConfigForm, FilterBar, FilterSelect, MobileCard, MobileCardField, MobileCardList, SearchInput, DriverIcon, DriverWebsiteLink, HealthBadge, PageHeader, PagerBar, PasswordInput, RowActions, StackTable, StatusSwitchCell, TablePanelSkeleton, TruncatedText, UpstreamOAuthFlowPanel, VisibilityCell } from '@/lib/components'
+import { BatchToolbar, FilterBar, FilterSelect, MobileCard, MobileCardField, MobileCardList, SearchInput, DriverIcon, HealthBadge, PageHeader, PagerBar, RowActions, StackTable, StatusSwitchCell, TablePanelSkeleton, TruncatedText, VisibilityCell } from '@/lib/components'
 import { EMPTY_VALUE, formatEpochSeconds } from '@/lib/format'
-import { credentialAcquisitionLabel, credentialAcquisitionVisual } from '@/lib/domain/credentialAcquisition'
+import { credentialAcquisitionLabel } from '@/lib/domain/credentialAcquisition'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { useUiStore } from '@/stores/ui'
-import { Textarea } from '@/components/ui/textarea'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 
 const router = useRouter()
 const instancesHandle = useAsyncData(() => providerInstancesApi.userInstances(), {
@@ -108,103 +104,10 @@ async function runBatch(op: BatchOp) {
   }
 }
 
-const dialogOpen = ref(false)
-const submitting = ref(false)
-const form = ref({ instance_id: '', label: '', api_key: '', visibility: 'public' as 'public' | 'private' })
-const selectedInstance = computed(() => instances.value.find(i => i.id === form.value.instance_id))
-// WO-123 令④:非开放实例对用户完全不可见(后端列表已滤),置灰分支退役。
-const oauthProviders = computed(() => selectedInstance.value?.oauth ?? null)
-
-// ---- FERMIUM_V1 D7(令⑧):类型感知提交 —— 手贴类逐类型表单(声明单源 =
-//      `credential_acquisition.paste`;api_key/token/cookie 单输入)。
-//      COPERNICIUM S02(G1-T3,令⑱):account_password 账密双格退役 —— custom
-//      驱动收口 api_key 单值,九类闭集与词面映射保留(展示闭集,非声明面);
-//      多 paste 类型选择器机制保留(数据驱动泛化,现无驱动命中,F-10 登记
-//      G14 复核)。 ----
-const pasteKinds = computed(() =>
-  (selectedInstance.value?.credential_acquisition_detail ?? []).filter(a => a.paste).map(a => a.kind),
-)
-const selectedPasteKind = ref('')
-
-watch(() => form.value.instance_id, () => {
-  selectedPasteKind.value = pasteKinds.value[0] ?? ''
-})
-
-const flows = computed<string[]>(() => oauthProviders.value?.flows ?? [])
-
-// TENNESSINE D1:授权块/手贴块改独立 v-if(共存)后,守卫语义(整停/停收 ⇒ 表单
-// 面收起)收敛为单一谓词 —— 与旧排他链的 else-if 截断同律,零第二实现。
-const formUsable = computed(() =>
-  !!selectedInstance.value && selectedInstance.value.is_active !== false)
-
-// LANTHANUM D11(TG01 矩阵 captcha_gated 位):人机验证呈现 —— 该提供商授权前
-// 须在**原站**完成人机验证(本站零求解,设备码+验证码闸驱动先例);显示条件 = 凭证获取声明
-// `credential_acquisition[].kind === 'captcha_gated'`(声明单源,禁驱动 id 特判)。
-const captchaGated = computed(() =>
-  (selectedInstance.value?.credential_acquisition_detail ?? []).some(a => a.kind === 'captcha_gated'))
-
-// PROTACTINIUM_V1 D1(令①):凭证字段 = 驱动 `credential_schema` 声明(如 cloudflare
-// `account_id`)—— 与主密钥同随凭证行走,按用户隔离;渲染复用 DriverConfigForm
-// (声明式,零第二实现),答案经 `fields` 随提交收敛到凭证行。声明随用户面实例
-// DTO 下发(`/api/v1/provider-instances` 内联 credential_schema + driver_i18n,
-// 零 admin 端点依赖)。
-const credentialFields = computed(() => selectedInstance.value?.credential_schema ?? [])
-const fields = ref<Record<string, unknown>>({})
-
-function openCreate() {
-  // WO-123 令④:列表内全是开放实例(后端已滤),无需再筛。
-  const first = filterInstance.value === ''
-    ? instances.value[0]
-    : instances.value.find(i => i.id === filterInstance.value)
-  form.value = { instance_id: first?.id ?? '', label: '', api_key: '', visibility: 'public' }
-  selectedPasteKind.value =
-    (instances.value.find(i => i.id === (first?.id ?? ''))?.credential_acquisition_detail ?? [])
-      .filter(a => a.paste)[0]?.kind ?? ''
-  fields.value = {}
-  dialogOpen.value = true
-}
-
-async function submitPaste() {
-  const kind = selectedPasteKind.value
-  if (!form.value.instance_id || !kind) return
-  // MENDELEVIUM_V1 D3(令④):cookie 是秘密材料 —— 空白/换行按原样保存(禁 trim)
-  const isCookie = kind === 'cookie'
-  if (isCookie ? form.value.api_key.length === 0 : !form.value.api_key.trim()) return
-  submitting.value = true
-  try {
-    await providerInstancesApi.submitCredential(
-      form.value.instance_id,
-      {
-        label: form.value.label.trim() || undefined,
-        api_key: isCookie ? form.value.api_key : form.value.api_key.trim(),
-        // FERMIUM_V1 D7:auth_method 显式随声明(COPERNICIUM S02 令⑱:
-        // account_key 账密轨退役,custom 收口 api_key 单值)
-        auth_method: kind,
-        fields: Object.keys(fields.value).length > 0 ? fields.value : undefined,
-        // UNHEXHEXIUM_V1 W5:首次提交即落可见性(默认 public)。
-        visibility: form.value.visibility,
-      },
-      newIdempotencyKey(),
-    )
-    dialogOpen.value = false
-    notifySuccess('common.createSuccess')
-    await credentialsHandle.run()
-  }
-  catch (e) {
-    notifyError(e)
-  }
-  finally {
-    submitting.value = false
-  }
-}
-
-/** TENNESSINE D1:授权铸造成功(共享面板 emitted)⇒ 关对话框 + 重取列表;
- *  流态复位/成功通知由 UpstreamOAuthFlowPanel 内聚(SEABORGIUM 三态/LANTHANUM
- *  粘贴通道随组件整体搬迁,行为零改)。 */
-async function onOAuthCreated() {
-  dialogOpen.value = false
-  await credentialsHandle.run()
-}
+/** 添加凭证 = 独立创建页(2026-12-15 令⑤);带上当前筛选实例作为预选。 */
+const createTo = computed(() => filterInstance.value === ''
+  ? '/credentials/new'
+  : `/credentials/new?instance=${encodeURIComponent(filterInstance.value)}`)
 
 function healthLabel(h?: EntityHealthDto): string {
   switch (h?.state) {
@@ -311,9 +214,6 @@ async function submitRename() {
     <PageHeader :title="t('provider.myCredentials')" :subtitle="t('provider.myCredentialsSubtitle')" />
 
     <Card>
-      <CardHeader>
-        <CardTitle>{{ t('provider.myCredentials') }}<CardDescription>{{ t('provider.myCredentialsSubtitle') }}</CardDescription></CardTitle>
-      </CardHeader>
       <CardContent class="flex flex-col gap-4">
         <!-- 板块内工具栏:筛选只服务本凭证表,不放到页面级。 -->
         <FilterBar>
@@ -334,14 +234,20 @@ async function submitRename() {
               />
             </template>
           </FilterSelect>
-                  <SearchInput v-model="credQuery" :placeholder="t('provider.driverSearch')" testid="credential-search" />
+          <SearchInput v-model="credQuery" :placeholder="t('provider.credentialSearch')" testid="credential-search" />
           <template #actions>
-            <Button :disabled="instances.length === 0" data-testid="credential-add" @click="openCreate">
+            <Button v-if="instances.length > 0" as-child data-testid="credential-add">
+              <RouterLink :to="createTo">
+                <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+                {{ t('provider.addCredential') }}
+              </RouterLink>
+            </Button>
+            <Button v-else disabled data-testid="credential-add">
               <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
               {{ t('provider.addCredential') }}
             </Button>
           </template>
-</FilterBar>
+        </FilterBar>
         <!-- FERMIUM_V1 D6(令⑦):批量工具条(ready 态常驻;动作 = 启停/删除) -->
         <BatchToolbar
           v-if="credentialsHandle.phase.value === 'ready' && credentials.length > 0"
@@ -357,6 +263,19 @@ async function submitRename() {
           :rows="credPageSize"
           :toolbar="false"
         />
+        <Empty v-else-if="credentialsHandle.error.value" class="py-10" data-testid="credentials-error">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <MorphIcon :icon="TriangleAlert" reducedMotion="user" />
+            </EmptyMedia>
+            <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="ghost" size="sm" @click="credentialsHandle.run">
+              {{ t('common.retry') }}
+            </Button>
+          </EmptyContent>
+        </Empty>
         <Empty v-else-if="credentials.length === 0" class="py-10">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -365,8 +284,8 @@ async function submitRename() {
             <EmptyTitle>{{ t('provider.myCredentialsEmpty') }}</EmptyTitle>
           </EmptyHeader>
           <EmptyContent>
-            <Button size="sm" :disabled="instances.length === 0" @click="openCreate">
-              {{ t('provider.addCredential') }}
+            <Button v-if="instances.length > 0" size="sm" as-child>
+              <RouterLink :to="createTo">{{ t('provider.addCredential') }}</RouterLink>
             </Button>
           </EmptyContent>
         </Empty>
@@ -562,148 +481,6 @@ async function submitRename() {
         />
       </CardContent>
     </Card>
-
-    <Dialog :open="dialogOpen" @update:open="(v: boolean) => (dialogOpen = v)">
-      <DialogContent :class="DIALOG_WIDTH.lg">
-        <DialogHeader>
-          <DialogTitle>{{ t('provider.addCredential') }}</DialogTitle>
-        </DialogHeader>
-        <form @submit.prevent="submitPaste">
-          <FieldGroup>
-            <Field>
-              <FieldLabel for="pc-provider">{{ t('provider.providerFilter') }}</FieldLabel>
-              <Select
-                :model-value="String(form.instance_id)"
-                @update:model-value="(v: unknown) => { form.instance_id = String(v); fields = {} }"
-              >
-                <SelectTrigger id="pc-provider" class="w-full">
-                  <SelectValue :placeholder="t('provider.selectProvider')" />
-                </SelectTrigger>
-                <SelectContent>
-                  <!-- WO-123 令④:非开放实例不出现在数据中(后端已滤);
-                       整停挂停用徽标如实呈现。 -->
-                  <SelectItem
-                    v-for="i in instances"
-                    :key="i.id"
-                    :value="String(i.id)"
-                  >
-                    <span class="inline-flex items-center gap-2">
-                      <DriverIcon
-                        :icon-key="i.icon_key ?? null"
-                        :label="providerName(i)"
-                        size="size-4"
-                      />
-                      {{ providerName(i) }}
-                      <Badge
-                        v-if="i.is_active === false"
-                        variant="secondary"
-                        class="text-muted-foreground"
-                      >
-                        {{ t('status.inactive') }}
-                      </Badge>
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <FieldLabel for="pc-label">{{ t('provider.label') }}</FieldLabel>
-              <!-- S06(G7-T3,令⑨):留空由后端以身份材料自动备注(显式输入恒优先) -->
-              <Input id="pc-label" v-model="form.label" maxlength="128" :placeholder="t('provider.labelPlaceholder')" />
-              <!-- THORIUM D8(令⑧):词面「备注」+ 自由说明语义(标签退役) -->
-            </Field>
-            <Field>
-              <!-- UNHEXHEXIUM_V1 W5:可见性可在首次提交时选择(默认 public)。 -->
-              <FieldLabel for="pc-visibility">{{ t('provider.visibility') }}</FieldLabel>
-              <Select v-model="form.visibility">
-                <SelectTrigger id="pc-visibility" :aria-label="t('provider.visibility')">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="public">{{ t('provider.visibilityPublic') }}</SelectItem>
-                  <SelectItem value="private">{{ t('provider.visibilityPrivate') }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            <!-- WO-111 G9-T2(令㉑):整停实例 = 不可服务,如实呈现停用提示(不渲染
-                 提交表单 —— 与后端提交面 is_active 闸 404 同口径,零死端交互)。 -->
-            <template v-if="selectedInstance && selectedInstance.is_active === false">
-              <p
-                class="text-sm text-muted-foreground"
-                data-testid="credential-instance-stopped"
-              >
-              </p>
-            </template>
-            <!-- TENNESSINE D1(令①):授权主位 —— 铸造流面板 = 共享单源
-                 UpstreamOAuthFlowPanel(用户/管理面同构)。病根修复:旧排他链
-                 `v-else-if="pasteKinds.length > 0"` 在前,令声明了任一手贴类型的
-                 驱动的 OAuth 分支结构性不可达;本块改独立 v-if 与手贴兜底**共存**
-                 (分流 = 声明单源,禁驱动 id 特判,FND-5)。 -->
-            <!-- UNBIQUADIUM D5(WO-122 令④):一键跳官网创建凭证(词面 = 令⑰「前往获取凭证」,S06 Q-S06-1;生效官网随实例 DTO 下发;
-                 授权主位/手贴兜底共用 —— cookie 类手贴驱动同样从官网取材料) -->
-            <div v-if="formUsable && (flows.length > 0 || pasteKinds.length > 0)">
-              <DriverWebsiteLink :website="selectedInstance?.website ?? null" />
-            </div>
-            <template v-if="formUsable && flows.length > 0">
-              <UpstreamOAuthFlowPanel
-                :instance-uid="form.instance_id"
-                :oauth="oauthProviders"
-                :captcha-gated="captchaGated"
-                :label="form.label"
-                :active="dialogOpen"
-                @created="onOAuthCreated"
-              />
-            </template>
-            <!-- FERMIUM_V1 D7(令⑧):手贴类 = 声明单源逐类型表单(TENNESSINE D1:
-                 改独立 v-if = 授权主位之下的兜底位,业主 Q-1 拍板保留) -->
-            <template v-if="formUsable && pasteKinds.length > 0">
-              <Field v-if="pasteKinds.length > 1">
-                <FieldLabel for="pc-kind">{{ t('provider.submissionType') }}</FieldLabel>
-                <Select v-model="selectedPasteKind">
-                  <SelectTrigger id="pc-kind" class="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem v-for="k in pasteKinds" :key="k" :value="k">
-                      <span class="inline-flex items-center gap-2">
-                        <MorphIcon :icon="credentialAcquisitionVisual(k)?.icon" reducedMotion="user" class="size-4" />
-                        {{ credentialAcquisitionLabel(k) }}
-                      </span>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-              <!-- COPERNICIUM S02(G1-T3,令⑱):account_password 账号格退役
-                   (custom 收口 api_key 单值;词面九类闭集保留,声明面窄化) -->
-              <Field v-if="selectedPasteKind === 'cookie'">
-                <!-- MENDELEVIUM_V1 D3(令④):Cookie 多行文本域(逐字保真,禁 trim) -->
-                <FieldLabel for="pc-cookie" required>{{ t('provider.cookie') }}</FieldLabel>
-                <Textarea id="pc-cookie" v-model="form.api_key" rows="4" autocomplete="off" data-testid="credential-cookie-input" />
-              </Field>
-              <Field v-else>
-                <FieldLabel for="pc-key" required>
-                  {{ credentialAcquisitionLabel(selectedPasteKind) }}
-                </FieldLabel>
-                <PasswordInput id="pc-key" v-model="form.api_key" autocomplete="off" />
-              </Field>
-              <!-- PROTACTINIUM_V1 D1(令①):凭证字段(驱动声明;身份材料随凭证行走) -->
-              <DriverConfigForm
-                v-if="credentialFields.length > 0"
-                :fields="credentialFields"
-                :model-value="fields"
-                :i18n-raw="selectedInstance?.driver_i18n ?? null"
-                :disabled="submitting"
-                @update:model-value="(v: Record<string, unknown>) => (fields = v)"
-              />
-              <Button type="submit" :disabled="submitting">{{ t('provider.submitCredential') }}</Button>
-            </template>
-          </FieldGroup>
-          <DialogFooter class="mt-6">
-            <Button type="button" variant="outline" @click="dialogOpen = false">{{ t('common.cancel') }}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
 
     <!-- SEABORGIUM_V1 D9(令⑨):凭证备注重命名对话框(后端 PATCH updateCredential{ label }) -->
     <Dialog :open="renameOpen" @update:open="(v: boolean) => (renameOpen = v)">

@@ -1,51 +1,65 @@
 <script setup lang="ts">
 /**
  * Activity card: the activity center tile and the bottom-left dock share this
- * standard card. Requirements render inline (no dialog, no "popup" badge);
- * `activity.popup` still drives dock visibility in the parent.
+ * standard card. Requirements are summarised as progress; the full task list
+ * lives behind the "view tasks" button + dialog, so cards keep a constant
+ * height regardless of task count (2026-12-15 owner rule 6). `activity.popup`
+ * still drives dock visibility in the parent.
  */
 import { computed } from 'vue'
-import { Gift, KeyRound } from 'lucide'
+import { Gift, KeyRound, ListChecks } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { t } from '@/locales'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
-import MarketingConditionSummary from './MarketingConditionSummary.vue'
+import TruncatedText from './TruncatedText.vue'
 import { formatNumber, formatUsd } from '@/lib/money'
-import type { RewardActivityDto } from '@/api'
+import type { GiftDto, RewardActivityDto } from '@/api'
 
 const props = withDefaults(defineProps<{
   activity: RewardActivityDto
   variant?: 'dock' | 'tile'
   /** Global single-flight: while another claim runs this card only renders. */
   disabled?: boolean
+  /** Dock keeps a compact face; the page owns the task dialog. */
+  showTasks?: boolean
 }>(), {
   variant: 'tile',
   disabled: false,
+  showTasks: true,
 })
 
 const emit = defineEmits<{
   (e: 'claim'): void
   (e: 'reauth'): void
+  (e: 'view-tasks'): void
 }>()
 
 const title = computed(() =>
-  props.activity.title || props.activity.gift?.title || props.activity.code)
+  props.activity.title || gifts.value[0]?.title || props.activity.code)
 
-const gift = computed(() => props.activity.gift)
-const isBalance = computed(() => gift.value?.kind === 'balance')
-const isTokens = computed(() => gift.value?.kind === 'tokens')
+const gifts = computed<GiftDto[]>(() => {
+  if (props.activity.gifts?.length) return props.activity.gifts
+  return props.activity.gift ? [props.activity.gift] : []
+})
+const primaryGift = computed(() => gifts.value[0])
+const primaryIsBalance = computed(() => primaryGift.value?.kind === 'balance')
+const primaryIsTokens = computed(() => primaryGift.value?.kind === 'tokens')
 
 const giftValue = computed(() => {
-  if (!gift.value) return '—'
-  if (isBalance.value) return formatUsd((gift.value.amount_micros ?? 0) / 1_000_000)
-  if (isTokens.value) return formatNumber(gift.value.tokens ?? 0)
+  const gift = primaryGift.value
+  if (!gift) return '—'
+  if (primaryIsBalance.value) return formatUsd((gift.amount_micros ?? 0) / 1_000_000)
+  if (primaryIsTokens.value) return formatNumber(gift.tokens ?? 0)
   return t('marketing.kindSubscriptionSoon')
 })
 
-const giftedModels = computed(() => (gift.value?.models ?? []).map(m => m.name).join(', '))
+const giftTitles = computed(() => gifts.value.map(g => g.title).filter(Boolean).join('、'))
+const giftedModels = computed(() =>
+  gifts.value.length === 1 ? (primaryGift.value?.models ?? []).map(m => m.name).join(', ') : '',
+)
 
 const claimable = computed(() => props.activity.claimable && !props.activity.claimed)
 const unmetTasks = computed(() => props.activity.tasks.filter(x => !x.passed))
@@ -61,7 +75,7 @@ const statusText = computed(() => {
 })
 
 function validDays(): string {
-  const days = gift.value?.valid_days ?? 0
+  const days = primaryGift.value?.valid_days ?? 0
   return days > 0
     ? t('rewards.rewardDays', { days: String(days) })
     : t('rewards.rewardNoExpiry')
@@ -86,14 +100,14 @@ function activate(): void {
     data-testid="activity-card"
   >
     <CardHeader class="pb-3">
-      <CardTitle class="flex min-w-0 items-center gap-2 text-base">
+      <CardTitle class="flex min-w-0 items-center gap-2">
         <span
           class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary text-secondary-foreground"
           aria-hidden="true"
         >
           <MorphIcon :icon="Gift" reducedMotion="user" class="size-4" />
         </span>
-        <span class="truncate">{{ title }}</span>
+        <TruncatedText :text="title" class="min-w-0 flex-1 font-semibold" />
         <Badge
           v-if="activity.claimed || !claimable"
           variant="secondary"
@@ -107,37 +121,44 @@ function activate(): void {
     <CardContent class="flex flex-1 flex-col gap-3">
       <div class="flex items-baseline gap-2">
         <span class="text-2xl font-semibold tabular-nums">{{ giftValue }}</span>
-        <span v-if="isTokens" class="text-xs tracking-wide text-muted-foreground uppercase">Tokens</span>
+        <span v-if="primaryIsTokens" class="text-xs tracking-wide text-muted-foreground uppercase">Tokens</span>
+        <Badge v-if="gifts.length > 1" variant="outline" class="text-2xs">
+          {{ t('rewards.giftCount', { n: gifts.length }) }}
+        </Badge>
       </div>
 
       <div class="flex flex-col gap-1 text-xs text-muted-foreground">
-        <div class="flex gap-2">
-          <span class="font-medium text-foreground">{{ gift?.title || t('marketing.unnamedGift') }}</span>
-          <span>{{ validDays() }}</span>
+        <div class="flex min-w-0 gap-2">
+          <TruncatedText
+            :text="giftTitles || t('marketing.unnamedGift')"
+            class="min-w-0 flex-1 font-medium text-foreground"
+          />
+          <span v-if="gifts.length === 1" class="shrink-0">{{ validDays() }}</span>
         </div>
-        <div v-if="giftedModels" class="flex gap-2">
-          <span class="font-medium text-foreground">{{ t('marketing.colModels') }}</span>
-          <span class="truncate">{{ giftedModels }}</span>
+        <div v-if="giftedModels" class="flex min-w-0 gap-2">
+          <span class="shrink-0 font-medium text-foreground">{{ t('marketing.colModels') }}</span>
+          <TruncatedText :text="giftedModels" class="min-w-0 flex-1" />
         </div>
       </div>
 
       <div class="text-xs text-muted-foreground">
         {{ t('rewards.taskProgress', { done: String(activity.progress.current), total: String(activity.progress.target ?? 0) }) }}
-        <template v-if="activity.daily_limit"> · {{ t('rewards.dailyProgress', { used: String(activity.claimed_today), limit: String(activity.daily_limit) }) }}</template>
+        <template v-if="activity.daily_limit"> · {{ t('rewards.dailyProgress', { used: String(activity.claimed_today), limit: activity.daily_limit }) }}</template>
         <template v-if="activity.verification_required && !activity.claimed"> · {{ t('rewards.verifyOnClaim') }}</template>
       </div>
       <Progress :model-value="progressPct" class="h-1.5" />
 
-      <section
-        v-if="activity.tasks.length"
-        class="flex flex-col gap-2"
-        data-testid="activity-tasks"
-      >
-        <h3 class="text-xs font-medium text-foreground">{{ t('rewards.tasksTitle') }}</h3>
-        <MarketingConditionSummary :conditions="activity.tasks" prefix="gate" />
-      </section>
-
       <div class="mt-auto flex flex-wrap items-center justify-end gap-2 pt-1">
+        <Button
+          v-if="showTasks && activity.tasks.length"
+          variant="ghost"
+          size="sm"
+          data-testid="activity-tasks-open"
+          @click="emit('view-tasks')"
+        >
+          <MorphIcon :icon="ListChecks" reducedMotion="user" data-icon="inline-start" />
+          {{ t('rewards.viewTasks', { n: activity.tasks.length }) }}
+        </Button>
         <Button
           v-if="needsBindingToken && !activity.claimed"
           variant="ghost"

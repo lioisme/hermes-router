@@ -139,7 +139,7 @@ async function confirmLink(): Promise<void> {
 <template>
   <Card>
     <CardHeader>
-      <CardTitle class="flex items-center gap-2 text-base">
+      <CardTitle class="flex items-center gap-2">
         <MorphIcon :icon="Link2" reducedMotion="user" class="size-4" />
         {{ t('oauth.thirdPartyTitle') }}
       </CardTitle>

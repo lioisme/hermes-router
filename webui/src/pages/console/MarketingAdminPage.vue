@@ -140,6 +140,7 @@ const taskOptions = computed(() => taskOptionsHandle.data.value?.data ?? [])
 const giftSelectOptions = computed(() => giftOptions.value
   .filter(g => g.is_enabled && g.kind !== 'subscription')
   .map(g => ({ value: String(g.id), label: g.title || g.code })))
+const giftLabels = computed(() => Object.fromEntries(giftSelectOptions.value.map(o => [o.value, o.label])))
 const giftFilterOptions = computed(() => [
   { value: 'all', label: t('marketing.filterAll') },
   ...giftSelectOptions.value,
@@ -181,6 +182,21 @@ function giftValueText(gift: GiftDto | null): string {
   return t('marketing.kindSubscriptionSoon')
 }
 
+function giftsOf(row: { gift?: GiftDto | null, gifts?: GiftDto[] }): GiftDto[] {
+  if (row.gifts?.length) return row.gifts
+  return row.gift ? [row.gift] : []
+}
+
+function giftsTitle(row: { gift?: GiftDto | null, gifts?: GiftDto[] }): string {
+  return giftsOf(row).map(g => g.title || g.code).join('、')
+}
+
+function giftsValueText(row: { gift?: GiftDto | null, gifts?: GiftDto[] }): string {
+  const gifts = giftsOf(row)
+  if (gifts.length === 1) return giftValueText(gifts[0] ?? null)
+  return gifts.length > 1 ? t('rewards.giftCount', { n: gifts.length }) : EMPTY_VALUE
+}
+
 function giftDaysText(gift: GiftDto | null): string {
   if (!gift || gift.valid_days <= 0) return t('rewards.rewardNoExpiry')
   return t('rewards.rewardDays', { days: String(gift.valid_days) })
@@ -192,6 +208,15 @@ function modelsText(gift: GiftDto | null): string {
 
 function taskSummary(task: MarketingTaskDto): string {
   return conditionSummary({ driver: task.kind, params: task.params }, conditionDrivers.value, sources.value)
+}
+
+/** A task driver's label lives under `marketing.driver.*` or `marketing.gate.*`. */
+function taskKindText(kind: string): string {
+  const driver = `marketing.driver.${kind}`
+  if (hasMsg(driver)) return t(driver as MessageKey)
+  const gate = `marketing.gate.${kind}`
+  if (hasMsg(gate)) return t(gate as MessageKey)
+  return kind
 }
 
 function formatLimit(value: number | null): string {
@@ -258,19 +283,18 @@ async function focusParam(kind: FormKind, param: string | null): Promise<void> {
 const giftPage = ref(1)
 const giftQuery = ref('')
 const giftKindFilter = ref('all')
+const giftKindParam = computed(() => giftKindFilter.value === 'all' ? undefined : giftKindFilter.value)
 const giftsHandle = useAsyncData(
-  signal => rewardsApi.adminGifts(giftPage.value, ui.listPageSize, signal, giftQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'gifts', giftPage.value, ui.listPageSize, giftQuery.value], immediate: false },
+  signal => rewardsApi.adminGifts(giftPage.value, ui.listPageSize, signal, giftQuery.value.trim() || undefined, giftKindParam.value),
+  { arrayKey: 'data', queryKey: ['marketing', 'gifts', giftPage.value, ui.listPageSize, giftQuery.value, giftKindFilter.value], immediate: false },
 )
 const gifts = computed(() => giftsHandle.data.value?.data ?? [])
 const giftsTotal = computed(() => giftsHandle.data.value?.total ?? 0)
-const visibleGifts = computed(() => giftKindFilter.value === 'all'
-  ? gifts.value
-  : gifts.value.filter(g => g.kind === giftKindFilter.value))
 const giftSearch = useTimeoutFn(() => { giftPage.value = 1; void giftsHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
 watch(giftQuery, () => giftSearch.start())
+watch(giftKindFilter, () => { giftPage.value = 1; void giftsHandle.run() })
 
-const giftBatch = useBatchSelection(() => visibleGifts.value.map(g => g.id))
+const giftBatch = useBatchSelection(() => gifts.value.map(g => g.id))
 const giftOpen = ref(false)
 const giftEditing = ref<GiftDto | null>(null)
 const giftSaving = ref(false)
@@ -394,19 +418,18 @@ const taskSize = computed({
 })
 const taskQuery = ref('')
 const taskKindFilter = ref('all')
+const taskKindParam = computed(() => taskKindFilter.value === 'all' ? undefined : taskKindFilter.value)
 const tasksHandle = useAsyncData(
-  signal => rewardsApi.adminTasks(taskPage.value, taskSize.value, signal, taskQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'tasks', taskPage.value, taskSize.value, taskQuery.value], immediate: false },
+  signal => rewardsApi.adminTasks(taskPage.value, taskSize.value, signal, taskQuery.value.trim() || undefined, taskKindParam.value),
+  { arrayKey: 'data', queryKey: ['marketing', 'tasks', taskPage.value, taskSize.value, taskQuery.value, taskKindFilter.value], immediate: false },
 )
 const tasks = computed(() => tasksHandle.data.value?.data ?? [])
 const tasksTotal = computed(() => tasksHandle.data.value?.total ?? 0)
-const visibleTasks = computed(() => taskKindFilter.value === 'all'
-  ? tasks.value
-  : tasks.value.filter(x => x.kind === taskKindFilter.value))
 const taskSearch = useTimeoutFn(() => { taskPage.value = 1; void tasksHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
 watch(taskQuery, () => taskSearch.start())
+watch(taskKindFilter, () => { taskPage.value = 1; void tasksHandle.run() })
 
-const taskBatch = useBatchSelection(() => visibleTasks.value.map(x => x.id))
+const taskBatch = useBatchSelection(() => tasks.value.map(x => x.id))
 const taskOpen = ref(false)
 const taskEditing = ref<MarketingTaskDto | null>(null)
 const taskSaving = ref(false)
@@ -492,19 +515,18 @@ async function deleteTask(row: MarketingTaskDto) {
 const activityPage = ref(1)
 const activityQuery = ref('')
 const activityGiftFilter = ref('all')
+const activityGiftParam = computed(() => activityGiftFilter.value === 'all' ? undefined : Number(activityGiftFilter.value))
 const activitiesHandle = useAsyncData(
-  signal => rewardsApi.adminActivities(activityPage.value, ui.listPageSize, signal, activityQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'activities', activityPage.value, ui.listPageSize, activityQuery.value], immediate: false },
+  signal => rewardsApi.adminActivities(activityPage.value, ui.listPageSize, signal, activityQuery.value.trim() || undefined, activityGiftParam.value),
+  { arrayKey: 'data', queryKey: ['marketing', 'activities', activityPage.value, ui.listPageSize, activityQuery.value, activityGiftFilter.value], immediate: false },
 )
 const activities = computed(() => activitiesHandle.data.value?.data ?? [])
 const activitiesTotal = computed(() => activitiesHandle.data.value?.total ?? 0)
-const visibleActivities = computed(() => activityGiftFilter.value === 'all'
-  ? activities.value
-  : activities.value.filter(a => String(a.gift_id) === activityGiftFilter.value))
 const activitySearch = useTimeoutFn(() => { activityPage.value = 1; void activitiesHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
 watch(activityQuery, () => activitySearch.start())
+watch(activityGiftFilter, () => { activityPage.value = 1; void activitiesHandle.run() })
 
-const activityBatch = useBatchSelection(() => visibleActivities.value.map(a => a.id))
+const activityBatch = useBatchSelection(() => activities.value.map(a => a.id))
 const activityOpen = ref(false)
 const activityEditing = ref<MarketingActivityAdminDto | null>(null)
 const activitySaving = ref(false)
@@ -512,7 +534,7 @@ const activityError = ref<RewardErrorDetail | null>(null)
 const activityForm = reactive({
   title: '',
   description: '',
-  giftId: '',
+  giftIds: [] as string[],
   taskIds: [] as string[],
   startsAt: null as string | null,
   endsAt: null as string | null,
@@ -529,7 +551,7 @@ function openCreateActivity() {
   Object.assign(activityForm, {
     title: '',
     description: '',
-    giftId: giftSelectOptions.value[0]?.value ?? '',
+    giftIds: giftSelectOptions.value[0] ? [giftSelectOptions.value[0].value] : [],
     taskIds: [],
     startsAt: null,
     endsAt: null,
@@ -548,7 +570,7 @@ function openEditActivity(row: MarketingActivityAdminDto) {
   Object.assign(activityForm, {
     title: row.title,
     description: row.description,
-    giftId: String(row.gift_id),
+    giftIds: row.gift_ids.map(String),
     taskIds: row.task_ids.map(String),
     startsAt: isoToDate(row.starts_at),
     endsAt: isoToDate(row.ends_at),
@@ -568,7 +590,7 @@ async function saveActivity() {
     await focusParam('activity', 'title')
     return
   }
-  if (!activityForm.giftId) {
+  if (!activityForm.giftIds.length) {
     activityError.value = { message: t('marketing.giftRequired'), param: 'gift_id' }
     await focusParam('activity', 'gift_id')
     return
@@ -581,7 +603,7 @@ async function saveActivity() {
   const body: MarketingActivityWriteBody = {
     title: activityForm.title.trim(),
     description: activityForm.description.trim(),
-    gift_id: Number(activityForm.giftId),
+    gift_ids: activityForm.giftIds.map(Number),
     task_ids: activityForm.taskIds.map(Number),
     starts_at: dateToStart(activityForm.startsAt),
     ends_at: dateToEnd(activityForm.endsAt),
@@ -627,9 +649,10 @@ async function deleteActivity(row: MarketingActivityAdminDto) {
 const codePage = ref(1)
 const codeQuery = ref('')
 const codeStateFilter = ref('all')
+const codeStateParam = computed(() => codeStateFilter.value === 'all' ? undefined : codeStateFilter.value === 'active')
 const codeBatchesHandle = useAsyncData(
-  signal => rewardsApi.adminCodeBatches(codePage.value, ui.listPageSize, signal, codeQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'codes', codePage.value, ui.listPageSize, codeQuery.value], immediate: false },
+  signal => rewardsApi.adminCodeBatches(codePage.value, ui.listPageSize, signal, codeQuery.value.trim() || undefined, codeStateParam.value),
+  { arrayKey: 'data', queryKey: ['marketing', 'codes', codePage.value, ui.listPageSize, codeQuery.value, codeStateFilter.value], immediate: false },
 )
 const codeBatches = computed(() => codeBatchesHandle.data.value?.data ?? [])
 const codeBatchesTotal = computed(() => codeBatchesHandle.data.value?.total ?? 0)
@@ -646,20 +669,16 @@ watch(tab, (t) => {
   else if (t === 'codes') { void codeBatchesHandle.run(); void giftOptionsHandle.run() }
 }, { immediate: true })
 
-const visibleCodeBatches = computed(() => {
-  if (codeStateFilter.value === 'all') return codeBatches.value
-  const active = codeStateFilter.value === 'active'
-  return codeBatches.value.filter(b => b.is_active === active)
-})
 const codeSearch = useTimeoutFn(() => { codePage.value = 1; void codeBatchesHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
 watch(codeQuery, () => codeSearch.start())
+watch(codeStateFilter, () => { codePage.value = 1; void codeBatchesHandle.run() })
 
-const codeBatch = useBatchSelection(() => visibleCodeBatches.value.map(b => b.id))
+const codeBatch = useBatchSelection(() => codeBatches.value.map(b => b.id))
 const codeOpen = ref(false)
 const codeSaving = ref(false)
 const codeError = ref<RewardErrorDetail | null>(null)
 const codeForm = reactive({
-  giftId: '',
+  giftIds: [] as string[],
   title: '',
   memo: '',
   quantity: 10 as number | undefined,
@@ -669,7 +688,7 @@ const codeForm = reactive({
 function openCreateCode() {
   codeError.value = null
   Object.assign(codeForm, {
-    giftId: giftSelectOptions.value[0]?.value ?? '',
+    giftIds: giftSelectOptions.value[0] ? [giftSelectOptions.value[0].value] : [],
     title: '',
     memo: '',
     quantity: 10,
@@ -680,7 +699,7 @@ function openCreateCode() {
 
 async function saveCodeBatch() {
   codeError.value = null
-  if (!codeForm.giftId) {
+  if (!codeForm.giftIds.length) {
     codeError.value = { message: t('marketing.giftRequired'), param: 'gift_id' }
     await focusParam('code', 'gift_id')
     return
@@ -691,7 +710,7 @@ async function saveCodeBatch() {
     return
   }
   const body = {
-    gift_id: Number(codeForm.giftId),
+    gift_ids: codeForm.giftIds.map(Number),
     title: codeForm.title.trim(),
     memo: codeForm.memo.trim(),
     quantity: codeForm.quantity,
@@ -940,7 +959,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                 <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
               </EmptyHeader>
             </Empty>
-            <template v-else-if="visibleGifts.length">
+            <template v-else-if="gifts.length">
               <StackTable :caption="t('marketing.giftsTitle')">
                 <TableHeader>
                   <TableRow>
@@ -954,15 +973,13 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     </TableHead>
                     <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
                     <TableHead :class="COL.badge.cls">{{ t('marketing.colKind') }}</TableHead>
-                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colAmount') }}</TableHead>
-                    <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colDays') }}</TableHead>
-                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colModels') }}</TableHead>
+                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colContent') }}</TableHead>
                     <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
                     <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in visibleGifts" :key="row.id" v-memo="[row, rowBusy]">
+                  <TableRow v-for="row in gifts" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
                       <BatchRowCheckbox
                         :ids="giftBatch.selected.value"
@@ -974,13 +991,18 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     <TableCell :class="COL.name.cls">
                       <div class="flex min-w-0 flex-col">
                         <TruncatedText :text="row.title || t('marketing.unnamedGift')" class="text-sm font-medium" />
-                        <span class="truncate text-xs text-muted-foreground">{{ row.code }}</span>
+                        <TruncatedText :text="row.code" class="text-xs text-muted-foreground" />
                       </div>
                     </TableCell>
                     <TableCell :class="COL.badge.cls"><Badge variant="secondary">{{ giftKindText(row.kind) }}</Badge></TableCell>
-                    <TableCell :class="COL.text.cls"><span class="break-words">{{ giftValueText(row) }}</span></TableCell>
-                    <TableCell :class="COL.num.cls">{{ giftDaysText(row) }}</TableCell>
-                    <TableCell :class="COL.text.cls"><TruncatedText :text="modelsText(row)" /></TableCell>
+                    <TableCell :class="COL.text.cls">
+                      <div class="flex flex-col gap-0.5">
+                        <span class="tabular-nums">{{ giftValueText(row) }}</span>
+                        <span class="text-xs text-muted-foreground">
+                          {{ giftDaysText(row) }} · {{ modelsText(row) }}
+                        </span>
+                      </div>
+                    </TableCell>
                     <TableCell :class="COL.badge.cls">
                       <StatusSwitchCell
                         :active="row.is_enabled"
@@ -1056,7 +1078,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                 <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
               </EmptyHeader>
             </Empty>
-            <template v-else-if="visibleTasks.length">
+            <template v-else-if="tasks.length">
               <StackTable :caption="t('marketing.tasksTitle')">
                 <TableHeader>
                   <TableRow>
@@ -1076,7 +1098,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in visibleTasks" :key="row.id" v-memo="[row, rowBusy]">
+                  <TableRow v-for="row in tasks" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
                       <BatchRowCheckbox
                         :ids="taskBatch.selected.value"
@@ -1088,10 +1110,10 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     <TableCell :class="COL.name.cls">
                       <div class="flex min-w-0 flex-col">
                         <TruncatedText :text="row.title || row.code" class="text-sm font-medium" />
-                        <span class="truncate text-xs text-muted-foreground">{{ row.code }}</span>
+                        <TruncatedText :text="row.code" class="text-xs text-muted-foreground" />
                       </div>
                     </TableCell>
-                    <TableCell :class="COL.badge.cls"><Badge variant="outline">{{ tKey(`marketing.driver.${row.kind}`) }}</Badge></TableCell>
+                    <TableCell :class="COL.badge.cls"><Badge variant="outline">{{ taskKindText(row.kind) }}</Badge></TableCell>
                     <TableCell :class="COL.text.cls">
                       <div class="flex min-w-0 flex-col">
                         <TruncatedText :text="taskSummary(row)" />
@@ -1175,7 +1197,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                 <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
               </EmptyHeader>
             </Empty>
-            <template v-else-if="visibleActivities.length">
+            <template v-else-if="activities.length">
               <StackTable :caption="t('marketing.activitiesTitle')">
                 <TableHeader>
                   <TableRow>
@@ -1198,7 +1220,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in visibleActivities" :key="row.id" v-memo="[row, rowBusy]">
+                  <TableRow v-for="row in activities" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
                       <BatchRowCheckbox
                         :ids="activityBatch.selected.value"
@@ -1210,13 +1232,13 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     <TableCell :class="COL.name.cls">
                       <div class="flex min-w-0 flex-col">
                         <TruncatedText :text="row.title || row.code" class="text-sm font-medium" />
-                        <span class="truncate text-xs text-muted-foreground">{{ row.code }}</span>
+                        <TruncatedText :text="row.code" class="text-xs text-muted-foreground" />
                       </div>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
                       <div class="flex w-full min-w-0 flex-col">
-                        <TruncatedText :text="row.gift?.title || t('marketing.unnamedGift')" />
-                        <span class="text-xs text-muted-foreground">{{ giftValueText(row.gift) }}</span>
+                        <TruncatedText :text="giftsTitle(row) || t('marketing.unnamedGift')" />
+                        <span class="text-xs text-muted-foreground">{{ giftsValueText(row) }}</span>
                       </div>
                     </TableCell>
                     <TableCell :class="COL.num.cls">{{ row.task_ids.length }}</TableCell>
@@ -1227,15 +1249,19 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                       </div>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
-                      <div class="flex flex-wrap gap-1">
-                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colDailyLimit') }} {{ row.daily_limit ? formatNumber(row.daily_limit) : '∞' }}</Badge>
-                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colTotalLimit') }} {{ formatLimit(row.total_limit) }}</Badge>
-                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colPerUserLimit') }} {{ formatLimit(row.per_user_limit) }}</Badge>
-                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colClaimed') }} {{ formatNumber(row.claimed_delivery) }}</Badge>
+                      <div class="flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
+                        <span>
+                          {{ t('marketing.colDailyLimit') }} {{ row.daily_limit ? formatNumber(row.daily_limit) : '∞' }}
+                          · {{ t('marketing.colPerUserLimit') }} {{ formatLimit(row.per_user_limit) }}
+                        </span>
+                        <span>
+                          {{ t('marketing.colTotalLimit') }} {{ formatLimit(row.total_limit) }}
+                          · {{ t('marketing.colClaimed') }} {{ formatNumber(row.claimed_delivery) }}
+                        </span>
                       </div>
                     </TableCell>
                     <TableCell :class="COL.badge.cls">
-                      <Badge :variant="row.popup ? 'default' : 'outline'">{{ row.popup ? t('marketing.popupOn') : t('marketing.popupOff') }}</Badge>
+                      <Badge variant="outline" class="text-2xs">{{ row.popup ? t('marketing.popupOn') : t('marketing.popupOff') }}</Badge>
                     </TableCell>
                     <TableCell :class="COL.badge.cls">
                       <StatusSwitchCell
@@ -1313,7 +1339,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                 <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
               </EmptyHeader>
             </Empty>
-            <template v-else-if="visibleCodeBatches.length">
+            <template v-else-if="codeBatches.length">
               <StackTable :caption="t('marketing.codesTitle')">
                 <TableHeader>
                   <TableRow>
@@ -1327,15 +1353,14 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     </TableHead>
                     <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colBatch') }}</TableHead>
                     <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colGift') }}</TableHead>
-                    <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colQuantity') }}</TableHead>
-                    <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colRedeemed') }}</TableHead>
+                    <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colProgress') }}</TableHead>
                     <TableHead :class="COL.date.cls" data-col-priority="secondary">{{ t('marketing.colExpires') }}</TableHead>
                     <TableHead :class="COL.badge.cls">{{ t('marketing.colActive') }}</TableHead>
                     <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in visibleCodeBatches" :key="row.id" v-memo="[row, rowBusy]">
+                  <TableRow v-for="row in codeBatches" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
                       <BatchRowCheckbox
                         :ids="codeBatch.selected.value"
@@ -1352,12 +1377,13 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
                       <div class="flex w-full min-w-0 flex-col">
-                        <TruncatedText :text="row.gift?.title || t('marketing.unnamedGift')" />
-                        <span class="text-xs text-muted-foreground">{{ giftValueText(row.gift) }}</span>
+                        <TruncatedText :text="giftsTitle(row) || t('marketing.unnamedGift')" />
+                        <span class="text-xs text-muted-foreground">{{ giftsValueText(row) }}</span>
                       </div>
                     </TableCell>
-                    <TableCell :class="COL.num.cls">{{ formatNumber(row.quantity) }}</TableCell>
-                    <TableCell :class="COL.num.cls">{{ formatNumber(row.redeemed) }}</TableCell>
+                    <TableCell :class="COL.num.cls">
+                      <span class="tabular-nums">{{ formatNumber(row.redeemed) }} / {{ formatNumber(row.quantity) }}</span>
+                    </TableCell>
                     <TableCell :class="COL.date.cls">{{ row.expires_at ? formatDateOnly(row.expires_at) : t('marketing.noExpiry') }}</TableCell>
                     <TableCell :class="COL.badge.cls">
                       <StatusSwitchCell
@@ -1527,13 +1553,14 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
           </div>
           <div class="flex flex-col gap-2">
             <FieldLabel for="activity-gift">{{ t('marketing.colGift') }}</FieldLabel>
-            <FilterSelect
+            <MultiSelectCombobox
               id="activity-gift"
-              v-model="activityForm.giftId"
-              :options="giftSelectOptions"
+              v-model="activityForm.giftIds"
+              :options="giftSelectOptions.map(o => o.value)"
+              :option-labels="giftLabels"
+              :show-icons="false"
               :label="t('marketing.colGift')"
               :placeholder="t('marketing.selectGift')"
-              testid="activity-gift-select"
             />
           </div>
           <div class="flex flex-col gap-2">
@@ -1596,13 +1623,14 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
         <div class="grid gap-4">
           <div class="flex flex-col gap-2">
             <FieldLabel for="code-gift">{{ t('marketing.colGift') }}</FieldLabel>
-            <FilterSelect
+            <MultiSelectCombobox
               id="code-gift"
-              v-model="codeForm.giftId"
-              :options="giftSelectOptions"
+              v-model="codeForm.giftIds"
+              :options="giftSelectOptions.map(o => o.value)"
+              :option-labels="giftLabels"
+              :show-icons="false"
               :label="t('marketing.colGift')"
               :placeholder="t('marketing.selectGift')"
-              testid="code-gift-select"
             />
           </div>
           <div class="flex flex-col gap-2">

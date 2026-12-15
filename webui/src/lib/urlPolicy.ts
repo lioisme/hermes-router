@@ -40,6 +40,9 @@ export const QUERY_ALLOWED_FILES = [
   // `/console/providers/new?driver=<name>` —— 选择态是**跨页意图票据**,
   // 页面身份仍是路径段(与 V66「点击厂商 = 一次导航」同范式;入站解析单源 =
   // `pages/console/ProviderCreatePage.vue` 的 `driverParam`)。
+  // 2026-12-15 令⑤:凭证列表把当前筛选实例作为 `?instance=<id>` 预选票据带到
+  // 独立创建页;页面身份仍是 `/credentials/new` 路径段。
+  'pages/user/CredentialCreatePage.vue',
   'components/console/DriverCard.vue',
   // ACTINIUM_V1 D10(第八十八次业主令⑦):设置分区白名单从路由守卫**下移**到本页
   // (守卫里那段因 redirect 先于守卫解析而恒不执行 = 死代码)。`?view=` 仍是
