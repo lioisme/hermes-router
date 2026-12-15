@@ -171,12 +171,16 @@ async fn seed_domains(
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO gift_code_batches (id, batch_uid, gift_id, title, quantity, created_at) \
-         VALUES (9001, 'rotate-batch', 9001, 'rotate', 1, 0)",
+        "INSERT INTO gift_code_batches (id, batch_uid, title, quantity, created_at) \
+         VALUES (9001, 'rotate-batch', 'rotate', 1, 0)",
     )
     .execute(pool)
     .await
     .unwrap();
+    sqlx::query("INSERT INTO gift_code_batch_gifts (batch_id, gift_id) VALUES (9001, 9001)")
+        .execute(pool)
+        .await
+        .unwrap();
     sqlx::query(
         "INSERT INTO gift_codes (batch_id, code_hash, code_cipher, code_hint, created_at) \
          VALUES (9001, ?, ?, 'ABCDEF…QR22', 0)",
