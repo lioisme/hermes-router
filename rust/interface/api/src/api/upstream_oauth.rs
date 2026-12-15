@@ -400,20 +400,23 @@ async fn record_flow(
     Ok(Json(Value::Object(payload)))
 }
 
+/// 浏览器回跳的完整 URL。`public_routes` 挂在 `/api/v1` 下,`redirect_uri`
+/// 必须带同一前缀;少了它就是 404(授权页回跳落进 SPA)。
+fn upstream_callback_url(base: &str) -> String {
+    format!(
+        "{}/api/v1{}",
+        base.trim_end_matches('/'),
+        UPSTREAM_OAUTH_CALLBACK_PATH
+    )
+}
+
 fn redirect_uri(
     app: &BusinessState,
     headers: &axum::http::HeaderMap,
     peer: bool,
 ) -> Option<String> {
-    hermes_router_iam::resolve_oauth_base(app.config.public_base_url.as_deref(), headers, peer).map(
-        |(base, _)| {
-            format!(
-                "{}{}",
-                base.trim_end_matches('/'),
-                UPSTREAM_OAUTH_CALLBACK_PATH
-            )
-        },
-    )
+    hermes_router_iam::resolve_oauth_base(app.config.public_base_url.as_deref(), headers, peer)
+        .map(|(base, _)| upstream_callback_url(&base))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1095,4 +1098,21 @@ pub fn public_routes() -> Router<BusinessState> {
     Router::new()
         .route(UPSTREAM_OAUTH_CALLBACK_PATH, get(callback))
         .route(UPSTREAM_OAUTH_CALLBACK_ALIAS_PATH, get(callback))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upstream_callback_url_uses_the_mounted_api_prefix() {
+        assert_eq!(
+            upstream_callback_url("http://192.168.142.60:2018/"),
+            "http://192.168.142.60:2018/api/v1/upstream-oauth/callback"
+        );
+        assert_eq!(
+            upstream_callback_url("https://gw.example.com"),
+            "https://gw.example.com/api/v1/upstream-oauth/callback"
+        );
+    }
 }
