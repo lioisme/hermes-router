@@ -95,7 +95,7 @@ test('j43 S05:容量GUI保存/在途SSE总闸/本人凭证快照/释放恢复', 
       website: 'https://capacity-config.example', max_concurrency: 2,
       max_concurrency_per_credential: 1, credential_cooldown_secs: 2,
     })
-    await expect(page.getByTestId('capacity-status')).toContainText('实例在途')
+    await expect(page.getByTestId('capacity-status')).toContainText('提供商在途')
     await expect(page.getByTestId('capacity-status')).toContainText('0 / 2')
     await expect(page.getByTestId('capacity-status')).toContainText('本网关进程')
 
