@@ -23,9 +23,7 @@ export async function seed(ctx) {
   S.adminMe = r.json;
   ok(r.json.user.is_initial_admin === true, 'first user is initial admin');
   // auth 节流与业务用例隔离:本进程内放宽 per-IP 阈值(AUTH-34 自行收窄再复归)
-  // 并行矩阵里多个旅程会同时为同一用户建钥;默认 10 枚配额会让合法用例 409,
-  // 故测试种子把上限放宽(产品默认值不变)。
-  await admin('PATCH', '/api/v1/admin/settings', { json: { auth_rate_limit_rpm: 10000, max_api_keys_per_user: 100 } });
+  await admin('PATCH', '/api/v1/admin/settings', { json: { auth_rate_limit_rpm: 10000 } });
   // RADON_V1：旧 `max_producer_connections_per_user` 已随用户自有接入物理退役；
   // 种子不再调该设置（实例由平台创建，用户提交 N 凭证）。
 
