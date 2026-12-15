@@ -667,13 +667,14 @@ fn task_json(task: &TaskRow) -> Value {
     })
 }
 
-fn activity_json(activity: &ActivityRow, task_ids: &[i64]) -> Value {
+fn activity_json(activity: &ActivityRow, task_ids: &[i64], gift_ids: &[i64]) -> Value {
     json!({
         "id": activity.id,
         "code": activity.code,
         "title": activity.title,
         "description": activity.description,
-        "gift_id": activity.gift_id,
+        "gift_id": gift_ids.first().copied(),
+        "gift_ids": gift_ids,
         "task_ids": task_ids,
         "starts_at": activity.starts_at.map(TimeStamp),
         "ends_at": activity.ends_at.map(TimeStamp),
@@ -746,15 +747,15 @@ async fn list_activities(
         claim_mode: false,
         facts,
     };
-    let mut gift_ids = Vec::new();
-    let mut model_ids = Vec::new();
-    for activity in &activities {
-        gift_ids.push(activity.gift_id);
-    }
+    let all_gifts = hermes_router_reward::all_activity_gifts(&app.pool)
+        .await
+        .promotion()?;
+    let mut gift_ids: Vec<i64> = all_gifts.values().flatten().copied().collect();
     gift_ids.sort_unstable();
     gift_ids.dedup();
     let mut gifts: HashMap<i64, GiftRow> = HashMap::new();
     let mut gift_models_map: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut model_ids = Vec::new();
     for id in &gift_ids {
         if let Some(gift) = hermes_router_reward::get_gift(&app.pool, *id)
             .await
@@ -817,24 +818,40 @@ async fn list_activities(
             && (per_user_remaining.is_some_and(|r| r == 0)
                 || total_remaining.is_some_and(|r| r == 0)
                 || (daily_limit.is_some() && daily_remaining.is_some_and(|r| r == 0)));
-        let gift = gifts.get(&activity.gift_id);
-        let gift_enabled = gift.is_some_and(|g| g.is_enabled != 0 && g.deleted_at.is_none());
+        let empty: Vec<i64> = Vec::new();
+        let linked_ids = all_gifts.get(&activity.id).unwrap_or(&empty);
+        let linked: Vec<&GiftRow> = linked_ids.iter().filter_map(|id| gifts.get(id)).collect();
+        let gifts_enabled = !linked.is_empty()
+            && linked.len() == linked_ids.len()
+            && linked
+                .iter()
+                .all(|g| g.is_enabled != 0 && g.deleted_at.is_none() && g.kind != "subscription");
         data.push(json!({
             "id": activity.id,
             "code": activity.code,
             "title": activity.title,
             "description": activity.description,
-            "gift": gift.map(|g| gift_json(
+            "gift_id": linked.first().map(|g| g.id),
+            "gift_ids": linked_ids,
+            "gift": linked.first().map(|g| gift_json(
                 g,
-                None,
+                gift_models_map.get(&g.id).map(|v| v.as_slice()),
                 &names,
             )),
-            "gift_models": gift.and_then(|g| gift_models_map.get(&g.id)),
+            "gifts": linked.iter().map(|g| gift_json(
+                g,
+                gift_models_map.get(&g.id).map(|v| v.as_slice()),
+                &names,
+            )).collect::<Vec<_>>(),
+            "gift_models": linked
+                .first()
+                .and_then(|g| gift_models_map.get(&g.id))
+                .cloned(),
             "starts_at": activity.starts_at.map(TimeStamp),
             "ends_at": activity.ends_at.map(TimeStamp),
             "popup": activity.popup != 0,
             "claimed": claimed,
-            "claimable": !claimed && !eval.blocked && gift_enabled,
+            "claimable": !claimed && !eval.blocked && gifts_enabled,
             "verification_required": eval.verification_required,
             "daily_limit": daily_limit,
             "claimed_today": today,
@@ -876,15 +893,25 @@ async fn claim_activity(
         return Err(activity_disabled());
     }
     in_window(activity.starts_at, activity.ends_at, now)?;
-    let gift = hermes_router_reward::get_gift(&app.pool, activity.gift_id)
+    let gift_ids = hermes_router_reward::activity_gift_ids(&app.pool, activity.id)
         .await
-        .promotion()?
-        .ok_or_else(gift_not_found)?;
-    if gift.is_enabled == 0 || gift.deleted_at.is_some() {
-        return Err(gift_disabled());
+        .promotion()?;
+    if gift_ids.is_empty() {
+        return Err(gift_not_found());
     }
-    if gift.kind == "subscription" {
-        return Err(gift_unsupported());
+    let mut gifts = Vec::with_capacity(gift_ids.len());
+    for id in &gift_ids {
+        let gift = hermes_router_reward::get_gift(&app.pool, *id)
+            .await
+            .promotion()?
+            .ok_or_else(gift_not_found)?;
+        if gift.is_enabled == 0 || gift.deleted_at.is_some() {
+            return Err(gift_disabled());
+        }
+        if gift.kind == "subscription" {
+            return Err(gift_unsupported());
+        }
+        gifts.push(gift);
     }
     let task_ids = hermes_router_reward::activity_task_ids(&app.pool, activity.id)
         .await
@@ -954,7 +981,11 @@ async fn claim_activity(
             failures,
         ));
     }
-    let token_models: Option<Vec<(i64, String)>> = if gift.kind == "tokens" {
+    let mut token_models: HashMap<i64, Vec<(i64, String)>> = HashMap::new();
+    for gift in &gifts {
+        if gift.kind != "tokens" {
+            continue;
+        }
         let ids = hermes_router_reward::gift_models(&app.pool, gift.id)
             .await
             .promotion()?;
@@ -965,21 +996,20 @@ async fn claim_activity(
         if names.len() != ids.len() {
             return Err(invalid_model());
         }
-        Some(
+        token_models.insert(
+            gift.id,
             ids.into_iter()
                 .map(|id| (id, names.get(&id).cloned().unwrap_or_default()))
                 .collect(),
-        )
-    } else {
-        None
-    };
+        );
+    }
     let (day_start, day_end) = reward_day_window(now);
     let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let out = hermes_router_reward::claim_activity_tx(
         &mut tx,
         &auth.user_id,
         &activity,
-        &gift,
+        &gifts,
         &json!({ "tasks": evidence }),
         day_start,
         day_end,
@@ -988,51 +1018,74 @@ async fn claim_activity(
     .await
     .map_err(reward_write_error)?;
     let mut cards = Vec::new();
-    let mut balance_micros = None;
-    match gift.kind.as_str() {
-        "balance" => {
-            let amount = gift
-                .amount_micros
-                .ok_or_else(|| invalid_config("balance gift has no amount"))?;
-            let reference = hermes_router_commerce::wallet::grant_gift_tx(
-                &mut tx,
-                &auth.user_id,
-                amount,
-                "PLATFORM_EQUITY",
-                out.issue_id,
-                &format!("gift:{}", gift.code),
-                TimeStamp(now),
-            )
-            .await
-            .map_err(|error| {
-                tracing::error!(error = %error, "balance gift credit failed");
-                GatewayError::server()
-            })?;
-            if let Some(reference) = reference {
-                hermes_router_reward::mark_issue_issued_tx(&mut tx, out.issue_id, &reference, now)
+    let mut deliveries = Vec::with_capacity(out.issues.len());
+    let mut balance_micros: Option<i64> = None;
+    for issue in &out.issues {
+        let gift = &issue.gift;
+        let mut delivery_cards = Vec::new();
+        let mut delivery_balance = None;
+        match gift.kind.as_str() {
+            "balance" => {
+                let amount = gift
+                    .amount_micros
+                    .ok_or_else(|| invalid_config("balance gift has no amount"))?;
+                let reference = hermes_router_commerce::wallet::grant_gift_tx(
+                    &mut tx,
+                    &auth.user_id,
+                    amount,
+                    "PLATFORM_EQUITY",
+                    issue.issue_id,
+                    &format!("gift:{}", gift.code),
+                    TimeStamp(now),
+                )
+                .await
+                .map_err(|error| {
+                    tracing::error!(error = %error, "balance gift credit failed");
+                    GatewayError::server()
+                })?;
+                if let Some(reference) = reference {
+                    hermes_router_reward::mark_issue_issued_tx(
+                        &mut tx,
+                        issue.issue_id,
+                        &reference,
+                        now,
+                    )
                     .await
                     .map_err(reward_write_error)?;
+                }
+                balance_micros = Some(
+                    balance_micros
+                        .unwrap_or(0)
+                        .checked_add(amount)
+                        .ok_or_else(|| invalid_config("balance total overflow"))?,
+                );
+                delivery_balance = Some(amount);
             }
-            balance_micros = Some(amount);
+            "tokens" => {
+                let models = token_models
+                    .get(&gift.id)
+                    .ok_or_else(|| invalid_config("token gift has no model"))?;
+                let card = hermes_router_reward::issue_token_card_tx(
+                    &mut tx,
+                    &auth.user_id,
+                    gift,
+                    Some(out.claim_id),
+                    issue.issue_id,
+                    models,
+                    now,
+                )
+                .await
+                .map_err(reward_write_error)?;
+                delivery_cards.push(card_json(&card, Some(models), now));
+                cards.push(card_json(&card, Some(models), now));
+            }
+            _ => return Err(gift_unsupported()),
         }
-        "tokens" => {
-            let models = token_models
-                .as_ref()
-                .ok_or_else(|| invalid_config("token gift has no model"))?;
-            let card = hermes_router_reward::issue_token_card_tx(
-                &mut tx,
-                &auth.user_id,
-                &gift,
-                Some(out.claim_id),
-                out.issue_id,
-                models,
-                now,
-            )
-            .await
-            .map_err(reward_write_error)?;
-            cards.push(card_json(&card, Some(models), now));
-        }
-        _ => return Err(gift_unsupported()),
+        deliveries.push(json!({
+            "gift": gift_json(gift, None, &HashMap::new()),
+            "cards": delivery_cards,
+            "balance_micros": delivery_balance,
+        }));
     }
     tx.commit().await?;
     Ok(Json(json!({
@@ -1041,7 +1094,9 @@ async fn claim_activity(
             "activity_id": activity.id,
             "claimed_at": TimeStamp(now),
         },
-        "gift": gift_json(&gift, None, &HashMap::new()),
+        "gift": gifts.first().map(|g| gift_json(g, None, &HashMap::new())),
+        "gifts": gifts.iter().map(|g| gift_json(g, None, &HashMap::new())).collect::<Vec<_>>(),
+        "deliveries": deliveries,
         "cards": cards,
         "balance_micros": balance_micros,
     }))
@@ -1111,66 +1166,90 @@ async fn redeem_code(
             other => reward_write_error(other),
         })?;
     let mut cards = Vec::new();
-    let mut balance_micros = None;
-    match out.gift.kind.as_str() {
-        "balance" => {
-            let amount = out
-                .gift
-                .amount_micros
-                .ok_or_else(|| invalid_config("balance gift has no amount"))?;
-            let reference = hermes_router_commerce::wallet::grant_gift_tx(
-                &mut tx,
-                &auth.user_id,
-                amount,
-                "PLATFORM_REDEEM_ESCROW",
-                out.issue_id,
-                &format!("gift:{}", out.gift.code),
-                TimeStamp(now),
-            )
-            .await
-            .map_err(|error| {
-                tracing::error!(error = %error, "gift code credit failed");
-                GatewayError::server()
-            })?;
-            if let Some(reference) = reference {
-                hermes_router_reward::mark_issue_issued_tx(&mut tx, out.issue_id, &reference, now)
+    let mut deliveries = Vec::with_capacity(out.issues.len());
+    let mut balance_micros: Option<i64> = None;
+    for issue in &out.issues {
+        let gift = &issue.gift;
+        let mut delivery_cards = Vec::new();
+        let mut delivery_balance = None;
+        match gift.kind.as_str() {
+            "balance" => {
+                let amount = gift
+                    .amount_micros
+                    .ok_or_else(|| invalid_config("balance gift has no amount"))?;
+                let reference = hermes_router_commerce::wallet::grant_gift_tx(
+                    &mut tx,
+                    &auth.user_id,
+                    amount,
+                    "PLATFORM_REDEEM_ESCROW",
+                    issue.issue_id,
+                    &format!("gift:{}", gift.code),
+                    TimeStamp(now),
+                )
+                .await
+                .map_err(|error| {
+                    tracing::error!(error = %error, "gift code credit failed");
+                    GatewayError::server()
+                })?;
+                if let Some(reference) = reference {
+                    hermes_router_reward::mark_issue_issued_tx(
+                        &mut tx,
+                        issue.issue_id,
+                        &reference,
+                        now,
+                    )
                     .await
                     .map_err(reward_write_error)?;
+                }
+                balance_micros = Some(
+                    balance_micros
+                        .unwrap_or(0)
+                        .checked_add(amount)
+                        .ok_or_else(|| invalid_config("balance total overflow"))?,
+                );
+                delivery_balance = Some(amount);
             }
-            balance_micros = Some(amount);
-        }
-        "tokens" => {
-            let ids = hermes_router_reward::gift_models_tx(&mut tx, out.gift.id)
+            "tokens" => {
+                let ids = hermes_router_reward::gift_models_tx(&mut tx, gift.id)
+                    .await
+                    .map_err(reward_write_error)?;
+                if ids.is_empty() {
+                    return Err(invalid_config("token gift has no model"));
+                }
+                let names = model_names_tx(&mut tx, &ids).await?;
+                if names.len() != ids.len() {
+                    return Err(invalid_model());
+                }
+                let models: Vec<(i64, String)> = ids
+                    .into_iter()
+                    .map(|id| (id, names.get(&id).cloned().unwrap_or_default()))
+                    .collect();
+                let card = hermes_router_reward::issue_token_card_tx(
+                    &mut tx,
+                    &auth.user_id,
+                    gift,
+                    None,
+                    issue.issue_id,
+                    &models,
+                    now,
+                )
                 .await
                 .map_err(reward_write_error)?;
-            if ids.is_empty() {
-                return Err(invalid_config("token gift has no model"));
+                delivery_cards.push(card_json(&card, Some(&models), now));
+                cards.push(card_json(&card, Some(&models), now));
             }
-            let names = model_names_tx(&mut tx, &ids).await?;
-            if names.len() != ids.len() {
-                return Err(invalid_model());
-            }
-            let models: Vec<(i64, String)> = ids
-                .into_iter()
-                .map(|id| (id, names.get(&id).cloned().unwrap_or_default()))
-                .collect();
-            let card = hermes_router_reward::issue_token_card_tx(
-                &mut tx,
-                &auth.user_id,
-                &out.gift,
-                None,
-                out.issue_id,
-                &models,
-                now,
-            )
-            .await
-            .map_err(reward_write_error)?;
-            cards.push(card_json(&card, Some(&models), now));
+            _ => return Err(gift_unsupported()),
         }
-        _ => return Err(gift_unsupported()),
+        deliveries.push(json!({
+            "gift": gift_json(gift, None, &HashMap::new()),
+            "cards": delivery_cards,
+            "balance_micros": delivery_balance,
+        }));
     }
     let snapshot = json!({
-        "gift": gift_json(&out.gift, None, &HashMap::new()),
+        "gift": out.issues.first().map(|issue| gift_json(&issue.gift, None, &HashMap::new())),
+        "gifts": out.issues.iter().map(|issue| gift_json(&issue.gift, None, &HashMap::new())).collect::<Vec<_>>(),
+        "deliveries": deliveries,
         "cards": cards,
         "balance_micros": balance_micros,
     });
@@ -1380,16 +1459,47 @@ fn gift_fields(body: &GiftBody) -> Result<(), GatewayError> {
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+struct MarketingKindQuery {
+    #[serde(default)]
+    page: Option<i64>,
+    #[serde(default)]
+    page_size: Option<i64>,
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+impl MarketingKindQuery {
+    fn base(&self) -> crate::api::params::ListPageQuery {
+        crate::api::params::ListPageQuery {
+            page: self.page,
+            page_size: self.page_size,
+            channel_id: None,
+            q: self.q.clone(),
+            vendor: None,
+        }
+    }
+}
+
 async fn admin_list_gifts(
     State(app): State<BusinessState>,
     _admin: AdminContext,
-    Query(q): Query<crate::api::params::ListPageQuery>,
+    Query(q): Query<MarketingKindQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
-    let (rows, total) =
-        hermes_router_reward::list_gifts_admin(&app.pool, q.q.as_deref(), limit, offset)
-            .await
-            .promotion()?;
+    let base = q.base();
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.pool, &base).await?;
+    let (rows, total) = hermes_router_reward::list_gifts_admin(
+        &app.pool,
+        base.q.as_deref(),
+        q.kind.as_deref(),
+        limit,
+        offset,
+    )
+    .await
+    .promotion()?;
     let all_models = hermes_router_reward::all_gift_models(&app.pool)
         .await
         .promotion()?;
@@ -1542,13 +1652,20 @@ struct TaskBody {
 async fn admin_list_tasks(
     State(app): State<BusinessState>,
     _admin: AdminContext,
-    Query(q): Query<crate::api::params::ListPageQuery>,
+    Query(q): Query<MarketingKindQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
-    let (rows, total) =
-        hermes_router_reward::list_tasks_admin(&app.pool, q.q.as_deref(), limit, offset)
-            .await
-            .promotion()?;
+    let base = q.base();
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.pool, &base).await?;
+    let (rows, total) = hermes_router_reward::list_tasks_admin(
+        &app.pool,
+        base.q.as_deref(),
+        q.kind.as_deref(),
+        limit,
+        offset,
+    )
+    .await
+    .promotion()?;
     Ok(Json(json!({
         "object": "list",
         "data": rows.iter().map(task_json).collect::<Vec<_>>(),
@@ -1670,7 +1787,11 @@ struct ActivityBody {
     title: String,
     #[serde(default)]
     description: String,
-    gift_id: i64,
+    /// Many gifts per activity; `gift_id` remains accepted as a legacy alias.
+    #[serde(default)]
+    gift_ids: Vec<i64>,
+    #[serde(default)]
+    gift_id: Option<i64>,
     #[serde(default)]
     task_ids: Vec<i64>,
     #[serde(default)]
@@ -1689,9 +1810,33 @@ struct ActivityBody {
     is_enabled: bool,
 }
 
+/// Normalises `gift_ids`/`gift_id` and rejects conflicting or empty sets.
+fn resolve_gift_ids(gift_ids: &[i64], gift_id: Option<i64>) -> Result<Vec<i64>, GatewayError> {
+    if !gift_ids.is_empty() && gift_id.is_some_and(|id| gift_ids.len() != 1 || gift_ids[0] != id) {
+        return Err(invalid_config(
+            "gift_ids conflicts with the legacy gift_id field",
+        ));
+    }
+    let mut out = if gift_ids.is_empty() {
+        gift_id.into_iter().collect()
+    } else {
+        gift_ids.to_vec()
+    };
+    out.sort_unstable();
+    out.dedup();
+    if out.is_empty() {
+        return Err(invalid_config_param(
+            "gift_ids",
+            "at least one gift is required",
+        ));
+    }
+    Ok(out)
+}
+
 async fn validate_activity_body(
     app: &BusinessState,
     body: &ActivityBody,
+    gift_ids: &[i64],
 ) -> Result<(), GatewayError> {
     if body.title.trim().is_empty() {
         return Err(invalid_config_param("title", "title is required"));
@@ -1700,12 +1845,17 @@ async fn validate_activity_body(
     validate_daily_limit(body.daily_limit)?;
     validate_limit(body.total_limit, "total_limit")?;
     validate_limit(body.per_user_limit, "per_user_limit")?;
-    let gift = hermes_router_reward::get_gift(&app.pool, body.gift_id)
-        .await
-        .promotion()?
-        .ok_or_else(gift_not_found)?;
-    if gift.deleted_at.is_some() || gift.is_enabled == 0 {
-        return Err(gift_disabled());
+    for id in gift_ids {
+        let gift = hermes_router_reward::get_gift(&app.pool, *id)
+            .await
+            .promotion()?
+            .ok_or_else(gift_not_found)?;
+        if gift.deleted_at.is_some() || gift.is_enabled == 0 {
+            return Err(gift_disabled());
+        }
+        if gift.kind == "subscription" {
+            return Err(gift_unsupported());
+        }
     }
     if body.task_ids.is_empty() {
         return Err(invalid_config_param(
@@ -1725,20 +1875,54 @@ async fn validate_activity_body(
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+struct MarketingActivityQuery {
+    #[serde(default)]
+    page: Option<i64>,
+    #[serde(default)]
+    page_size: Option<i64>,
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    gift_id: Option<i64>,
+}
+
+impl MarketingActivityQuery {
+    fn base(&self) -> crate::api::params::ListPageQuery {
+        crate::api::params::ListPageQuery {
+            page: self.page,
+            page_size: self.page_size,
+            channel_id: None,
+            q: self.q.clone(),
+            vendor: None,
+        }
+    }
+}
+
 async fn admin_list_activities(
     State(app): State<BusinessState>,
     _admin: AdminContext,
-    Query(q): Query<crate::api::params::ListPageQuery>,
+    Query(q): Query<MarketingActivityQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
-    let (rows, total) =
-        hermes_router_reward::list_activities_admin(&app.pool, q.q.as_deref(), limit, offset)
-            .await
-            .promotion()?;
+    let base = q.base();
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.pool, &base).await?;
+    let (rows, total) = hermes_router_reward::list_activities_admin(
+        &app.pool,
+        base.q.as_deref(),
+        q.gift_id,
+        limit,
+        offset,
+    )
+    .await
+    .promotion()?;
     let all_tasks = hermes_router_reward::all_activity_tasks(&app.pool)
         .await
         .promotion()?;
-    let mut gift_ids: Vec<i64> = rows.iter().map(|a| a.gift_id).collect();
+    let all_gifts = hermes_router_reward::all_activity_gifts(&app.pool)
+        .await
+        .promotion()?;
+    let mut gift_ids: Vec<i64> = all_gifts.values().flatten().copied().collect();
     gift_ids.sort_unstable();
     gift_ids.dedup();
     let mut gift_map: HashMap<i64, GiftRow> = HashMap::new();
@@ -1752,12 +1936,15 @@ async fn admin_list_activities(
     }
     let mut data = Vec::with_capacity(rows.len());
     for activity in &rows {
+        let empty: Vec<i64> = Vec::new();
+        let linked = all_gifts.get(&activity.id).unwrap_or(&empty);
         let mut value = activity_json(
             activity,
             all_tasks
                 .get(&activity.id)
                 .map(|v| v.as_slice())
                 .unwrap_or(&[]),
+            linked,
         );
         value["claimed_delivery"] = json!(hermes_router_reward::count_claims_of_activity(
             &app.pool,
@@ -1765,8 +1952,14 @@ async fn admin_list_activities(
         )
         .await
         .promotion()?);
-        value["gift"] = gift_map
-            .get(&activity.gift_id)
+        value["gifts"] = json!(linked
+            .iter()
+            .filter_map(|id| gift_map.get(id))
+            .map(|g| gift_json(g, None, &HashMap::new()))
+            .collect::<Vec<_>>());
+        value["gift"] = linked
+            .first()
+            .and_then(|id| gift_map.get(id))
             .map(|g| gift_json(g, None, &HashMap::new()))
             .unwrap_or(Value::Null);
         data.push(value);
@@ -1785,7 +1978,8 @@ async fn admin_create_activity(
     _admin: AdminContext,
     Json(body): Json<ActivityBody>,
 ) -> Result<Json<Value>, GatewayError> {
-    validate_activity_body(&app, &body).await?;
+    let gift_ids = resolve_gift_ids(&body.gift_ids, body.gift_id)?;
+    validate_activity_body(&app, &body, &gift_ids).await?;
     let now = hermes_core_primitives::time::now_epoch();
     let id = hermes_router_reward::create_activity(
         &app.pool,
@@ -1793,7 +1987,7 @@ async fn admin_create_activity(
             code: &format!("activity_{}", uuid::Uuid::now_v7().simple()),
             title: &body.title,
             description: &body.description,
-            gift_id: body.gift_id,
+            gift_ids: &gift_ids,
             task_ids: &body.task_ids,
             starts_at: body.starts_at,
             ends_at: body.ends_at,
@@ -1816,7 +2010,8 @@ async fn admin_update_activity(
     Path(id): Path<i64>,
     Json(body): Json<ActivityBody>,
 ) -> Result<Json<Value>, GatewayError> {
-    validate_activity_body(&app, &body).await?;
+    let gift_ids = resolve_gift_ids(&body.gift_ids, body.gift_id)?;
+    validate_activity_body(&app, &body, &gift_ids).await?;
     let now = hermes_core_primitives::time::now_epoch();
     let code = hermes_router_reward::get_activity(&app.pool, id)
         .await
@@ -1830,7 +2025,7 @@ async fn admin_update_activity(
             code: &code,
             title: &body.title,
             description: &body.description,
-            gift_id: body.gift_id,
+            gift_ids: &gift_ids,
             task_ids: &body.task_ids,
             starts_at: body.starts_at,
             ends_at: body.ends_at,
@@ -1886,7 +2081,11 @@ async fn batch_one_activity(pool: &SqlitePool, id: i64, op: BatchOp) -> Result<(
 
 #[derive(Debug, Deserialize)]
 struct CodeBatchBody {
-    gift_id: i64,
+    /// Many gifts per batch; `gift_id` remains accepted as a legacy alias.
+    #[serde(default)]
+    gift_ids: Vec<i64>,
+    #[serde(default)]
+    gift_id: Option<i64>,
     #[serde(default)]
     title: String,
     #[serde(default)]
@@ -1934,15 +2133,32 @@ async fn admin_create_code_batch(
             "quantity exceeds batch limit",
         ));
     }
-    let gift = hermes_router_reward::get_gift(&app.pool, body.gift_id)
-        .await
-        .promotion()?
-        .ok_or_else(gift_not_found)?;
-    if gift.deleted_at.is_some() || gift.is_enabled == 0 {
-        return Err(gift_disabled());
+    let gift_ids = resolve_gift_ids(&body.gift_ids, body.gift_id)?;
+    let mut gifts = Vec::with_capacity(gift_ids.len());
+    for id in &gift_ids {
+        let gift = hermes_router_reward::get_gift(&app.pool, *id)
+            .await
+            .promotion()?
+            .ok_or_else(gift_not_found)?;
+        if gift.deleted_at.is_some() || gift.is_enabled == 0 {
+            return Err(gift_disabled());
+        }
+        if gift.kind == "subscription" {
+            return Err(gift_unsupported());
+        }
+        gifts.push(gift);
     }
-    if gift.kind == "subscription" {
-        return Err(gift_unsupported());
+    let mut escrow_total = 0_i64;
+    for gift in &gifts {
+        if gift.kind == "balance" {
+            let amount = gift.amount_micros.unwrap_or(0);
+            let total = amount
+                .checked_mul(body.quantity)
+                .ok_or_else(|| invalid_config("escrow total overflow"))?;
+            escrow_total = escrow_total
+                .checked_add(total)
+                .ok_or_else(|| invalid_config("escrow total overflow"))?;
+        }
     }
     let now = hermes_core_primitives::time::now_epoch();
     let master = app.master_secret.read().clone();
@@ -1954,7 +2170,7 @@ async fn admin_create_code_batch(
         let created = hermes_router_reward::create_code_batch_tx(
             &mut tx,
             &CodeBatchUpsert {
-                gift_id: body.gift_id,
+                gift_ids: &gift_ids,
                 title: &body.title,
                 memo: &body.memo,
                 expires_at: body.expires_at,
@@ -1966,14 +2182,10 @@ async fn admin_create_code_batch(
         .await;
         match created {
             Ok(batch_id) => {
-                if gift.kind == "balance" {
-                    let amount = gift.amount_micros.unwrap_or(0);
-                    let total = amount
-                        .checked_mul(body.quantity)
-                        .ok_or_else(|| invalid_config("escrow total overflow"))?;
+                if escrow_total > 0 {
                     hermes_router_commerce::redeem_escrow::freeze_escrow_tx(
                         &mut tx,
-                        total,
+                        escrow_total,
                         TimeStamp(now),
                     )
                     .await
@@ -1997,26 +2209,68 @@ async fn admin_create_code_batch(
     Err(reward_write_error(last_error.unwrap()))
 }
 
+#[derive(Debug, Deserialize)]
+struct MarketingCodeQuery {
+    #[serde(default)]
+    page: Option<i64>,
+    #[serde(default)]
+    page_size: Option<i64>,
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    is_active: Option<bool>,
+}
+
+impl MarketingCodeQuery {
+    fn base(&self) -> crate::api::params::ListPageQuery {
+        crate::api::params::ListPageQuery {
+            page: self.page,
+            page_size: self.page_size,
+            channel_id: None,
+            q: self.q.clone(),
+            vendor: None,
+        }
+    }
+}
+
 async fn admin_list_code_batches(
     State(app): State<BusinessState>,
     _admin: AdminContext,
-    Query(q): Query<crate::api::params::ListPageQuery>,
+    Query(q): Query<MarketingCodeQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
-    let (rows, total) =
-        hermes_router_reward::list_code_batches_admin(&app.pool, q.q.as_deref(), limit, offset)
-            .await
-            .promotion()?;
+    let base = q.base();
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.pool, &base).await?;
+    let (rows, total) = hermes_router_reward::list_code_batches_admin(
+        &app.pool,
+        base.q.as_deref(),
+        q.is_active,
+        limit,
+        offset,
+    )
+    .await
+    .promotion()?;
     let mut data = Vec::with_capacity(rows.len());
     for batch in &rows {
-        let gift = hermes_router_reward::get_gift(&app.pool, batch.gift_id)
+        let gift_ids = hermes_router_reward::code_batch_gift_ids(&app.pool, batch.id)
             .await
             .promotion()?;
+        let mut gifts = Vec::with_capacity(gift_ids.len());
+        for id in &gift_ids {
+            if let Some(gift) = hermes_router_reward::get_gift(&app.pool, *id)
+                .await
+                .promotion()?
+            {
+                gifts.push(gift);
+            }
+        }
         data.push(json!({
             "id": batch.id,
             "batch_uid": batch.batch_uid,
-            "gift_id": batch.gift_id,
-            "gift": gift.map(|g| gift_json(&g, None, &HashMap::new())),
+            "gift_id": gift_ids.first().copied(),
+            "gift_ids": gift_ids,
+            "gift": gifts.first().map(|g| gift_json(g, None, &HashMap::new())),
+            "gifts": gifts.iter().map(|g| gift_json(g, None, &HashMap::new())).collect::<Vec<_>>(),
             "title": batch.title,
             "memo": batch.memo,
             "quantity": batch.quantity,
@@ -2232,7 +2486,6 @@ async fn admin_code_claims(
         "data": rows.iter().map(|row| json!({
             "id": row.id,
             "user_id": row.user_id,
-            "gift_id": row.gift_id,
             "redeemed_at": TimeStamp(row.redeemed_at),
         })).collect::<Vec<_>>(),
         "total": total,

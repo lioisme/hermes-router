@@ -12,6 +12,10 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+/// The GitHub-star tests set a process-global API base; serialize them so
+/// parallel cases cannot overwrite each other's mock endpoint.
+static GITHUB_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 async fn call(
     state: &AppState,
     method: &str,
@@ -297,6 +301,7 @@ async fn admin_lists_gifts_tasks_activities_and_codes() {
 /// 「缺授权 409 / GitHub 不可用 502」压成 400 `invalid_condition`。
 #[tokio::test]
 async fn github_star_claim_preserves_verification_error_codes() {
+    let _github_env = GITHUB_ENV_LOCK.lock().await;
     let (state, pool, _dir) = setup().await;
     let (admin, _alice, _bob) = admin_and_users(&state, &pool).await;
     let alice_row = users::register_auto(&pool, "promo-star", Some("promo-star@x.com"), "h")
@@ -350,6 +355,7 @@ async fn github_star_claim_preserves_verification_error_codes() {
 /// 204 = 已 Star ⇒ 领取成功。错误码不再被压平成 `invalid_condition`。
 #[tokio::test]
 async fn github_star_claim_reports_task_not_met_then_succeeds() {
+    let _github_env = GITHUB_ENV_LOCK.lock().await;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
@@ -415,4 +421,155 @@ async fn github_star_claim_reports_task_not_met_then_succeeds() {
     let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
     std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+async fn activity_issues_every_linked_gift_in_one_claim() {
+    let (state, pool, _dir) = setup().await;
+    let (admin, alice, _bob) = admin_and_users(&state, &pool).await;
+    let seed = seed_full(&pool, "", "priority", 1).await;
+    let balance = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"cash","amount_micros":1_000_000,"valid_days":0}),
+    )
+    .await;
+    let tokens = create_gift(
+        &state,
+        &admin,
+        json!({
+            "kind":"tokens",
+            "title":"tokens",
+            "tokens":500,
+            "valid_days":7,
+            "model_ids":[seed.virtual_model_id],
+        }),
+    )
+    .await;
+    let task = create_task(&state, &admin, "email_bound", json!({"verified":true})).await;
+    let (status, created) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/marketing/activities",
+        Some(&admin),
+        Some(json!({
+            "title": "two gifts",
+            "gift_ids": [balance, tokens],
+            "task_ids": [task],
+            "per_user_limit": 1,
+            "is_enabled": true,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let activity = created["id"].as_i64().unwrap();
+
+    let (status, list) = call(
+        &state,
+        "GET",
+        "/api/v1/rewards/activities",
+        Some(&alice),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let row = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == json!(activity))
+        .expect("activity listed");
+    assert_eq!(row["gift_ids"], json!([balance, tokens]));
+    assert_eq!(row["gifts"].as_array().unwrap().len(), 2);
+
+    let (status, body) = call(
+        &state,
+        "POST",
+        &format!("/api/v1/rewards/activities/{activity}/claim"),
+        Some(&alice),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["gifts"].as_array().unwrap().len(), 2, "{body}");
+    assert_eq!(body["cards"].as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body["balance_micros"], json!(1_000_000), "{body}");
+
+    let (status, wallet) = call(&state, "GET", "/api/v1/wallet", Some(&alice), None).await;
+    assert_eq!(status, StatusCode::OK, "{wallet}");
+    assert_eq!(wallet["balance"], json!(1.0), "{wallet}");
+
+    let (status, body) = call(
+        &state,
+        "GET",
+        "/api/v1/rewards/issues?page=1&page_size=20",
+        Some(&alice),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 2, "{body}");
+
+    let (status, body) = call(
+        &state,
+        "DELETE",
+        &format!("/api/v1/admin/marketing/gifts/{balance}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], json!("gift_in_use"), "{body}");
+}
+
+#[tokio::test]
+async fn code_batch_issues_every_linked_gift_and_sums_escrow() {
+    let (state, pool, _dir) = setup().await;
+    let (admin, alice, _bob) = admin_and_users(&state, &pool).await;
+    let seed = seed_full(&pool, "", "priority", 1).await;
+    let balance = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"cash","amount_micros":2_000_000,"valid_days":0}),
+    )
+    .await;
+    let tokens = create_gift(
+        &state,
+        &admin,
+        json!({
+            "kind":"tokens",
+            "title":"tokens",
+            "tokens":300,
+            "valid_days":0,
+            "model_ids":[seed.virtual_model_id],
+        }),
+    )
+    .await;
+    let (status, batch) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/marketing/codes",
+        Some(&admin),
+        Some(json!({"gift_ids":[balance, tokens], "title":"multi", "quantity":1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{batch}");
+    let code = batch["codes"][0].as_str().unwrap().to_string();
+
+    let (status, body) = call(
+        &state,
+        "POST",
+        "/api/v1/rewards/codes/redeem",
+        Some(&alice),
+        Some(json!({"code": code})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["gifts"].as_array().unwrap().len(), 2, "{body}");
+    assert_eq!(body["cards"].as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body["balance_micros"], json!(2_000_000), "{body}");
+
+    let (status, wallet) = call(&state, "GET", "/api/v1/wallet", Some(&alice), None).await;
+    assert_eq!(status, StatusCode::OK, "{wallet}");
+    assert_eq!(wallet["balance"], json!(2.0), "{wallet}");
 }

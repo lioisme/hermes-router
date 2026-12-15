@@ -52,13 +52,12 @@ CREATE TABLE IF NOT EXISTS tasks (
     updated_at  INTEGER NOT NULL
 );
 -- table activities
--- 活动 = 多任务 + 一个礼品 + 时间窗 + 频次/弹窗。
+-- 活动 = 多任务 + 多礼品 + 时间窗 + 频次/弹窗。
 CREATE TABLE IF NOT EXISTS activities (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     code           TEXT NOT NULL COLLATE NOCASE,
     title          TEXT NOT NULL,
     description    TEXT NOT NULL DEFAULT '',
-    gift_id        INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
     starts_at      INTEGER,
     ends_at        INTEGER,
     daily_limit    INTEGER CHECK (daily_limit IS NULL OR daily_limit >= 0),
@@ -77,6 +76,12 @@ CREATE TABLE IF NOT EXISTS activity_tasks (
     task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     PRIMARY KEY (activity_id, task_id)
 );
+-- table activity_gifts
+CREATE TABLE IF NOT EXISTS activity_gifts (
+    activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+    gift_id     INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
+    PRIMARY KEY (activity_id, gift_id)
+);
 -- table activity_claims
 CREATE TABLE IF NOT EXISTS activity_claims (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -90,7 +95,6 @@ CREATE TABLE IF NOT EXISTS activity_claims (
 CREATE TABLE IF NOT EXISTS gift_code_batches (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     batch_uid  TEXT NOT NULL UNIQUE,
-    gift_id    INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
     title      TEXT NOT NULL DEFAULT '',
     memo       TEXT NOT NULL DEFAULT '',
     quantity   INTEGER NOT NULL CHECK (quantity > 0),
@@ -111,12 +115,17 @@ CREATE TABLE IF NOT EXISTS gift_codes (
     is_active   INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     created_at  INTEGER NOT NULL
 );
+-- table gift_code_batch_gifts
+CREATE TABLE IF NOT EXISTS gift_code_batch_gifts (
+    batch_id INTEGER NOT NULL REFERENCES gift_code_batches(id) ON DELETE CASCADE,
+    gift_id  INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
+    PRIMARY KEY (batch_id, gift_id)
+);
 -- table gift_code_claims
 CREATE TABLE IF NOT EXISTS gift_code_claims (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     code_id     INTEGER NOT NULL REFERENCES gift_codes(id) ON DELETE CASCADE,
     user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    gift_id     INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
     redeemed_at INTEGER NOT NULL,
     UNIQUE (code_id, user_id)
 );
@@ -125,14 +134,16 @@ CREATE TABLE IF NOT EXISTS gift_issues (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     gift_id           INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
     user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    activity_claim_id INTEGER UNIQUE REFERENCES activity_claims(id) ON DELETE CASCADE,
-    code_claim_id     INTEGER UNIQUE REFERENCES gift_code_claims(id) ON DELETE CASCADE,
+    activity_claim_id INTEGER REFERENCES activity_claims(id) ON DELETE CASCADE,
+    code_claim_id     INTEGER REFERENCES gift_code_claims(id) ON DELETE CASCADE,
     status            TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'issued', 'failed')),
     issued_ref        TEXT,
     error             TEXT NOT NULL DEFAULT '',
     created_at        INTEGER NOT NULL,
     issued_at         INTEGER,
-    CHECK ((activity_claim_id IS NOT NULL) <> (code_claim_id IS NOT NULL))
+    CHECK ((activity_claim_id IS NOT NULL) <> (code_claim_id IS NOT NULL)),
+    UNIQUE (activity_claim_id, gift_id),
+    UNIQUE (code_claim_id, gift_id)
 );
 -- table quota_cards
 CREATE TABLE IF NOT EXISTS quota_cards (
@@ -159,12 +170,12 @@ CREATE INDEX IF NOT EXISTS idx_tasks_live ON tasks(is_enabled, deleted_at);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_tasks_code ON tasks(code) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_activities_live ON activities(is_enabled, deleted_at, popup);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_activities_code ON activities(code) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_activities_gift ON activities(gift_id);
+CREATE INDEX IF NOT EXISTS idx_activity_gifts_gift ON activity_gifts(gift_id);
 CREATE INDEX IF NOT EXISTS idx_activity_tasks_task ON activity_tasks(task_id);
 CREATE INDEX IF NOT EXISTS idx_activity_claims_activity ON activity_claims(activity_id, claimed_at);
 CREATE INDEX IF NOT EXISTS idx_activity_claims_user_activity ON activity_claims(user_id, activity_id, claimed_at);
 CREATE INDEX IF NOT EXISTS idx_activity_claims_user ON activity_claims(user_id, claimed_at);
-CREATE INDEX IF NOT EXISTS idx_gift_code_batches_gift ON gift_code_batches(gift_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_gift_code_batch_gifts_gift ON gift_code_batch_gifts(gift_id);
 CREATE INDEX IF NOT EXISTS idx_gift_codes_batch ON gift_codes(batch_id);
 CREATE INDEX IF NOT EXISTS idx_gift_codes_status ON gift_codes(is_active, expires_at);
 CREATE INDEX IF NOT EXISTS idx_gift_code_claims_code ON gift_code_claims(code_id);

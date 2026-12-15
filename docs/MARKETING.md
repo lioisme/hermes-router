@@ -1,8 +1,8 @@
 # Marketing and promotion
 
 The promotion domain decides who receives what: gifts (payloads), tasks
-(verifiable conditions), activities (a window combining tasks with one gift)
-and gift codes (batch-generated codes). The domain is generic: it knows
+(verifiable conditions), activities (a window combining tasks with one or more
+gifts) and gift codes (batch-generated codes). The domain is generic: it knows
 conditions, limits, claims and quota cards, not specific upstream services or
 call usage. Those facts are supplied by condition drivers.
 
@@ -12,8 +12,8 @@ call usage. Those facts are supplied by condition drivers.
 |---|---|---|
 | Gift | `gifts`, `gift_models` | The payload to issue: balance, tokens (quota card) or subscription (reserved) |
 | Task | `tasks` | One reusable, verifiable condition (`kind` + `params`); formerly called a gate |
-| Activity | `activities`, `activity_tasks` | Many tasks plus exactly one gift, a time window, limits and a popup flag |
-| Gift code batch | `gift_code_batches` | One issuance run of codes bound to one gift |
+| Activity | `activities`, `activity_tasks`, `activity_gifts` | Many tasks plus one or more gifts, a time window, limits and a popup flag |
+| Gift code batch | `gift_code_batches`, `gift_code_batch_gifts` | One issuance run of codes bound to one or more gifts |
 | Gift code | `gift_codes` | One single-use code inside a batch, stored as a hash plus ciphertext |
 | Claim | `activity_claims`, `gift_code_claims` | One claim event; a code claim is unique per user and code |
 | Gift issue | `gift_issues` | The fulfillment ledger row for a claim: `pending`, `issued` or `failed` |
@@ -72,11 +72,12 @@ as unknown and blocks claiming until an administrator fixes it.
 
 ## Activities and limits
 
-An activity references exactly one gift and at least one enabled task. It has an
-optional `starts_at`/`ends_at` window (epoch seconds, `ends_at` must be greater
-than `starts_at`), three independent limits and a `popup` flag. The flag selects
-the bottom-left dock reminder only; activity cards themselves are standard cards
-and requirements are rendered inline (no requirements dialog, no "popup" badge).
+An activity references one or more gifts and at least one enabled task. It has
+an optional `starts_at`/`ends_at` window (epoch seconds, `ends_at` must be
+greater than `starts_at`), three independent limits and a `popup` flag. The flag
+selects the bottom-left dock reminder only; activity cards themselves are
+standard cards, show progress inline, and open the full task list from a
+"view tasks" button and dialog.
 
 | Column | Scope | `NULL` meaning |
 |---|---|---|
@@ -88,9 +89,9 @@ The business day is UTC+8 (`BUSINESS_TZ_OFFSET_MINUTES = 480`); the user
 response includes `next_reset_at` at the next UTC+8 midnight. The `claimed` flag
 becomes true when a set limit is exhausted; with no limits it stays false. Limit
 checks run inside one `BEGIN IMMEDIATE` transaction in this order: total,
-per-user, daily. The claim and its `gift_issues` row are inserted in the same
-transaction, then the gift is fulfilled; any error rolls the whole claim back, so
-no claim survives a failed delivery.
+per-user, daily. The claim and one `gift_issues` row per gift are inserted in
+the same transaction, then every gift is fulfilled; any error rolls the whole
+claim back, so no claim survives a failed delivery.
 
 The user activity list is newest first and includes the gift, `gift_models`,
 `claimed`/`claimable`, `verification_required`, per-scope claimed/remaining
@@ -101,11 +102,13 @@ second claim for the same activity.
 
 ## Gift codes
 
-A code batch binds one gift to `quantity` generated codes, an optional
+A code batch binds one or more gifts to `quantity` generated codes, an optional
 `expires_at`, a title and a memo. Codes are 20-character Crockford strings;
 the database stores a SHA-256 hash, an encrypted copy for administrator reveal
 and a display hint. Plaintext codes are returned in the create response;
 individual codes can later be decrypted through the audited reveal endpoint.
+The gift set is immutable after creation so escrow and issued codes stay
+reconcilable.
 
 | Property | Behavior |
 |---|---|
@@ -114,12 +117,13 @@ individual codes can later be decrypted through the audited reveal endpoint.
 | Expiry | Batch and code rows carry `expires_at`; an expired code returns 409 `redeem_expired` |
 | Active | A batch can be deactivated and reactivated; an inactive code or batch returns 409 `redeem_inactive` |
 | Reveal | `GET /admin/marketing/code-items/{id}/reveal` decrypts one code, is audited and is `no-store` |
-| Escrow | Balance gifts freeze `amount_micros × quantity` at batch creation; tokens gifts have no escrow |
+| Escrow | Balance gifts freeze `Σ(amount_micros) × quantity` at batch creation; tokens gifts have no escrow |
 | Delete | Deletes the batch; codes, claims and their gift issues cascade |
 
 Deactivating or deleting a balance batch releases the outstanding unredeemed
 escrow; reactivating freezes it again. Outstanding escrow is recomputed from
-active codes as `sum((max_uses - claims) × amount_micros)`. Legacy
+active codes and every balance gift in the batch as
+`Σ((max_uses - claims) × amount_micros)`. Legacy
 `wallet_redeem_codes` rows were migrated into gift batches by the 30→31 upgrade;
 their `max_uses` value is preserved.
 
@@ -147,14 +151,16 @@ Activity claim (`POST /rewards/activities/{id}/claim`):
 1. The activity exists, is enabled and not deleted; otherwise 404 or 409.
 2. The current time is inside the window (`reward_activity_not_started` /
    `reward_activity_ended`).
-3. The gift exists, is enabled and not deleted, and is not `subscription`.
+3. Every linked gift exists, is enabled and not deleted, and none is
+   `subscription`.
 4. Every linked task is enabled and its driver evaluates to a pass. Failures
    return 422 `reward_task_not_met` with a `failed_tasks` array of progress rows.
-5. A token gift must reference at least one model, and every referenced model
+5. Every token gift must reference at least one model, and every referenced model
    must exist.
-6. The transaction checks total, per-user and daily limits, reuses a pending
-   issue when present, inserts the claim and the pending issue.
-7. Fulfillment runs and the issue is marked `issued`; the transaction commits.
+6. The transaction checks total, per-user and daily limits, reuses pending
+   issues when present, inserts the claim and one pending issue per gift.
+7. Fulfillment runs for every gift and each issue is marked `issued`; the
+   transaction commits.
 
 Code redemption (`POST /rewards/codes/redeem`) with `{ "code": "…" }`:
 
@@ -168,8 +174,9 @@ Code redemption (`POST /rewards/codes/redeem`) with `{ "code": "…" }`:
    `redeem_used`.
 5. Insert the code claim and pending issue, fulfill, mark issued, commit.
 
-Activity claim success returns the claim receipt, the gift and either `cards` or
-`balance_micros`. Code redemption returns the gift and the same delivery fields.
+Activity claim success returns the claim receipt, the gifts and every delivery
+(`cards` or `balance_micros` per gift, plus the summed compatibility fields).
+Code redemption returns the gifts and the same delivery fields.
 
 ## API
 
@@ -194,10 +201,15 @@ Activity claim success returns the claim receipt, the gift and either `cards` or
 | Admin | `/admin/marketing/claims` | Activity claim ledger |
 | Admin | `/admin/marketing/cards` | Issued quota cards |
 
-Admin list endpoints accept `page`, `page_size` and `q` (code/title, and for
-batches also memo and `batch_uid`). Gifts, tasks and activities support
+Admin list endpoints accept `page`, `page_size`, `q` (code/title, and for
+batches also memo and `batch_uid`), plus `kind` for gifts/tasks, `gift_id` for
+activities and `is_active` for code batches. Gifts, tasks and activities support
 partial-success batch `enable`, `disable` and `delete`. Batch delete reports
 `gift_in_use`/`task_in_use` per item.
+
+Activity and code-batch write bodies take `gift_ids`; the legacy single `gift_id`
+is accepted when `gift_ids` is absent. Responses expose `gift_ids` and `gifts`,
+with `gift` retained as the first item for compatibility.
 
 ## Error codes
 
@@ -239,8 +251,8 @@ Admin validation runs before any write:
 - A gift must match its kind's payload exactly; `valid_days` must be `>= 0`; a
   token gift needs at least one model and every referenced model must exist.
 - An activity needs a non-empty title, a valid window, `daily_limit >= 0` or
-  null, positive-or-null `per_user_limit`/`total_limit`, a live enabled gift and
-  at least one live enabled task.
+  null, positive-or-null `per_user_limit`/`total_limit`, one or more live enabled
+  gifts and at least one live enabled task.
 - A task's driver must exist, parse the parameters and pass reference checks
   (`provider_bound` needs a configured provider, `credential_verified` needs an
   existing instance, `token_usage` needs a known model, and so on).

@@ -73,10 +73,12 @@ async fn migrate_repairs_missing_marketing_objects() {
     for table in [
         "gift_code_claims",
         "gift_codes",
+        "gift_code_batch_gifts",
         "gift_code_batches",
         "gift_issues",
         "quota_cards",
         "activity_claims",
+        "activity_gifts",
         "activity_tasks",
         "activities",
         "gift_models",
@@ -103,11 +105,12 @@ async fn migrate_repairs_missing_marketing_objects() {
         .any(|(v, n, _)| *v == 0 && n == "schema_baseline"));
     let restored: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN \
-         ('gifts','gift_models','tasks','activities','activity_tasks','activity_claims', \
-          'gift_code_batches','gift_codes','gift_code_claims','gift_issues','quota_cards')",
+         ('gifts','gift_models','tasks','activities','activity_tasks','activity_gifts', \
+          'activity_claims','gift_code_batches','gift_code_batch_gifts','gift_codes', \
+          'gift_code_claims','gift_issues','quota_cards')",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(restored, 11);
+    assert_eq!(restored, 13);
 }

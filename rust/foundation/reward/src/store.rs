@@ -54,7 +54,6 @@ pub struct ActivityRow {
     pub code: String,
     pub title: String,
     pub description: String,
-    pub gift_id: i64,
     pub starts_at: Option<i64>,
     pub ends_at: Option<i64>,
     pub daily_limit: Option<i64>,
@@ -120,7 +119,6 @@ pub struct QuotaCardUsageRow {
 pub struct GiftCodeBatchRow {
     pub id: i64,
     pub batch_uid: String,
-    pub gift_id: i64,
     pub title: String,
     pub memo: String,
     pub quantity: i64,
@@ -148,7 +146,6 @@ pub struct GiftCodeClaimRow {
     pub id: i64,
     pub code_id: i64,
     pub user_id: String,
-    pub gift_id: i64,
     pub redeemed_at: i64,
 }
 
@@ -173,18 +170,22 @@ pub struct CardPick {
 }
 
 #[derive(Debug, Clone)]
+pub struct ClaimIssue {
+    pub gift: GiftRow,
+    pub issue_id: i64,
+}
+
+#[derive(Debug, Clone)]
 pub struct ClaimOutcome {
     pub claim_id: i64,
     pub claim_uid: String,
-    pub issue_id: i64,
-    pub gift: GiftRow,
+    pub issues: Vec<ClaimIssue>,
 }
 
 #[derive(Debug, Clone)]
 pub struct RedeemOutcome {
     pub code_claim_id: i64,
-    pub issue_id: i64,
-    pub gift: GiftRow,
+    pub issues: Vec<ClaimIssue>,
 }
 
 /// A sealed code ready for storage: plaintext never enters this layer.
@@ -223,7 +224,7 @@ pub struct ActivityUpsert<'a> {
     pub code: &'a str,
     pub title: &'a str,
     pub description: &'a str,
-    pub gift_id: i64,
+    pub gift_ids: &'a [i64],
     pub task_ids: &'a [i64],
     pub starts_at: Option<i64>,
     pub ends_at: Option<i64>,
@@ -236,7 +237,7 @@ pub struct ActivityUpsert<'a> {
 }
 
 pub struct CodeBatchUpsert<'a> {
-    pub gift_id: i64,
+    pub gift_ids: &'a [i64],
     pub title: &'a str,
     pub memo: &'a str,
     pub expires_at: Option<i64>,
@@ -246,10 +247,10 @@ pub struct CodeBatchUpsert<'a> {
 
 const GIFT_COLS: &str = "id, code, kind, title, description, amount_micros, tokens, plan_code, valid_days, is_enabled, deleted_at, created_at, updated_at";
 const TASK_COLS: &str = "id, code, task_kind, params, title, description, is_enabled, deleted_at, created_at, updated_at";
-const ACTIVITY_COLS: &str = "id, code, title, description, gift_id, starts_at, ends_at, daily_limit, per_user_limit, total_limit, popup, is_enabled, deleted_at, created_at, updated_at";
+const ACTIVITY_COLS: &str = "id, code, title, description, starts_at, ends_at, daily_limit, per_user_limit, total_limit, popup, is_enabled, deleted_at, created_at, updated_at";
 const CARD_COLS: &str = "id, card_uid, user_id, gift_id, claim_id, title, tokens_total, tokens_used, valid_from, expires_at, revoked_at, created_at";
 const BATCH_COLS: &str =
-    "id, batch_uid, gift_id, title, memo, quantity, expires_at, is_active, created_by, created_at";
+    "id, batch_uid, title, memo, quantity, expires_at, is_active, created_by, created_at";
 const CODE_COLS: &str =
     "id, batch_id, code_hash, code_cipher, code_hint, max_uses, expires_at, is_active, created_at";
 const ISSUE_COLS: &str = "id, gift_id, user_id, activity_claim_id, code_claim_id, status, issued_ref, error, created_at, issued_at";
@@ -356,8 +357,11 @@ pub async fn soft_delete_gift(pool: &SqlitePool, id: i64, now: i64) -> Result<()
 /// A gift referenced by a live activity or a code batch is not removable.
 pub async fn gift_in_use(pool: &SqlitePool, id: i64) -> Result<bool, RewardError> {
     let used: i64 = sqlx::query_scalar(
-        "SELECT CASE WHEN EXISTS (SELECT 1 FROM activities WHERE gift_id = ? AND deleted_at IS NULL) \
-                     OR EXISTS (SELECT 1 FROM gift_code_batches WHERE gift_id = ?) THEN 1 ELSE 0 END",
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM activity_gifts ag \
+                                   JOIN activities a ON a.id = ag.activity_id \
+                                   WHERE ag.gift_id = ? AND a.deleted_at IS NULL) \
+                     OR EXISTS (SELECT 1 FROM gift_code_batch_gifts bgg WHERE bgg.gift_id = ?) \
+                THEN 1 ELSE 0 END",
     )
     .bind(id)
     .bind(id)
@@ -377,17 +381,24 @@ pub async fn get_gift(pool: &SqlitePool, id: i64) -> Result<Option<GiftRow>, Rew
 pub async fn list_gifts_admin(
     pool: &SqlitePool,
     q: Option<&str>,
+    kind: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<GiftRow>, i64), RewardError> {
     let like = q.map(|v| format!("%{}%", v.replace('%', "\\%").replace('_', "\\_")));
-    let cond = if like.is_some() {
-        "deleted_at IS NULL AND (code LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')"
-    } else {
-        "deleted_at IS NULL"
-    };
+    let mut clauses = vec!["deleted_at IS NULL"];
+    if kind.is_some() {
+        clauses.push("kind = ?");
+    }
+    if like.is_some() {
+        clauses.push("(code LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')");
+    }
+    let cond = clauses.join(" AND ");
     let total_sql = format!("SELECT COUNT(*) FROM gifts WHERE {cond}");
     let mut total_q = sqlx::query_scalar::<_, i64>(&total_sql);
+    if let Some(v) = kind {
+        total_q = total_q.bind(v);
+    }
     if let Some(v) = &like {
         total_q = total_q.bind(v).bind(v);
     }
@@ -395,6 +406,9 @@ pub async fn list_gifts_admin(
     let sql =
         format!("SELECT {GIFT_COLS} FROM gifts WHERE {cond} ORDER BY id DESC LIMIT ? OFFSET ?");
     let mut list_q = sqlx::query_as::<_, GiftRow>(&sql);
+    if let Some(v) = kind {
+        list_q = list_q.bind(v);
+    }
     if let Some(v) = &like {
         list_q = list_q.bind(v).bind(v);
     }
@@ -568,17 +582,24 @@ pub async fn get_task(pool: &SqlitePool, id: i64) -> Result<Option<TaskRow>, Rew
 pub async fn list_tasks_admin(
     pool: &SqlitePool,
     q: Option<&str>,
+    kind: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<TaskRow>, i64), RewardError> {
     let like = q.map(|v| format!("%{}%", v.replace('%', "\\%").replace('_', "\\_")));
-    let cond = if like.is_some() {
-        "deleted_at IS NULL AND (code LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')"
-    } else {
-        "deleted_at IS NULL"
-    };
+    let mut clauses = vec!["deleted_at IS NULL"];
+    if kind.is_some() {
+        clauses.push("task_kind = ?");
+    }
+    if like.is_some() {
+        clauses.push("(code LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')");
+    }
+    let cond = clauses.join(" AND ");
     let total_sql = format!("SELECT COUNT(*) FROM tasks WHERE {cond}");
     let mut total_q = sqlx::query_scalar::<_, i64>(&total_sql);
+    if let Some(v) = kind {
+        total_q = total_q.bind(v);
+    }
     if let Some(v) = &like {
         total_q = total_q.bind(v).bind(v);
     }
@@ -586,6 +607,9 @@ pub async fn list_tasks_admin(
     let sql =
         format!("SELECT {TASK_COLS} FROM tasks WHERE {cond} ORDER BY id DESC LIMIT ? OFFSET ?");
     let mut list_q = sqlx::query_as::<_, TaskRow>(&sql);
+    if let Some(v) = kind {
+        list_q = list_q.bind(v);
+    }
     if let Some(v) = &like {
         list_q = list_q.bind(v).bind(v);
     }
@@ -599,15 +623,19 @@ pub async fn create_activity(
     pool: &SqlitePool,
     input: &ActivityUpsert<'_>,
 ) -> Result<i64, RewardError> {
+    if input.gift_ids.is_empty() {
+        return Err(RewardError::InvalidParams(
+            "an activity needs at least one gift".into(),
+        ));
+    }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO activities (code, title, description, gift_id, starts_at, ends_at, daily_limit, per_user_limit, total_limit, popup, is_enabled, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO activities (code, title, description, starts_at, ends_at, daily_limit, per_user_limit, total_limit, popup, is_enabled, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(input.code)
     .bind(input.title)
     .bind(input.description)
-    .bind(input.gift_id)
     .bind(input.starts_at)
     .bind(input.ends_at)
     .bind(input.daily_limit)
@@ -620,6 +648,7 @@ pub async fn create_activity(
     .fetch_one(&mut *tx)
     .await
     .map_err(|e| if is_unique(&e) { RewardError::CodeConflict } else { RewardError::Sql(e) })?;
+    set_activity_gifts_tx(&mut tx, id, input.gift_ids).await?;
     set_activity_tasks_tx(&mut tx, id, input.task_ids).await?;
     tx.commit().await?;
     Ok(id)
@@ -630,14 +659,18 @@ pub async fn update_activity(
     id: i64,
     input: &ActivityUpsert<'_>,
 ) -> Result<(), RewardError> {
+    if input.gift_ids.is_empty() {
+        return Err(RewardError::InvalidParams(
+            "an activity needs at least one gift".into(),
+        ));
+    }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let n = sqlx::query(
-        "UPDATE activities SET title = ?, description = ?, gift_id = ?, starts_at = ?, ends_at = ?, daily_limit = ?, per_user_limit = ?, total_limit = ?, popup = ?, is_enabled = ?, updated_at = ? \
+        "UPDATE activities SET title = ?, description = ?, starts_at = ?, ends_at = ?, daily_limit = ?, per_user_limit = ?, total_limit = ?, popup = ?, is_enabled = ?, updated_at = ? \
          WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(input.title)
     .bind(input.description)
-    .bind(input.gift_id)
     .bind(input.starts_at)
     .bind(input.ends_at)
     .bind(input.daily_limit)
@@ -653,6 +686,7 @@ pub async fn update_activity(
     if n == 0 {
         return Err(RewardError::NotFound);
     }
+    set_activity_gifts_tx(&mut tx, id, input.gift_ids).await?;
     set_activity_tasks_tx(&mut tx, id, input.task_ids).await?;
     tx.commit().await?;
     Ok(())
@@ -706,17 +740,26 @@ pub async fn get_activity(pool: &SqlitePool, id: i64) -> Result<Option<ActivityR
 pub async fn list_activities_admin(
     pool: &SqlitePool,
     q: Option<&str>,
+    gift_id: Option<i64>,
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<ActivityRow>, i64), RewardError> {
     let like = q.map(|v| format!("%{}%", v.replace('%', "\\%").replace('_', "\\_")));
-    let cond = if like.is_some() {
-        "deleted_at IS NULL AND (code LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')"
-    } else {
-        "deleted_at IS NULL"
-    };
+    let mut clauses = vec!["deleted_at IS NULL"];
+    if gift_id.is_some() {
+        clauses.push(
+            "EXISTS (SELECT 1 FROM activity_gifts ag WHERE ag.activity_id = activities.id AND ag.gift_id = ?)",
+        );
+    }
+    if like.is_some() {
+        clauses.push("(code LIKE ? ESCAPE '\\' OR title LIKE ? ESCAPE '\\')");
+    }
+    let cond = clauses.join(" AND ");
     let total_sql = format!("SELECT COUNT(*) FROM activities WHERE {cond}");
     let mut total_q = sqlx::query_scalar::<_, i64>(&total_sql);
+    if let Some(v) = gift_id {
+        total_q = total_q.bind(v);
+    }
     if let Some(v) = &like {
         total_q = total_q.bind(v).bind(v);
     }
@@ -725,6 +768,9 @@ pub async fn list_activities_admin(
         "SELECT {ACTIVITY_COLS} FROM activities WHERE {cond} ORDER BY id DESC LIMIT ? OFFSET ?"
     );
     let mut list_q = sqlx::query_as::<_, ActivityRow>(&sql);
+    if let Some(v) = gift_id {
+        list_q = list_q.bind(v);
+    }
     if let Some(v) = &like {
         list_q = list_q.bind(v).bind(v);
     }
@@ -732,8 +778,8 @@ pub async fn list_activities_admin(
     Ok((rows, total))
 }
 
-/// Visible activities at `now`: enabled, undeleted, in window, and the gift is
-/// enabled. Ordered by id.
+/// Visible activities at `now`: enabled, undeleted, in window, and every linked
+/// gift is enabled. Ordered by id.
 pub async fn list_activities_user(
     pool: &SqlitePool,
     now: i64,
@@ -743,7 +789,11 @@ pub async fn list_activities_user(
          WHERE a.is_enabled = 1 AND a.deleted_at IS NULL \
            AND (a.starts_at IS NULL OR a.starts_at <= ?) \
            AND (a.ends_at IS NULL OR a.ends_at >= ?) \
-           AND EXISTS (SELECT 1 FROM gifts g WHERE g.id = a.gift_id AND g.is_enabled = 1 AND g.deleted_at IS NULL) \
+           AND EXISTS (SELECT 1 FROM activity_gifts ag WHERE ag.activity_id = a.id) \
+           AND NOT EXISTS (SELECT 1 FROM activity_gifts ag \
+                           JOIN gifts g ON g.id = ag.gift_id \
+                           WHERE ag.activity_id = a.id \
+                             AND (g.is_enabled = 0 OR g.deleted_at IS NOT NULL)) \
          ORDER BY a.id DESC"
     );
     Ok(sqlx::query_as::<_, ActivityRow>(&sql)
@@ -765,6 +815,18 @@ pub async fn activity_task_ids(
     .await?)
 }
 
+pub async fn activity_gift_ids(
+    pool: &SqlitePool,
+    activity_id: i64,
+) -> Result<Vec<i64>, RewardError> {
+    Ok(sqlx::query_scalar(
+        "SELECT gift_id FROM activity_gifts WHERE activity_id = ? ORDER BY gift_id",
+    )
+    .bind(activity_id)
+    .fetch_all(pool)
+    .await?)
+}
+
 pub async fn all_activity_tasks(pool: &SqlitePool) -> Result<HashMap<i64, Vec<i64>>, RewardError> {
     let rows = sqlx::query(
         "SELECT activity_id, task_id FROM activity_tasks ORDER BY activity_id, task_id",
@@ -778,6 +840,48 @@ pub async fn all_activity_tasks(pool: &SqlitePool) -> Result<HashMap<i64, Vec<i6
             .push(r.get("task_id"));
     }
     Ok(out)
+}
+
+pub async fn all_activity_gifts(pool: &SqlitePool) -> Result<HashMap<i64, Vec<i64>>, RewardError> {
+    let rows = sqlx::query(
+        "SELECT activity_id, gift_id FROM activity_gifts ORDER BY activity_id, gift_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut out: HashMap<i64, Vec<i64>> = HashMap::new();
+    for r in rows {
+        out.entry(r.get::<i64, _>("activity_id"))
+            .or_default()
+            .push(r.get("gift_id"));
+    }
+    Ok(out)
+}
+
+async fn set_activity_gifts_tx(
+    conn: &mut SqliteConnection,
+    activity_id: i64,
+    gift_ids: &[i64],
+) -> Result<(), RewardError> {
+    sqlx::query("DELETE FROM activity_gifts WHERE activity_id = ?")
+        .bind(activity_id)
+        .execute(&mut *conn)
+        .await?;
+    if gift_ids.is_empty() {
+        return Ok(());
+    }
+    let mut sql = String::from("INSERT INTO activity_gifts (activity_id, gift_id) VALUES ");
+    for n in 0..gift_ids.len() {
+        if n > 0 {
+            sql.push(',');
+        }
+        sql.push_str("(?, ?)");
+    }
+    let mut q = sqlx::query(&sql);
+    for id in gift_ids {
+        q = q.bind(activity_id).bind(id);
+    }
+    q.execute(&mut *conn).await?;
+    Ok(())
 }
 
 async fn set_activity_tasks_tx(
@@ -809,20 +913,26 @@ async fn set_activity_tasks_tx(
 
 // ─── Claims ──────────────────────────────────────────────────────────────────
 
-/// Claim an activity inside the caller's transaction. The gift issue row is
-/// inserted as `pending`; the caller fulfills then marks it issued. Any error
-/// rolls the whole transaction back, so no claim survives a failed fulfillment.
+/// Claim an activity inside the caller's transaction. One pending `gift_issues`
+/// row is inserted per gift; the caller fulfills then marks each issued. Any
+/// error rolls the whole transaction back, so no claim survives a failed
+/// fulfillment.
 #[allow(clippy::too_many_arguments)]
 pub async fn claim_activity_tx(
     conn: &mut SqliteConnection,
     user_id: &str,
     activity: &ActivityRow,
-    gift: &GiftRow,
+    gifts: &[GiftRow],
     evidence: &Value,
     day_start: i64,
     day_end: i64,
     now: i64,
 ) -> Result<ClaimOutcome, RewardError> {
+    if gifts.is_empty() {
+        return Err(RewardError::InvalidParams(
+            "an activity needs at least one gift".into(),
+        ));
+    }
     if let Some(limit) = activity.total_limit {
         let count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM activity_claims WHERE activity_id = ?")
@@ -860,59 +970,78 @@ pub async fn claim_activity_tx(
             return Err(RewardError::DailyLimitReached);
         }
     }
-    // Reuse an unfinished issue from a previous attempt (same user + activity).
-    let pending: Option<(i64, String, i64)> = sqlx::query_as(
-        "SELECT c.id, c.claim_uid, i.id FROM activity_claims c \
+    // Reuse an unfinished claim from a previous attempt (same user + activity).
+    let pending: Option<(i64, String)> = sqlx::query_as(
+        "SELECT c.id, c.claim_uid FROM activity_claims c \
          JOIN gift_issues i ON i.activity_claim_id = c.id \
          WHERE c.user_id = ? AND c.activity_id = ? AND i.status IN ('pending', 'failed') \
-         ORDER BY i.id DESC LIMIT 1",
+         ORDER BY c.id DESC LIMIT 1",
     )
     .bind(user_id)
     .bind(activity.id)
     .fetch_optional(&mut *conn)
     .await?;
-    if let Some((claim_id, claim_uid, issue_id)) = pending {
-        return Ok(ClaimOutcome {
-            claim_id,
-            claim_uid,
-            issue_id,
+    let (claim_id, claim_uid) = match pending {
+        Some((claim_id, claim_uid)) => (claim_id, claim_uid),
+        None => {
+            let claim_uid = format!("ac_{}", uuid::Uuid::now_v7().simple());
+            let claim_id: i64 = sqlx::query_scalar(
+                "INSERT INTO activity_claims (claim_uid, user_id, activity_id, evidence, claimed_at) \
+                 VALUES (?, ?, ?, ?, ?) RETURNING id",
+            )
+            .bind(&claim_uid)
+            .bind(user_id)
+            .bind(activity.id)
+            .bind(evidence.to_string())
+            .bind(now)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| {
+                if is_unique(&e) {
+                    RewardError::AlreadyClaimed
+                } else {
+                    RewardError::Sql(e)
+                }
+            })?;
+            (claim_id, claim_uid)
+        }
+    };
+    let mut issues = Vec::with_capacity(gifts.len());
+    for gift in gifts {
+        let existing: Option<(i64, String)> = sqlx::query_as(
+            "SELECT id, status FROM gift_issues \
+             WHERE activity_claim_id = ? AND gift_id = ? ORDER BY id DESC LIMIT 1",
+        )
+        .bind(claim_id)
+        .bind(gift.id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let issue_id = match existing {
+            Some((_, status)) if status == "issued" => continue,
+            Some((id, _)) => id,
+            None => sqlx::query_scalar(
+                "INSERT INTO gift_issues (gift_id, user_id, activity_claim_id, status, created_at) \
+                 VALUES (?, ?, ?, 'pending', ?) RETURNING id",
+            )
+            .bind(gift.id)
+            .bind(user_id)
+            .bind(claim_id)
+            .bind(now)
+            .fetch_one(&mut *conn)
+            .await?,
+        };
+        issues.push(ClaimIssue {
             gift: gift.clone(),
+            issue_id,
         });
     }
-    let claim_uid = format!("ac_{}", uuid::Uuid::now_v7().simple());
-    let claim_id: i64 = sqlx::query_scalar(
-        "INSERT INTO activity_claims (claim_uid, user_id, activity_id, evidence, claimed_at) \
-         VALUES (?, ?, ?, ?, ?) RETURNING id",
-    )
-    .bind(&claim_uid)
-    .bind(user_id)
-    .bind(activity.id)
-    .bind(evidence.to_string())
-    .bind(now)
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(|e| {
-        if is_unique(&e) {
-            RewardError::AlreadyClaimed
-        } else {
-            RewardError::Sql(e)
-        }
-    })?;
-    let issue_id: i64 = sqlx::query_scalar(
-        "INSERT INTO gift_issues (gift_id, user_id, activity_claim_id, status, created_at) \
-         VALUES (?, ?, ?, 'pending', ?) RETURNING id",
-    )
-    .bind(gift.id)
-    .bind(user_id)
-    .bind(claim_id)
-    .bind(now)
-    .fetch_one(&mut *conn)
-    .await?;
+    if issues.is_empty() {
+        return Err(RewardError::AlreadyClaimed);
+    }
     Ok(ClaimOutcome {
         claim_id,
         claim_uid,
-        issue_id,
-        gift: gift.clone(),
+        issues,
     })
 }
 
@@ -924,7 +1053,7 @@ pub async fn mark_issue_issued_tx(
 ) -> Result<(), RewardError> {
     let n = sqlx::query(
         "UPDATE gift_issues SET status = 'issued', issued_ref = ?, issued_at = ?, error = '' \
-         WHERE id = ? AND status = 'pending'",
+         WHERE id = ? AND status IN ('pending', 'failed')",
     )
     .bind(issued_ref)
     .bind(now)
@@ -1060,6 +1189,55 @@ pub fn next_reset_at(now: i64, offset_minutes: i64) -> i64 {
 
 // ─── Gift codes ──────────────────────────────────────────────────────────────
 
+pub async fn code_batch_gift_ids(
+    pool: &SqlitePool,
+    batch_id: i64,
+) -> Result<Vec<i64>, RewardError> {
+    Ok(sqlx::query_scalar(
+        "SELECT gift_id FROM gift_code_batch_gifts WHERE batch_id = ? ORDER BY gift_id",
+    )
+    .bind(batch_id)
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn code_batch_gift_ids_tx(
+    conn: &mut SqliteConnection,
+    batch_id: i64,
+) -> Result<Vec<i64>, RewardError> {
+    Ok(sqlx::query_scalar(
+        "SELECT gift_id FROM gift_code_batch_gifts WHERE batch_id = ? ORDER BY gift_id",
+    )
+    .bind(batch_id)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+async fn set_batch_gifts_tx(
+    conn: &mut SqliteConnection,
+    batch_id: i64,
+    gift_ids: &[i64],
+) -> Result<(), RewardError> {
+    if gift_ids.is_empty() {
+        return Err(RewardError::InvalidParams(
+            "a code batch needs at least one gift".into(),
+        ));
+    }
+    let mut sql = String::from("INSERT INTO gift_code_batch_gifts (batch_id, gift_id) VALUES ");
+    for n in 0..gift_ids.len() {
+        if n > 0 {
+            sql.push(',');
+        }
+        sql.push_str("(?, ?)");
+    }
+    let mut q = sqlx::query(&sql);
+    for id in gift_ids {
+        q = q.bind(batch_id).bind(id);
+    }
+    q.execute(&mut *conn).await?;
+    Ok(())
+}
+
 pub async fn create_code_batch_tx(
     conn: &mut SqliteConnection,
     input: &CodeBatchUpsert<'_>,
@@ -1068,13 +1246,17 @@ pub async fn create_code_batch_tx(
     if codes.is_empty() {
         return Err(RewardError::InvalidParams("codes cannot be empty".into()));
     }
+    if input.gift_ids.is_empty() {
+        return Err(RewardError::InvalidParams(
+            "a code batch needs at least one gift".into(),
+        ));
+    }
     let batch_uid = format!("gcb_{}", uuid::Uuid::now_v7().simple());
     let batch_id: i64 = sqlx::query_scalar(
-        "INSERT INTO gift_code_batches (batch_uid, gift_id, title, memo, quantity, expires_at, is_active, created_by, created_at) \
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?) RETURNING id",
+        "INSERT INTO gift_code_batches (batch_uid, title, memo, quantity, expires_at, is_active, created_by, created_at) \
+         VALUES (?, ?, ?, ?, ?, 1, ?, ?) RETURNING id",
     )
     .bind(&batch_uid)
-    .bind(input.gift_id)
     .bind(input.title)
     .bind(input.memo)
     .bind(codes.len() as i64)
@@ -1083,6 +1265,7 @@ pub async fn create_code_batch_tx(
     .bind(input.now)
     .fetch_one(&mut *conn)
     .await?;
+    set_batch_gifts_tx(conn, batch_id, input.gift_ids).await?;
     let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
         "INSERT INTO gift_codes (batch_id, code_hash, code_cipher, code_hint, max_uses, expires_at, is_active, created_at) ",
     );
@@ -1109,17 +1292,26 @@ pub async fn create_code_batch_tx(
 pub async fn list_code_batches_admin(
     pool: &SqlitePool,
     q: Option<&str>,
+    is_active: Option<bool>,
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<GiftCodeBatchRow>, i64), RewardError> {
     let like = q.map(|v| format!("%{}%", v.replace('%', "\\%").replace('_', "\\_")));
-    let cond = if like.is_some() {
-        "title LIKE ? ESCAPE '\\' OR memo LIKE ? ESCAPE '\\' OR batch_uid LIKE ? ESCAPE '\\'"
-    } else {
-        "1 = 1"
-    };
+    let mut clauses = vec!["1 = 1"];
+    if is_active.is_some() {
+        clauses.push("is_active = ?");
+    }
+    if like.is_some() {
+        clauses.push(
+            "(title LIKE ? ESCAPE '\\' OR memo LIKE ? ESCAPE '\\' OR batch_uid LIKE ? ESCAPE '\\')",
+        );
+    }
+    let cond = clauses.join(" AND ");
     let total_sql = format!("SELECT COUNT(*) FROM gift_code_batches WHERE {cond}");
     let mut total_q = sqlx::query_scalar::<_, i64>(&total_sql);
+    if let Some(v) = is_active {
+        total_q = total_q.bind(i64::from(v));
+    }
     if let Some(v) = &like {
         total_q = total_q.bind(v).bind(v).bind(v);
     }
@@ -1128,6 +1320,9 @@ pub async fn list_code_batches_admin(
         "SELECT {BATCH_COLS} FROM gift_code_batches WHERE {cond} ORDER BY id DESC LIMIT ? OFFSET ?"
     );
     let mut list_q = sqlx::query_as::<_, GiftCodeBatchRow>(&sql);
+    if let Some(v) = is_active {
+        list_q = list_q.bind(i64::from(v));
+    }
     if let Some(v) = &like {
         list_q = list_q.bind(v).bind(v).bind(v);
     }
@@ -1245,7 +1440,7 @@ pub async fn list_code_claims(
         .fetch_one(pool)
         .await?;
     let rows = sqlx::query_as::<_, GiftCodeClaimRow>(
-        "SELECT id, code_id, user_id, gift_id, redeemed_at FROM gift_code_claims \
+        "SELECT id, code_id, user_id, redeemed_at FROM gift_code_claims \
          WHERE code_id = ? ORDER BY id ASC LIMIT ? OFFSET ?",
     )
     .bind(code_id)
@@ -1266,7 +1461,7 @@ pub async fn redeem_code_tx(
 ) -> Result<RedeemOutcome, RewardError> {
     let row = sqlx::query(
         "SELECT c.id AS code_id, c.max_uses, c.expires_at AS code_expires, c.is_active AS code_active, \
-                b.id AS batch_id, b.gift_id, b.is_active AS batch_active \
+                b.id AS batch_id, b.is_active AS batch_active \
          FROM gift_codes c JOIN gift_code_batches b ON b.id = c.batch_id \
          WHERE c.code_hash = ?",
     )
@@ -1277,7 +1472,7 @@ pub async fn redeem_code_tx(
         return Err(RewardError::NotFound);
     };
     let code_id: i64 = row.get("code_id");
-    let gift_id: i64 = row.get("gift_id");
+    let batch_id: i64 = row.get("batch_id");
     let max_uses: i64 = row.get("max_uses");
     let code_expires: Option<i64> = row.get("code_expires");
     let code_active: i64 = row.get("code_active");
@@ -1304,15 +1499,25 @@ pub async fn redeem_code_tx(
     if used >= max_uses {
         return Err(RewardError::CodeUsed);
     }
-    let gift = get_gift_tx(&mut *conn, gift_id)
-        .await?
-        .ok_or(RewardError::NotFound)?;
+    let gift_ids = code_batch_gift_ids_tx(&mut *conn, batch_id).await?;
+    if gift_ids.is_empty() {
+        return Err(RewardError::InvalidParams(
+            "a code batch needs at least one gift".into(),
+        ));
+    }
+    let mut gifts = Vec::with_capacity(gift_ids.len());
+    for gift_id in &gift_ids {
+        gifts.push(
+            get_gift_tx(&mut *conn, *gift_id)
+                .await?
+                .ok_or(RewardError::NotFound)?,
+        );
+    }
     let claim_id: i64 = sqlx::query_scalar(
-        "INSERT INTO gift_code_claims (code_id, user_id, gift_id, redeemed_at) VALUES (?, ?, ?, ?) RETURNING id",
+        "INSERT INTO gift_code_claims (code_id, user_id, redeemed_at) VALUES (?, ?, ?) RETURNING id",
     )
     .bind(code_id)
     .bind(user_id)
-    .bind(gift_id)
     .bind(now)
     .fetch_one(&mut *conn)
     .await
@@ -1323,20 +1528,23 @@ pub async fn redeem_code_tx(
             RewardError::Sql(e)
         }
     })?;
-    let issue_id: i64 = sqlx::query_scalar(
-        "INSERT INTO gift_issues (gift_id, user_id, code_claim_id, status, created_at) \
-         VALUES (?, ?, ?, 'pending', ?) RETURNING id",
-    )
-    .bind(gift_id)
-    .bind(user_id)
-    .bind(claim_id)
-    .bind(now)
-    .fetch_one(&mut *conn)
-    .await?;
+    let mut issues = Vec::with_capacity(gifts.len());
+    for gift in gifts {
+        let issue_id: i64 = sqlx::query_scalar(
+            "INSERT INTO gift_issues (gift_id, user_id, code_claim_id, status, created_at) \
+             VALUES (?, ?, ?, 'pending', ?) RETURNING id",
+        )
+        .bind(gift.id)
+        .bind(user_id)
+        .bind(claim_id)
+        .bind(now)
+        .fetch_one(&mut *conn)
+        .await?;
+        issues.push(ClaimIssue { gift, issue_id });
+    }
     Ok(RedeemOutcome {
         code_claim_id: claim_id,
-        issue_id,
-        gift,
+        issues,
     })
 }
 
@@ -1383,26 +1591,14 @@ pub async fn code_batch_unredeemed(pool: &SqlitePool, batch_id: i64) -> Result<i
         "SELECT COALESCE(SUM((c.max_uses - \
              (SELECT COUNT(*) FROM gift_code_claims cl WHERE cl.code_id = c.id)) * g.amount_micros), 0) \
          FROM gift_codes c \
-         JOIN gift_code_batches b ON b.id = c.batch_id \
-         JOIN gifts g ON g.id = b.gift_id \
+         JOIN gift_code_batch_gifts bg ON bg.batch_id = c.batch_id \
+         JOIN gifts g ON g.id = bg.gift_id \
          WHERE c.batch_id = ? AND c.is_active = 1 AND g.kind = 'balance' AND g.amount_micros IS NOT NULL",
     )
     .bind(batch_id)
     .fetch_one(pool)
     .await?;
     Ok(outstanding)
-}
-
-pub async fn batch_gift_kind(
-    pool: &SqlitePool,
-    batch_id: i64,
-) -> Result<Option<String>, RewardError> {
-    Ok(sqlx::query_scalar(
-        "SELECT g.kind FROM gift_code_batches b JOIN gifts g ON g.id = b.gift_id WHERE b.id = ?",
-    )
-    .bind(batch_id)
-    .fetch_optional(pool)
-    .await?)
 }
 
 // ─── Quota cards ─────────────────────────────────────────────────────────────
@@ -1745,7 +1941,7 @@ mod tests {
                 code: "a1",
                 title: "A",
                 description: "",
-                gift_id: gift,
+                gift_ids: &[gift],
                 task_ids: &[task],
                 starts_at: None,
                 ends_at: None,
@@ -1766,7 +1962,7 @@ mod tests {
             &mut tx,
             "u1",
             &act,
-            &g,
+            std::slice::from_ref(&g),
             &serde_json::json!({"ok": true}),
             0,
             86_400,
@@ -1779,7 +1975,7 @@ mod tests {
             "u1",
             &g,
             Some(out.claim_id),
-            out.issue_id,
+            out.issues[0].issue_id,
             &[(7, "m7".into())],
             2000,
         )
@@ -1793,7 +1989,7 @@ mod tests {
             &mut tx,
             "u1",
             &act,
-            &g,
+            std::slice::from_ref(&g),
             &serde_json::json!({}),
             0,
             86_400,
@@ -1834,7 +2030,7 @@ mod tests {
         create_code_batch_tx(
             &mut tx,
             &CodeBatchUpsert {
-                gift_id: gift,
+                gift_ids: &[gift],
                 title: "batch",
                 memo: "",
                 expires_at: Some(3000),
@@ -1848,7 +2044,7 @@ mod tests {
         tx.commit().await.unwrap();
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         let out = redeem_code_tx(&mut tx, "u1", "hash-1", 2000).await.unwrap();
-        assert_eq!(out.gift.kind, "balance");
+        assert_eq!(out.issues[0].gift.kind, "balance");
         tx.commit().await.unwrap();
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         assert!(matches!(

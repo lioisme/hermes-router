@@ -73,7 +73,8 @@ async fn price_book_columns_present_and_purchase_prices_retired() {
     // PROMOTION_V1(2026-12-13):营销四抽象 + 礼品/码批次 + 发放单 ⇒ 30→31。
     // PROMOTION_V1 session:user_sessions + 逐会话吊销 ⇒ 31→32。
     // ARCHIVE_ADMIN_V1(T7):归档文件 checksum/伴生路径 ⇒ 32→33。
-    assert_eq!(db_init::SCHEMA_GENERATION, 33);
+    // MULTI_GIFT_V1:活动/兑换码批次多礼品 + 逐礼品发放 ⇒ 33→34。
+    assert_eq!(db_init::SCHEMA_GENERATION, 34);
 }
 
 #[tokio::test]
