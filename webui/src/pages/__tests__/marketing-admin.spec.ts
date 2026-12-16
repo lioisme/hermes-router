@@ -136,7 +136,7 @@ vi.mock('@/api', async (importOriginal) => {
       revealCode: vi.fn(async () => ({ code: 'CODE-PLAIN-AAAA', hint: 'AAAA…' })),
       codeClaims: vi.fn(async () => ({
         object: 'list',
-        data: [{ id: 1, user_id: 'u-alice', gift_id: 1, redeemed_at: '2026-12-02T00:00:00Z' }],
+        data: [{ id: 1, user_id: 'u-alice', username: 'alice', gift_id: 1, redeemed_at: '2026-12-02T00:00:00Z' }],
         total: 1,
         page: 1,
         page_size: 20,
@@ -186,7 +186,8 @@ function plaintextWith(fragment: string): HTMLInputElement | undefined {
 }
 
 function dialogEl(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('[role="dialog"]')
+  // Teleported dialogs stay mounted after close; the last one is the active one.
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1) ?? null
 }
 
 function setInput(el: HTMLElement | null, value: string) {
@@ -343,7 +344,7 @@ describe('MarketingAdminPage four abstractions', () => {
     document.querySelector<HTMLElement>('[data-testid="code-item-claims-11"]')!.click()
     await flushPromises()
     expect(rewardsApi.codeClaims).toHaveBeenCalledWith(11, 1, 20)
-    expect(document.body.textContent).toContain('u-alice')
+    expect(document.body.textContent).toContain('alice')
     w.unmount()
   }, 60_000)
 

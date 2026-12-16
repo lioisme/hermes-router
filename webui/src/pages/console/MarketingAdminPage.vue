@@ -1683,7 +1683,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                 <TableCell :class="COL.name.cls"><span class="font-mono text-xs">{{ item.code_hint }}</span></TableCell>
                 <TableCell :class="COL.num.cls">{{ formatNumber(item.redeemed) }} / {{ formatNumber(item.max_uses) }}</TableCell>
                 <TableCell :class="COL.date.cls">{{ item.expires_at ? formatDateOnly(item.expires_at) : t('marketing.noExpiry') }}</TableCell>
-                <TableCell :class="COL.badge.cls">
+                <TableCell :class="COL.state.cls">
                   <Badge :variant="item.is_active ? 'default' : 'secondary'">{{ item.is_active ? t('marketing.enabled') : t('marketing.disabled') }}</Badge>
                 </TableCell>
                 <TableCell :class="COL.action.cls">

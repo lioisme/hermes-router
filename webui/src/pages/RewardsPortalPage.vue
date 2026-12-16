@@ -38,6 +38,7 @@ import {
   StackTable,
   StatCards,
   TablePanelSkeleton,
+  TruncatedText,
 } from '@/lib/components'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
