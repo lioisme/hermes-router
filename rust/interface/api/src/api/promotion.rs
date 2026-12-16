@@ -1281,7 +1281,10 @@ async fn list_issues(
     // User-facing gift identity: a numeric primary key is an internal detail.
     let mut gifts: HashMap<i64, (String, String)> = HashMap::new();
     for id in rows.iter().map(|row| row.gift_id).collect::<HashSet<_>>() {
-        if let Some(gift) = hermes_router_reward::get_gift(&app.pool, id).await.promotion()? {
+        if let Some(gift) = hermes_router_reward::get_gift(&app.pool, id)
+            .await
+            .promotion()?
+        {
             gifts.insert(id, (gift.title, gift.code));
         }
     }
