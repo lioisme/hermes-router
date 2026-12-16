@@ -1,5 +1,18 @@
 import { expect, test } from '@playwright/test'
-import { collectConsoleErrors, env, gotoApp, loginAs, publicConfig } from '../fixtures/helpers'
+import { collectConsoleErrors, env, gotoApp, loginAs, publicConfig, waitMailCode } from '../fixtures/helpers'
+
+/**
+ * Registration may be two-step while j02 holds `email_verification_enabled`
+ * true (cross-file parallel settings). Finish the OTP step when it appears so
+ * invite journeys do not depend on j02's timing.
+ */
+async function completeEmailVerification(page: import('@playwright/test').Page, email: string): Promise<void> {
+  const otp = page.locator('[data-input-otp]')
+  if (!await otp.isVisible({ timeout: 1_500 }).catch(() => false)) return
+  const code = await waitMailCode(page, email)
+  await otp.fill(code)
+  await page.getByTestId('register-verify-submit').click()
+}
 
 /**
  * RUTHENIUM_V1 D12(业主要求⑨「专业的邀请机制」)· admin lane(可切匿名)。
@@ -50,12 +63,16 @@ test.describe('J26 邀请机制', () => {
     await page.context().clearCookies()
     await page.goto(`${env.base}/invite/${encodeURIComponent(code)}`)
     await expect(page.locator('#reg-username')).toBeVisible()
-    await page.locator('#reg-username').fill('j26inv')
-    await page.locator('#reg-email').fill('j26inv@example.com')
+    const tag = Date.now().toString(36).slice(-6)
+    const inviteUser = `i${tag}`
+    const inviteEmail = `${inviteUser}@example.com`
+    await page.locator('#reg-username').fill(inviteUser)
+    await page.locator('#reg-email').fill(inviteEmail)
     await page.locator('#reg-password').fill('Passw0rd123')
     await page.locator('#reg-confirm').fill('Passw0rd123')
     await expect(page.locator('#reg-invite')).toHaveValue(code)
     await page.getByRole('button', { name: /创建|注册/ }).first().click()
+    await completeEmailVerification(page, inviteEmail)
     // 注册写库 + 自动登录 + 首帧;满载矩阵下 15s 会误杀(实测 28s)。
     await expect(page).toHaveURL(/\/usage$/, { timeout: 30_000 })
 
@@ -68,7 +85,7 @@ test.describe('J26 邀请机制', () => {
     await expect(page).toHaveURL(/\/console\/users\?view=invites$/,
       `旧书签必须落到台账（识别/邀请均为视图镜像）,实到 ${page.url()}`, { timeout: 15_000 })
     expect(await page.getByRole('button', { name: /生成邀请码/ }).count(), '铸码钮必须退役').toBe(0)
-    await expect(page.getByText('j26inv').first(), '受邀行必须在台账出现').toBeVisible()
+    await expect(page.getByText(inviteUser).first(), '受邀行必须在台账出现').toBeVisible()
     await expect(page.getByText(env.users.admin).first(), '邀请人 = 码的主人').toBeVisible()
 
     expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)
@@ -125,8 +142,11 @@ test.describe('J26 邀请机制', () => {
     })
     await page.context().clearCookies()
     await page.goto(`${env.base}/register?invite=ZZZZZ-ZZZZZ-ZZZZZ-ZZZZZ`)
-    await page.locator('#reg-username').fill('j26bad')
-    await page.locator('#reg-email').fill('j26bad@example.com')
+    const tag = Date.now().toString(36).slice(-6)
+    const badUser = `b${tag}`
+    const badEmail = `${badUser}@example.com`
+    await page.locator('#reg-username').fill(badUser)
+    await page.locator('#reg-email').fill(badEmail)
     await page.locator('#reg-password').fill('Passw0rd123')
     await page.locator('#reg-confirm').fill('Passw0rd123')
     await page.getByRole('button', { name: /创建|注册/ }).first().click()
@@ -140,6 +160,7 @@ test.describe('J26 邀请机制', () => {
     // (若残留半行,这里必然是 409 username_taken)
     await page.locator('#reg-invite').fill('')
     await page.getByRole('button', { name: /创建|注册/ }).first().click()
+    await completeEmailVerification(page, badEmail)
     await expect(page).toHaveURL(/\/usage$/, { timeout: 20_000 })
   })
 })
