@@ -12,6 +12,7 @@ const apiMock = vi.hoisted(() => ({
   providerInstancesApi: {
     list: vi.fn(),
     drivers: vi.fn(),
+    driverCatalog: vi.fn(),
     instanceModels: vi.fn(),
     batchInstanceModels: vi.fn(),
     instanceModelReferences: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock('@/oauth/composables/useOAuthIdentities', () => ({ useOAuthIdentities: (
 vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => ({ ask: askMock }) }))
 vi.mock('@/lib/notify', () => ({
   notifyError: vi.fn(),
+  notifyFromApiError: vi.fn(),
   notifySuccess: vi.fn(),
   notifyWarn: vi.fn(),
   notifyErrorText: vi.fn(),
@@ -78,6 +80,11 @@ beforeEach(() => {
   apiMock.providerInstancesApi.drivers.mockResolvedValue([
     { name: 'custom', capabilities: { list_models: true, query_balance: false }, catalog_source: 'endpoint' },
   ])
+  apiMock.providerInstancesApi.driverCatalog.mockResolvedValue({
+    drivers: [{ name: 'custom', capabilities: { list_models: true, query_balance: false }, catalog_source: 'endpoint' }],
+    total: 1,
+    unlinked_drivers: [],
+  })
   // FERMIUM_V1 D5:平台模型同档信封(q + 服务端分页)
   apiMock.providerInstancesApi.instanceModels.mockResolvedValue({
     instance_models: [model],
@@ -218,6 +225,11 @@ describe('ModelSyncCard(模型数据同步器;批5 U5-1 令⑦ → UNTRISEPTIUM 
 describe('UpstreamModelsPanel 目录能力位 (FERMIUM_V1 D2/D3)', () => {
   async function mountWithDriver(driver: Record<string, unknown>, preview: Record<string, unknown>) {
     apiMock.providerInstancesApi.drivers.mockResolvedValue([driver])
+    apiMock.providerInstancesApi.driverCatalog.mockResolvedValue({
+      drivers: [driver],
+      total: 1,
+      unlinked_drivers: [],
+    })
     apiMock.providerInstancesApi.list.mockResolvedValue({
       provider_instances: [{ ...instance, driver_name: driver.name }],
       total: 1,

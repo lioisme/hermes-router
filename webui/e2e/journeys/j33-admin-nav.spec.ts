@@ -52,9 +52,9 @@ test.describe('NICKEL D1/D7 管理导航', () => {
     // 展开侧栏验证:一级条目集齐且**零**「管理总览」条目(redirect 不上栏)
     await page.locator('[data-sidebar="trigger"]').click()
     const menu = '[data-sidebar="menu-button"]'
-    // WO-153 令③/④:商贸宿主退役,兑换码 = 独立一级条目(`/console/redeem-codes`;
-    // 旧 `/console/commerce*` 仅书签 redirect,不上栏)。
-    for (const href of ['/console/models', '/console/redeem-codes', '/console/usage', '/console/users', '/console/settings']) {
+    // 2026-12-13 营销合并:礼品/任务/活动/兑换码 = 同一「营销管理」一级条目
+    // (旧 `/console/redeem-codes` 与 `/console/commerce*` 仅书签 redirect,不上栏)。
+    for (const href of ['/console/models', '/console/marketing', '/console/usage', '/console/users', '/console/settings']) {
       await expect(page.locator(`${menu}[href="${href}"]`), `侧栏一级条目 ${href} 必须在位`).toHaveCount(1)
     }
     // RADIUM_V1 D3(令②⑤):提供商管理 = 一级条目(卡片网格 → 三面)

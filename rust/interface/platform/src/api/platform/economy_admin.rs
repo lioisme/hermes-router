@@ -55,16 +55,6 @@ const MINT_DUAL_APPROVAL_THRESHOLD_MICROS: i64 =
 /// |净额| 合计;越界 400 `mint_daily_cap_exceeded`。
 const MINT_DAILY_CAP_MICROS: i64 = 10_000_000 * hermes_core_primitives::money::MICROS_PER_USD;
 
-/// 平台备付不足的统一呈现:自主发放(铸造/调账/铸币批准)由复式账本的平台
-/// 权益科目承担；触及透支下限 = 拒绝发放(422,`platform_insufficient_backing`)，
-/// 由管理端注资或调下限后重试。刚性负债(充值/分成/退回)不走此错误。
-pub(crate) fn platform_insufficient_backing() -> GatewayError {
-    GatewayError::bad_request(
-        "platform ledger equity has insufficient backing for this issuance (economy conservation)",
-    )
-    .with_code("platform_insufficient_backing")
-}
-
 fn public_mint_request(r: &db::mint::MintRequestRow) -> Value {
     json!({
         "id": r.id,

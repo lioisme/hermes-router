@@ -6,7 +6,15 @@
  */
 import { http } from '../http'
 import { endpoints } from '../endpoints'
-import type { RestoreDto, BackupFileDto, SecretRotationDto } from '../types'
+import type {
+  RestoreDto,
+  BackupFileDto,
+  SecretRotationDto,
+  ArchiveStatusDto,
+  ArchiveRunNowDto,
+  ArchiveRunsDto,
+  ArchiveFileDto,
+} from '../types'
 
 export const maintenanceApi = {
 
@@ -28,6 +36,45 @@ export const maintenanceApi = {
       file,
       { headers: { 'Content-Type': 'application/octet-stream' }, timeout: 0 },
     )
+    return data
+  },
+
+  // ── T13:归档状态(每表阈值/热行数/水位/最近清单)──
+  async archiveStatus(): Promise<ArchiveStatusDto> {
+    const { data } = await http.get<ArchiveStatusDto>(endpoints.adminArchive)
+    return data
+  },
+  /** T13:立即触发一趟有界归档(不等待小时闸;逐表结果) */
+  async runArchive(): Promise<ArchiveRunNowDto> {
+    const { data } = await http.post<ArchiveRunNowDto>(endpoints.adminArchiveRun, null)
+    return data
+  },
+  /** T7:归档文件清单(分页 + 表/状态筛选) */
+  async archiveRuns(
+    params: { page: number, page_size: number, table?: string, status?: string },
+    signal?: AbortSignal,
+  ): Promise<ArchiveRunsDto> {
+    const { data } = await http.get<ArchiveRunsDto>(endpoints.adminArchiveRuns, { params, signal })
+    return data
+  },
+  /** T7:单文件下载(blob + 随头文件名;part=companion 取 call_matches 伴生文件) */
+  async archiveDownload(id: number, part?: 'companion'): Promise<ArchiveFileDto> {
+    const resp = await http.get<Blob>(endpoints.adminArchiveRunDownload(id), {
+      params: part ? { part } : undefined,
+      responseType: 'blob',
+      timeout: 0,
+    })
+    const cd = (resp.headers['content-disposition'] as string | undefined) ?? ''
+    const m = /filename="([^"]+)"/.exec(cd)
+    return { blob: resp.data, filename: m?.[1] ?? null }
+  },
+  /** T7:批量删除归档文件 + 行(op 固定 delete;逐项结果) */
+  async archiveBatchDelete(ids: number[]): Promise<{
+    results: Array<{ id: string, ok: boolean, error?: string }>
+    succeeded: number
+    failed: number
+  }> {
+    const { data } = await http.post(endpoints.adminArchiveBatch, { ids, op: 'delete' })
     return data
   },
 

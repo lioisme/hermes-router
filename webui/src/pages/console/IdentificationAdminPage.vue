@@ -31,13 +31,13 @@ const { tab: view } = useTabView(VIEWS, 'client')
 
     <Tabs v-model="view">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger value="client">
+        <TabsTrigger class="h-9!" value="client">
           {{ t('nav.clientIdentification') }}
         </TabsTrigger>
-        <TabsTrigger value="vendor">
+        <TabsTrigger class="h-9!" value="vendor">
           {{ t('nav.modelVendorRules') }}
         </TabsTrigger>
-        <TabsTrigger value="email">
+        <TabsTrigger class="h-9!" value="email">
           {{ t('nav.emailIdentification') }}
         </TabsTrigger>
       </TabsList>

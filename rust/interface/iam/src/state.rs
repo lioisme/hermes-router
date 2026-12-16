@@ -239,10 +239,10 @@ pub(crate) fn err(status: StatusCode, code: &'static str, message: impl Into<Str
 
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct TokenPair {
-    access_token: String,
-    refresh_token: String,
-    token_type: &'static str,
-    expires_in: i64,
+    pub(crate) access_token: String,
+    pub(crate) refresh_token: String,
+    pub(crate) token_type: &'static str,
+    pub(crate) expires_in: i64,
 }
 
 /// 按用户名或邮箱定位用户(login/resend/验证码流共用)。
@@ -343,7 +343,12 @@ pub(crate) async fn verify_current_password(user: &store::UserRow, pwd: &str) ->
     Ok(())
 }
 
-pub(crate) async fn issue_tokens(iam: &IamState, user: &store::UserRow) -> IamResult<TokenPair> {
+pub(crate) async fn issue_tokens(
+    iam: &IamState,
+    user: &store::UserRow,
+    user_agent: &str,
+    ip: &str,
+) -> IamResult<TokenPair> {
     // APOGEE_V1 D4.3:TTL 逐请求读 settings 键(管理员可控;env 退役);
     // D4.4:access 携 `ver` = token_version 快照 → 验签侧即时登出(V6)。
     let access_ttl = hermes_router_account::settings::jwt_access_ttl_secs(&iam.pool)
@@ -352,12 +357,26 @@ pub(crate) async fn issue_tokens(iam: &IamState, user: &store::UserRow) -> IamRe
     let refresh_ttl = hermes_router_account::settings::jwt_refresh_ttl_secs(&iam.pool)
         .await
         .unwrap_or(604_800);
+    let now = hermes_core_primitives::time::now_epoch();
+    let sid = hermes_router_identity_types::session_store::new_id();
+    let jti = hermes_router_identity_types::session_store::new_id();
+    hermes_router_identity_types::session_store::create(
+        &iam.pool,
+        &sid,
+        &user.id,
+        &jti,
+        user_agent,
+        ip,
+        now,
+        now + refresh_ttl,
+    )
+    .await?;
     let access = iam
         .jwt
-        .issue_access(&user.id, user.token_version, access_ttl)?;
+        .issue_access(&user.id, user.token_version, &sid, access_ttl)?;
     let refresh = iam
         .jwt
-        .issue_refresh(&user.id, user.token_version, refresh_ttl)?;
+        .issue_refresh(&user.id, user.token_version, &sid, &jti, refresh_ttl)?;
     Ok(TokenPair {
         access_token: access,
         refresh_token: refresh,

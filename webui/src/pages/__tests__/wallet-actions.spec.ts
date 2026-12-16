@@ -14,6 +14,7 @@ import zh from '@/locales/zh'
  *  - 启用态 ⇒ 按钮可点、hint 不渲染。
  */
 const entry = vi.hoisted(() => ({ topup: true, withdraw: true }))
+const push = vi.hoisted(() => vi.fn())
 
 vi.mock('@/stores/public-config', () => ({
   usePublicConfigStore: () => ({
@@ -33,7 +34,7 @@ vi.mock('@/stores/ui', () => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }))
 
 vi.mock('@/lib/notify', () => ({
@@ -47,7 +48,6 @@ vi.mock('@/api', async (importOriginal) => ({
   gatewayApi: {
     wallet: vi.fn(async () => ({ balance: 12.5 })),
     walletTransactions: vi.fn(async () => ({ transactions: [], total: 0 })),
-    walletRedeem: vi.fn(),
     requestWithdrawal: vi.fn(),
   },
 }))
@@ -78,6 +78,16 @@ describe('WalletPage 余额卡双按钮 (AMERICIUM D3 令③)', () => {
   beforeEach(() => {
     entry.topup = true
     entry.withdraw = true
+    push.mockClear()
+  })
+
+  it('gift-code redemption lives in the wallet (T4 2026-12-14 令④)', async () => {
+    const wrapper = await mountWallet()
+    // 唯一核销面 = 钱包卡片内表单;旧的跳转卡已退役
+    expect(wrapper.find('[data-testid="wallet-redeem-input"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="wallet-redeem-submit"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="wallet-redeem-link"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('词面 = 充值 / 提现;弹层标题保留「申请提现」', async () => {

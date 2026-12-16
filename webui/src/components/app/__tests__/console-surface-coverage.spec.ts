@@ -18,7 +18,16 @@ const apiMock = vi.hoisted(() => {
     legalApi: { adminState: vi.fn(p), update: vi.fn(p) },
     paymentApi: { orders: vi.fn(p), cancel: vi.fn(p) },
     reservedNamesApi: { groups: vi.fn(p), create: vi.fn(p), update: vi.fn(p), remove: vi.fn(p) },
-    maintenanceApi: { status: vi.fn(p), exportDb: vi.fn(p), importDb: vi.fn(p) },
+    maintenanceApi: {
+      status: vi.fn(p),
+      exportDb: vi.fn(p),
+      importDb: vi.fn(p),
+      archiveStatus: vi.fn(p),
+      runArchive: vi.fn(p),
+      archiveRuns: vi.fn(p),
+      archiveDownload: vi.fn(p),
+      archiveBatchDelete: vi.fn(p),
+    },
     announcementsApi: { adminList: vi.fn(p) },
   }
 })
@@ -47,7 +56,6 @@ import MailPolicyCard from '@/components/console/MailPolicyCard.vue'
 import MarketingConditionEditor from '@/components/app/MarketingConditionEditor.vue'
 import PaymentOrdersCard from '@/components/app/PaymentOrdersCard.vue'
 import PaymentSettingsCard from '@/components/console/PaymentSettingsCard.vue'
-import RedeemLinkCard from '@/components/console/RedeemLinkCard.vue'
 import ReservedUsernamesCard from '@/components/console/ReservedUsernamesCard.vue'
 
 const router = createRouter({ history: createMemoryHistory(), routes: [] })
@@ -67,7 +75,6 @@ const cases: Array<[string, Component, Record<string, unknown>]> = [
   ['PaymentSettingsCard', PaymentSettingsCard, {}],
   ['MailPolicyCard', MailPolicyCard, {}],
   ['LegalSettingsCard', LegalSettingsCard, {}],
-  ['RedeemLinkCard', RedeemLinkCard, {}],
   ['DataMaintenanceCard', DataMaintenanceCard, {}],
   ['FooterSettingsCard', FooterSettingsCard, {}],
   ['ReservedUsernamesCard', ReservedUsernamesCard, {}],

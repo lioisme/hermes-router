@@ -27,7 +27,6 @@ import {
   BarChart3,
   BellRing,
   CreditCard,
-  Ticket,
   Cpu,
   Link2,
   Mail,
@@ -126,17 +125,6 @@ export const ADMIN_NAV: readonly AdminNavEntry[] = [
     path: 'console/marketing',
     labelKey: 'nav.marketing',
     icon: Trophy,
-    group: 'general',
-    sidebar: true,
-  },
-  {
-    // WO-153 令③/④(业主裁决 Q3:收款与兑换码并非一个领域):兑换码 = **独立一级条目**。
-    // 旧「商贸」宿主随域拆而退役(支付参数并入 `/console/payments`,兑换码独住本页);
-    // 路径 = `console/redeem-codes`(旧 `console/commerce*` 一律书签 redirect)。
-    id: 'redeem-codes',
-    path: 'console/redeem-codes',
-    labelKey: 'nav.adminRedeemCodes',
-    icon: Ticket,
     group: 'general',
     sidebar: true,
   },

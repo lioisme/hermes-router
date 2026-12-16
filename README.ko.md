@@ -7,7 +7,7 @@
 **셀프 호스팅, OpenAI 호환 멀티 프로바이더 AI 게이트웨이 — 단일 Rust 바이너리.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.1-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -32,7 +32,7 @@ AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니
 - **단일 바이너리** — Rust + rustls + 내장 SQLite. Linux는 정적 musl,
   Android는 `libc++_shared.so`를 동봉합니다. Linux, Windows, macOS, Android를
   지원하며 Magisk 모듈도 제공합니다.
-- **투명 프록시** — 알 수 없는 요청 파라미터(추론 제어, 공급자 전용 옵션,
+- **투명 프록시** — 알 수 없는 요청 파라미터(추론 제어, 프로바이더 전용 옵션,
   `top_k` 등)를 그대로 전달합니다. 같은 프로토콜의 본문은 재인코딩하지 않습니다.
 - **강제 과금** — 모든 추론 호출은 하나의 invoker를 거쳐 잔액 확인, 라우팅, 호출,
   계량, 기록을 수행합니다. 우회할 수 없습니다.
@@ -56,7 +56,7 @@ AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니
   (Agnes와 OpenCode가 각각 지역/요금제별 파사드 2개를 가짐). 진입 프로토콜은
   OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, Gemini 4종.
   `custom` 드라이버로 다른 OpenAI 호환/Anthropic/Gemini 엔드포인트에 연결할 수 있습니다.
-- **모델과 라우팅** — 플랫폼 모델을 공급자 전반의 업스트림 모델로 라우팅합니다.
+- **모델과 라우팅** — 플랫폼 모델을 프로바이더 전반의 업스트림 모델로 라우팅합니다.
   전략: `priority_weight`, `weighted_round_robin`, `failover`, `random`,
   `least_inflight`, `least_cost`. 엔드포인트 단위 페일오버와 프로세스 내 키 로테이션.
 - **자격 증명 상태** — 자격 증명과 라우트 상태가 `active / cooling / open / retired`
@@ -66,11 +66,11 @@ AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니
   설정 가능한 키 개수 상한.
 - **사용량 및 과금 분석** — 호출 로그, 요약, 일별·시계열 보고서, 시간대 인식,
   키별 귀속, 캐시 토큰 계량.
-- **지갑 경제** — micro-USD 잔액, 결제 공급자 충전, 교환 코드, 출금, 초대, 보상 캠페인.
+- **지갑 경제** — micro-USD 잔액, 결제 프로바이더 충전, 기프트 코드, 출금, 초대, 보상 활동.
 - **무상태 인증** — JWT access + refresh 토큰. 서버 측 세션 저장소 없음.
   강제 로그아웃은 `token_version`을 올려 모든 세션을 무효화합니다.
 - **웹 콘솔** — Vue 3 + shadcn-vue, 라이트/다크, 5개 언어, 바이너리에 내장.
-  관리 화면은 공급자, 모델, 라우팅, 사용량, 결제, 메일, 공지, OAuth, 식별 규칙을 포함합니다.
+  관리 화면은 프로바이더, 모델, 라우팅, 사용량, 결제, 메일, 공지, OAuth, 식별 규칙을 포함합니다.
 
 ## 설치
 
@@ -136,9 +136,9 @@ cargo build --release -p hermes-router-server
 브라우저에서 첫 계정을 등록하세요 — 첫 등록 사용자가 관리자가 됩니다.
 포트, 키, 세션에는 기본값이 있습니다. 재정의가 필요할 때만 `.env.example`을 참고하세요.
 
-그다음 콘솔에서 **공급자**(드라이버 + Base URL + 키), **업스트림 모델**,
+그다음 콘솔에서 **프로바이더**(드라이버 + Base URL + 키), **업스트림 모델**,
 가격이 있는 **플랫폼 모델**을 만들고 계정에 잔액을 부여합니다
-(지갑 조정 또는 교환 코드). 호출용 `sk-…` 키를 만든 뒤 호출하세요:
+(지갑 조정 또는 기프트 코드). 호출용 `sk-…` 키를 만든 뒤 호출하세요:
 
 ```bash
 curl http://127.0.0.1:2017/v1/chat/completions \
@@ -172,7 +172,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [아키텍처](docs/ARCHITECTURE.md) · [코어 경계](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [설정](docs/CONFIGURATION.md)
 - [드라이버](docs/DRIVERS.md) · [라우팅](docs/ROUTING.md) · [과금](docs/BILLING.md)
-- [보상](docs/REWARDS.md) · [데이터](docs/DATA.md)
+- [마케팅](docs/MARKETING.md) · [데이터](docs/DATA.md)
 - [자격 증명](docs/CREDENTIALS.md) · [프로토콜](docs/PROTOCOLS.md)
 - [운영](docs/OPERATIONS.md) · [개발](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [디자인](docs/DESIGN.md) · [용어](docs/TERMS.md)

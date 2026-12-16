@@ -14,6 +14,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { providerInstancesApi } from '@/api'
 import type { ProviderDriver, ProviderInstance } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { useProviderDrivers } from '@/composables/useProviderDrivers'
 import { t } from '@/locales'
 import { driverName, missingRequiredFields, providerName } from '@/lib/domain/driverLabels'
 import { driverTagBadges } from '@/lib/domain/driverTags'
@@ -32,8 +33,7 @@ const route = useRoute()
 const router = useRouter()
 const id = computed(() => String(route.params.id))
 
-const driversHandle = useAsyncData(() => providerInstancesApi.drivers(), { staleTime: Infinity, gcTime: Infinity })
-const drivers = computed<ProviderDriver[]>(() => driversHandle.data.value ?? [])
+const { handle: driversHandle, drivers } = useProviderDrivers()
 
 const detailHandle = useAsyncData(() => providerInstancesApi.get(id.value))
 // 状态重取不经过配置水合，不能覆盖正在编辑的草稿。

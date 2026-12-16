@@ -385,7 +385,11 @@ async fn validate_credential_material(
     let secret =
         hermes_router_platform::crypto::credential_secret::decrypt(&master, cc.id, &cc.key_cipher)
             .map_err(|_| GatewayError::bad_gateway("credential decryption failed"))?;
-    validate_secret(app, &instance, &secret, &cc.oauth_meta).await
+    validate_secret(app, &instance, &secret, &cc.oauth_meta).await?;
+    // A successful material validation is a validation pass. When the row
+    // already exists (enable / batch enable / manual validate), record it.
+    provider_credentials::mark_validated_by_channel(&app.pool, cc.id).await?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize, Deserialize)]

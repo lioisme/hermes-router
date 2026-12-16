@@ -63,7 +63,7 @@ async fn seed_orion() -> OrionSeed {
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
     OrionSeed {

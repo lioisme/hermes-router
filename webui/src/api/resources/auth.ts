@@ -7,7 +7,7 @@
 import { http, storeTokens, loadRefreshToken } from '../http'
 import { endpoints } from '../endpoints'
 import { qs } from '../lib/request'
-import type { TokenPair, MeResponse, AuthEventsPage, OAuthIdentityDto, OAuthDirectory, PublicConfig, OAuthAuthorizeDto, OAuthIdentitiesEnvelope, OAuthDirectoryDto, RegisterReceiptDto, RegisterOutcomeDto, RepoStatsDto } from '../types'
+import type { TokenPair, MeResponse, AuthEventsPage, OAuthIdentityDto, OAuthDirectory, PublicConfig, OAuthAuthorizeDto, OAuthIdentitiesEnvelope, OAuthDirectoryDto, RegisterReceiptDto, RegisterOutcomeDto, RepoStatsDto, SessionListDto, SessionBatchResult } from '../types'
 
 export const authApi = {
   async publicConfig(signal?: AbortSignal): Promise<PublicConfig> {
@@ -50,8 +50,22 @@ export const authApi = {
     storeTokens(data.access_token, data.refresh_token, remember)
     return this.me()
   },
+  /** Revoke the current session on the server, then clear local tokens. */
   async logout(): Promise<void> {
-    // 服务端无 /auth/logout：本地清除即可（撤销会话由管理端负责）
+    try {
+      await http.post(endpoints.logout)
+    }
+    catch {
+      // Local logout must still succeed when the session is already gone.
+    }
+  },
+  async sessions(signal?: AbortSignal): Promise<SessionListDto> {
+    const { data } = await http.get<SessionListDto>(endpoints.sessions, { signal })
+    return data
+  },
+  async revokeSessions(ids: string[], op: 'revoke' | 'delete'): Promise<SessionBatchResult> {
+    const { data } = await http.post<SessionBatchResult>(endpoints.sessionsBatch, { ids, op })
+    return data
   },
   async me(): Promise<MeResponse> {
     const { data } = await http.get<MeResponse>(endpoints.me)

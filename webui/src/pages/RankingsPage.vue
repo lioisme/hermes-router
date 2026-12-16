@@ -23,12 +23,10 @@ import { gatewayApi } from '@/api'
 import type { AnalyticsRankBoard, AnalyticsGranularity, AnalyticsRankMetric } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
 import AuthShell from '@/components/layout/AuthShell.vue'
-import { FilterBar, PageHeader } from '@/lib/components'
+import { FilterBar, PageHeader, RangeToggle } from '@/lib/components'
 import { formatQty } from '@/lib/number'
-import { RangeToggle } from '@/lib/components'
 import { RankingBoard } from '@/lib/components'
 import { EcosystemMarquee } from '@/lib/components'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import {
   Card,
   CardAction,
@@ -43,6 +41,7 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { CardSkeleton } from '@/lib/components'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { RANGE_ORDER, calendarRangeYmd, isRollingRange, rollingWindowEpoch, type RangeKey } from '@/lib/ranges'
 import { dayEndExclusiveEpoch, dayStartEpoch, usageTzOffset, usageTzTransitions, usageTzTransitionsEpoch } from '@/lib/domain/usage'
 import { t, type MessageKey } from '@/locales'
@@ -151,7 +150,7 @@ const modelBoard = computed(() => boards.value.find(b => b.dim === 'model'))
       <CardContent>
         <!-- MAGNESIUM_V1 D6:控制行 = FilterBar(筛选行唯一容器;移动档单列满宽) -->
         <FilterBar class="sm:gap-x-6">
-          <!-- 时间档 = `RangeToggle` 单源(SILICON_V1 D10.4;旧形态三处各写一份) -->
+          <!-- 时间档 = `RangeToggle` 单源(SILICON_V1 D10.4;恢复原时间口径) -->
           <RangeToggle
             v-model="range"
             :ranges="RANGES"

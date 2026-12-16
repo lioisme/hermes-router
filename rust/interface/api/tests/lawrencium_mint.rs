@@ -80,12 +80,8 @@ async fn app() -> (
     let user = users::register_auto(&pool, "lc-mint-user", Some("u@x.com"), "h")
         .await
         .unwrap();
-    let admin_token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
-    let finance_token = state
-        .platform
-        .jwt
-        .issue_access(&finance.id, 0, 900)
-        .unwrap();
+    let admin_token = access_token(&state, &admin.id);
+    let finance_token = access_token(&state, &finance.id);
     (state, pool, dir, admin_token, finance_token, user.id)
 }
 

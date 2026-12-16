@@ -98,11 +98,20 @@ GET or JSON callback), EPay (MD5-key-append signature), WeChat Pay APIv3 and
 Alipay OpenAPI. Additional payment adapters follow the same provider-neutral
 interface.
 
-## Redeem codes and withdrawals
+## Gift codes and withdrawals
 
-- `wallet_redeem_codes` and `wallet_redeem_code_claims` implement code issuance
-  and claims. A code is single-use by default; `max_uses` can be configured from
-  1 to 100000. Codes are stored encrypted at rest.
+- Gift codes are marketing objects (`gift_code_batches`, `gift_codes`,
+  `gift_code_claims`); they live under `/api/v1/rewards/codes/redeem`, not the
+  wallet. New batches issue single-use codes (`max_uses=1`) and allow one claim
+  per user per code. Codes are stored as a SHA-256 hash plus an encrypted copy
+  for administrator reveal.
+- Balance gifts behind a code batch freeze `amount_micros × quantity` as
+  `PLATFORM_REDEEM_ESCROW` when the batch is created. Redemption credits the
+  wallet against that escrow; deactivating or deleting a batch releases the
+  outstanding unredeemed amount, and reactivating freezes it again. Token gifts
+  issue quota cards and never touch escrow.
+- Legacy `wallet_redeem_codes`/`wallet_redeem_code_claims` rows were migrated
+  into gift batches by the 30→31 schema upgrade; `max_uses` was preserved.
 - `withdrawal_orders` records user withdrawal requests; admins pay or reject
   them. Withdrawals debit the user wallet and post the matching
   `PLATFORM_WITHDRAW_PAYABLE` ledger leg.
@@ -114,25 +123,33 @@ interface.
   top-up/overdraft/balance-management feature.
 - There is no stored conservation baseline and no periodic reconciliation.
   Every wallet mutation writes the balance, the statement row and its
-  double-entry legs inside one `BEGIN IMMEDIATE` transaction; redeem escrow is
+  double-entry legs inside one `BEGIN IMMEDIATE` transaction; gift escrow is
   frozen/released through `PLATFORM_REDEEM_ESCROW` in the same transaction.
 
 Platform minting is admin-only and audited. Requests at or above 1000 USD require
 a second approval; the daily cumulative limit is 10000 USD; insufficient reserves
 return HTTP 422.
 
-## Rewards and quota cards
+## Marketing gifts and quota cards
 
-Reward campaigns currently grant quota cards only (`reward_items.item_kind` is
-`quota_card`); wallet credit and model access are not reward item types:
+A gift is the payload a marketing activity or gift code issues. Two kinds are
+live:
 
-- `reward_tasks`, `reward_items`, `reward_gates`, `reward_drops`,
-  `reward_claims`, `reward_task_*`, `reward_drop_*`.
-- `quota_cards`, `quota_card_models`, `quota_card_usage`.
+- **Balance gift** (`kind='balance'`): credited to the user wallet as a
+  `wallet_transactions` row with `kind='redeem'` and `ref_id=gift:<issue_id>`.
+  Activity claims credit against `PLATFORM_EQUITY`; gift-code claims credit
+  against the `PLATFORM_REDEEM_ESCROW` frozen when the batch was created. The
+  issue id makes the credit idempotent.
+- **Token gift** (`kind='tokens'`): creates a `quota_cards` row with
+  `quota_card_models` (name snapshot) and `quota_card_usage`; it never enters
+  the wallet or the ledger. A card is non-cash and covers eligible model calls
+  before the balance gate. Settlement consumes the card by actual token usage
+  and records the consumption idempotently by `request_id`.
 
-A quota card covers eligible model calls before the balance gate. Settlement
-consumes the card by actual token usage and records the consumption. Cards are
-not money; they never enter the wallet ledger.
+`kind='subscription'` is reserved and unsupported. A gift issue
+(`gift_issues`) records the fulfillment state (`pending`, `issued`, `failed`)
+and links to exactly one source claim. Cards snapshot tokens, expiry and model
+names, so later gift edits never change an issued card.
 
 ## Ledger
 

@@ -59,6 +59,8 @@ const hasAuthorizationFlow = computed(() => flows.value.includes('authorization_
 const hasQrFlow = computed(() => flows.value.includes('qr'))
 const hasSmsFlow = computed(() => flows.value.includes('sms'))
 const smsPassword = ref('')
+/** 短信验证码:发码后由用户填回;complete 时随 code 上送(驱动侧密码腿失败也用它回退)。 */
+const smsCode = ref('')
 const smsPasswordRequired = computed(() => oauthProviders.value?.sms_password_required === true)
 
 // TENNESSINE_V1 D2(2026-11-08 业主令②③「每家单一方式 + 自动添加」):
@@ -131,6 +133,7 @@ async function completeOAuth() {
   try {
     const r = await providerInstancesApi.oauthComplete(props.instanceUid, {
       flow_id: flow.value.flow_id,
+      code: smsCode.value.trim() || undefined,
       poll_credential: flow.value.poll_credential,
       label: props.label?.trim() || undefined,
     }, props.admin === true)
@@ -229,6 +232,7 @@ function reset(): void {
   flow.value = null
   pasteCode.value = ''
   smsPhone.value = ''
+  smsCode.value = ''
   smsCountdown.stop()
   smsCooldown.value = 0
 }
@@ -309,6 +313,17 @@ onBeforeUnmount(() => stopListen())
         <FieldDescription v-if="smsCooldown > 0" data-testid="credential-sms-cooldown">
           {{ t('provider.oauthSmsCooldown', { seconds: smsCooldown }) }}
         </FieldDescription>
+        <!-- 发码后回填:短信流没有粘贴通道,验证码必须在本面板完成。 -->
+        <Field v-if="flow">
+          <FieldLabel for="pc-sms-code" required>{{ t('provider.smsCode') }}</FieldLabel>
+          <Input
+            id="pc-sms-code"
+            v-model="smsCode"
+            autocomplete="one-time-code"
+            inputmode="numeric"
+            data-testid="credential-sms-code"
+          />
+        </Field>
       </Field>
       <!-- LANTHANUM D11(TG01 矩阵 captcha_gated 位):授权前提示 —— 人机验证在原站完成 -->
       <p v-if="captchaGated" data-testid="credential-captcha-hint" class="text-xs text-muted-foreground">

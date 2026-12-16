@@ -55,6 +55,8 @@ export interface StreamChatCallbacks {
   onUsage?: (usage: ChatUsage) => void
   /** 回程模型标识(首帧/信封各一次;呈现层据此在气泡上署名) */
   onModel?: (model: string) => void
+  /** 结束原因(OpenAI finish_reason: stop/length/…;`length` = 输出被截断) */
+  onFinish?: (reason: string) => void
   /** 仅非流式：一次性回调整段回复 */
   onMessage?: (content: string) => void
 }
@@ -185,6 +187,8 @@ export async function streamChatCompletion(
     if (json.model) cb.onModel?.(json.model)
     if (json.usage && cb.onUsage) cb.onUsage(json.usage)
     if (reasoning && cb.onReasoning) cb.onReasoning(reasoning)
+    const finish = json.choices?.[0]?.finish_reason
+    if (finish && cb.onFinish) cb.onFinish(finish)
     if (content) {
       if (cb.onMessage) cb.onMessage(content)
       else cb.onDelta(content)
@@ -209,6 +213,8 @@ export async function streamChatCompletion(
       if (reasoning && cb.onReasoning) cb.onReasoning(reasoning)
       if (chunk.model) cb.onModel?.(chunk.model)
       if (chunk.usage && cb.onUsage) cb.onUsage(chunk.usage)
+      const finish = choice?.finish_reason
+      if (finish && cb.onFinish) cb.onFinish(finish)
     }
     catch { // 忽略无法解析的心跳/注释帧
     }

@@ -911,12 +911,93 @@ pub async fn seed_full_with_vendor(
 
 /// 为 user_id 签发 access token(APOGEE_V1:ver=0 匹配新注册用户的
 /// token_version 缺省;改密/revoke 类断言经真实端点登录,不走本辅助)。
+///
+/// 2026-12-13: JWT 携 `sid`,鉴权关节逐请求校验会话行。测试 helper 在独立
+/// 线程/运行时里补一行 `user_sessions`(幂等),调用点保持同步。
 pub fn access_token(pool_state: &AppState, user_id: &str) -> String {
+    access_token_with_version(pool_state, user_id, 0)
+}
+
+/// Same as [`access_token`] but signs an explicit `token_version` (V6 tests).
+pub fn access_token_with_version(pool_state: &AppState, user_id: &str, version: i64) -> String {
+    let sid = format!("test-session-{user_id}");
+    let db_url = pool_state.business.config.database_url.clone();
+    let uid = user_id.to_string();
+    let sid_for_db = sid.clone();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test session runtime");
+        rt.block_on(async move {
+            // A dedicated pool/connection: the test pool is capped at one
+            // connection, so borrowing it from another runtime can time out.
+            let pool = sqlx::SqlitePool::connect(&db_url)
+                .await
+                .expect("test session db");
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs() as i64;
+            sqlx::query(
+                "INSERT OR IGNORE INTO user_sessions \
+                 (id, user_id, refresh_jti, user_agent, ip, created_at, last_seen_at, expires_at) \
+                 VALUES (?, ?, 'test', 'test', '127.0.0.1', ?, ?, ?)",
+            )
+            .bind(&sid_for_db)
+            .bind(&uid)
+            .bind(now)
+            .bind(now)
+            .bind(now + 604_800)
+            .execute(&pool)
+            .await
+            .expect("seed test session");
+            pool.close().await;
+        });
+    })
+    .join()
+    .expect("seed test session thread");
     pool_state
         .platform
         .jwt
-        .issue_access(user_id, 0, 900)
+        .issue_access(user_id, version, &sid, 900)
         .unwrap()
+}
+
+/// Seed a session and return `(access, refresh)` for revocation/refresh tests.
+pub async fn session_tokens(state: &AppState, user_id: &str, version: i64) -> (String, String) {
+    let sid = format!("test-session-{user_id}");
+    let jti = format!("test-jti-{user_id}");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    sqlx::query(
+        "INSERT OR REPLACE INTO user_sessions \
+         (id, user_id, refresh_jti, user_agent, ip, created_at, last_seen_at, expires_at) \
+         VALUES (?, ?, ?, 'test', '127.0.0.1', ?, ?, ?)",
+    )
+    .bind(&sid)
+    .bind(user_id)
+    .bind(&jti)
+    .bind(now)
+    .bind(now)
+    .bind(now + 604_800)
+    .execute(&state.platform.pool)
+    .await
+    .unwrap();
+    (
+        state
+            .platform
+            .jwt
+            .issue_access(user_id, version, &sid, 900)
+            .unwrap(),
+        state
+            .platform
+            .jwt
+            .issue_refresh(user_id, version, &sid, &jti, 604_800)
+            .unwrap(),
+    )
 }
 
 /// 便捷:构造带 Bearer 的请求头。

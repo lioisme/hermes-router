@@ -7,7 +7,7 @@
 **A self-hosted, OpenAI-compatible multi-provider AI gateway — one Rust binary.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.1-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -74,7 +74,7 @@ Rust binary** with the console embedded.
 - **Usage & billing analytics** — call logs, summaries, daily and timeseries
   reports, timezone-aware, per-key attribution, cached-token accounting.
 - **Wallet economy** — micro-USD balance, top-ups through payment providers,
-  redeem codes, withdrawals, invites and reward campaigns.
+  gift codes, withdrawals, invites and activities.
 - **Stateless auth** — JWT access + refresh tokens; no server-side session store;
   force-logout bumps `token_version` (all sessions revoked).
 - **Web console** — Vue 3 + shadcn-vue, light/dark, five locales, embedded in the
@@ -150,7 +150,7 @@ default; see `.env.example` only when you need to override something.
 
 Then open the console and create a **provider** (driver + base URL + key), an
 **upstream model**, a **platform model** with pricing, and credit the account
-(wallet adjustment or a redeem code). Create an `sk-…` key for the caller, then
+(wallet adjustment or a gift code). Create an `sk-…` key for the caller, then
 call:
 
 ```bash
@@ -185,7 +185,7 @@ one-shot schema migration for existing databases. See
 - [Architecture](docs/ARCHITECTURE.md) · [Core boundary](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [Configuration](docs/CONFIGURATION.md)
 - [Drivers](docs/DRIVERS.md) · [Routing](docs/ROUTING.md) · [Billing](docs/BILLING.md)
-- [Rewards](docs/REWARDS.md) · [Data](docs/DATA.md)
+- [Marketing](docs/MARKETING.md) · [Data](docs/DATA.md)
 - [Credentials](docs/CREDENTIALS.md) · [Protocols](docs/PROTOCOLS.md)
 - [Operations](docs/OPERATIONS.md) · [Development](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [Design](docs/DESIGN.md) · [Terminology](docs/TERMS.md)

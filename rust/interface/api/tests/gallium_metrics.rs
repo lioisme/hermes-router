@@ -215,7 +215,7 @@ async fn gallium_usage_estimated_bit_and_contract() {
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let seed = seed_full(&pool, &nousage.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -695,7 +695,7 @@ async fn gallium_summary_carries_responsibility_fields() {
         .execute(&pool)
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let admin = req(
         &state,
         "GET",
@@ -724,7 +724,7 @@ async fn gallium_sources_endpoint_triage() {
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let seed = seed_full(&pool, &ok.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
     let (status, _) = req(

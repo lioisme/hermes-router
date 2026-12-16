@@ -15,7 +15,7 @@ import { defaultRangeYmd, detailRangeYmd, formatDateTime, formatLatency, formatT
 import { formatNumber, formatUsd } from '@/lib/money'
 import { formatBytes, formatQty } from '@/lib/number'
 import { callStatusBadge, errorSourceBadge, settlementStatusBadge } from '@/lib/status'
-import { FilterBar, CopyButton, SearchInput } from '@/lib/components'
+import { FilterBar, CopyButton, FilterSelect, SearchInput } from '@/lib/components'
 import { DIRECTION_FILTERS, ERROR_SOURCE_FILTERS, MODEL_TIER_FILTERS } from '@/lib/filterOptions'
 import { KvGroup } from '@/lib/components'
 import { KvRow } from '@/lib/components'
@@ -49,13 +49,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -190,6 +183,22 @@ async function openDetail(log: CallLogDto): Promise<void> {
 // 模型筛选项:管理端虚拟模型全量目录(AURUM_V1 D10:分页返回形态,筛选项取页宽上限)
 const vmsHandle = useAsyncData(signal => virtualModelsApi.virtualModels(1, 100, undefined, undefined, signal))
 const vms = computed(() => vmsHandle.data.value?.virtual_models ?? [])
+const modelFilterOptions = computed(() => [
+  { value: 'all', label: t('adminUsage.filterAllModels') },
+  ...vms.value.map(vm => ({ value: vm.name, label: vm.name })),
+])
+const sourceFilterOptions = computed(() => [
+  { value: 'all', label: t('adminUsage.filterAllSources') },
+  ...ERROR_SOURCE_FILTERS.map(o => ({ value: o.value, label: t(o.labelKey) })),
+])
+const tierFilterOptions = computed(() => [
+  { value: 'all', label: t('adminUsage.filterAllTiers') },
+  ...MODEL_TIER_FILTERS.map(o => ({ value: o.value, label: t(o.labelKey) })),
+])
+const directionFilterOptions = computed(() => [
+  { value: 'all', label: t('adminUsage.filterAllDirections') },
+  ...DIRECTION_FILTERS.map(o => ({ value: o.value, label: t(o.labelKey) })),
+])
 
 // WO-141 令⑧:KPI 卡 = 请求数 / Token 数(hint 面全部·输入·输出·缓存四值)/
 // 峰值 Token / 活跃人数 / 峰值活跃人数 / 速率(tok/s)/ 首字中位数 / 费用。
@@ -406,110 +415,51 @@ function badgeOf(log: CallLogDto) {
           />
           <!-- UNQUADQUADIUM 令①:与 BillingPage 同律(语义性禁用 = 数据源未就绪
                禁空选项可点;筛选器本体常驻,禁骨架/隐藏形态) -->
-          <Select
+          <FilterSelect
+            searchable
             :model-value="filterModel === '' ? 'all' : filterModel"
+            :options="modelFilterOptions"
+            :label="t('logs.filterModel')"
             :disabled="!vmsHandle.loadedOnce.value"
-            @update:model-value="(v) => { filterModel = v === 'all' ? '' : String(v ?? '') }"
+            testid="admin-usage-model-filter"
+            @update:model-value="(v) => { filterModel = v === 'all' ? '' : v }"
           >
-            <SelectTrigger
-              class="w-full sm:w-32"
-              data-testid="admin-usage-model-filter"
-              :aria-label="t('logs.filterModel')"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">
-                {{ t('adminUsage.filterAllModels') }}
-              </SelectItem>
-              <!-- XENON_V1 D12/V260:模型选择面必挂 ModelIcon -->
-              <SelectItem
-                v-for="vm in vms"
-                :key="vm.id"
-                :value="vm.name"
-                class="font-mono"
-              >
-                <ModelIcon :name="vm.name" size="size-3.5" />
-                {{ vm.name }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            <template #icon="{ option }">
+              <ModelIcon
+                v-if="option && option.value !== 'all'"
+                :name="option.value"
+                size="size-3.5"
+              />
+            </template>
+          </FilterSelect>
           <!-- GALLIUM_V1 D5(业主令②):主责域筛选 —— 运维第一问「这是谁的错」
                从此可点选,不再靠 LIKE 错误文本猜;闭集六值。 -->
-          <Select
+          <FilterSelect
             :model-value="filterSource === '' ? 'all' : filterSource"
-            @update:model-value="(v) => { filterSource = v === 'all' ? '' : String(v ?? '') }"
-          >
-            <SelectTrigger
-              class="w-full sm:w-32"
-              data-testid="admin-usage-source-filter"
-              :aria-label="t('adminUsage.filterErrorSource')"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">
-                {{ t('adminUsage.filterAllSources') }}
-              </SelectItem>
-              <SelectItem
-                v-for="o in ERROR_SOURCE_FILTERS"
-                :key="o.value"
-                :value="o.value"
-              >
-                {{ t(o.labelKey) }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            :options="sourceFilterOptions"
+            :label="t('adminUsage.filterErrorSource')"
+            testid="admin-usage-source-filter"
+            width="w-full justify-between font-normal sm:w-32"
+            @update:model-value="(v) => { filterSource = v === 'all' ? '' : v }"
+          />
           <!-- WO-141 令⑫:类型筛选(模型档位三值闭集,与模型目录同词面) -->
-          <Select
+          <FilterSelect
             :model-value="filterTier === '' ? 'all' : filterTier"
-            @update:model-value="(v) => { filterTier = v === 'all' ? '' : String(v ?? '') }"
-          >
-            <SelectTrigger
-              class="w-full sm:w-28"
-              data-testid="admin-usage-tier-filter"
-              :aria-label="t('adminUsage.filterAllTiers')"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">
-                {{ t('adminUsage.filterAllTiers') }}
-              </SelectItem>
-              <SelectItem
-                v-for="o in MODEL_TIER_FILTERS"
-                :key="o.value"
-                :value="o.value"
-              >
-                {{ t(o.labelKey) }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            :options="tierFilterOptions"
+            :label="t('adminUsage.filterAllTiers')"
+            testid="admin-usage-tier-filter"
+            width="w-full justify-between font-normal sm:w-28"
+            @update:model-value="(v) => { filterTier = v === 'all' ? '' : v }"
+          />
           <!-- ZINC_V1 D2b（令②）:方向轴筛选 —— 三值,与行首已退役的方向件同源。 -->
-          <Select
+          <FilterSelect
             :model-value="filterDirection === '' ? 'all' : filterDirection"
-            @update:model-value="(v) => { filterDirection = v === 'all' ? '' : String(v ?? '') as 'consumed' | 'produced' }"
-          >
-            <SelectTrigger
-              class="w-full sm:w-28"
-              data-testid="admin-usage-direction-filter"
-              :aria-label="t('adminUsage.filterDirection')"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">
-                {{ t('adminUsage.filterAllDirections') }}
-              </SelectItem>
-              <SelectItem
-                v-for="o in DIRECTION_FILTERS"
-                :key="o.value"
-                :value="o.value"
-              >
-                {{ t(o.labelKey) }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            :options="directionFilterOptions"
+            :label="t('adminUsage.filterDirection')"
+            testid="admin-usage-direction-filter"
+            width="w-full justify-between font-normal sm:w-32"
+            @update:model-value="(v) => { filterDirection = v === 'all' ? '' : v as 'consumed' | 'produced' | 'called' }"
+          />
           <!-- 令①:搜索与清除留在筛选流内(不右推);清除走 #reset,与搜索相邻。 -->
           <SearchInput
             v-model="usernameDraft"
@@ -539,10 +489,10 @@ function badgeOf(log: CallLogDto) {
          移入 Tab 的区块保持原缩进（vue/html-indent 不启用；零 whitespace churn）。 -->
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger value="overview" data-testid="usage-tab-overview">
+        <TabsTrigger class="h-9!" value="overview" data-testid="usage-tab-overview">
           {{ t('adminUsage.tabOverview') }}
         </TabsTrigger>
-        <TabsTrigger value="logs" data-testid="usage-tab-logs">
+        <TabsTrigger class="h-9!" value="logs" data-testid="usage-tab-logs">
           {{ t('adminUsage.tabLogs') }}
         </TabsTrigger>
       </TabsList>
@@ -675,7 +625,7 @@ function badgeOf(log: CallLogDto) {
           :rows="dailyRows"
           :loading="dailyHandle.phase.value === 'loading'"
           :loaded-once="dailyHandle.loadedOnce.value"
-          :error="!!dailyHandle.error.value"
+          :error="!!dailyHandle.error.value && dailyHandle.data.value === null"
           test-id="admin-usage-detail"
         />
 </CardContent>
@@ -698,7 +648,7 @@ function badgeOf(log: CallLogDto) {
             empty-key="adminUsage.empty"
             :loading="logsHandle.loading.value"
             :loaded-once="logsHandle.loadedOnce.value"
-            :error="Boolean(logsHandle.error.value)"
+            :error="Boolean(logsHandle.error.value) && logsHandle.data.value === null"
             @row-click="openDetail"
           />
           <PagerBar

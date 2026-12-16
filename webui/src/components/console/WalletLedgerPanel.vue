@@ -16,10 +16,8 @@ import { notifyError } from '@/lib/notify'
 import { useUiStore } from '@/stores/ui'
 import { t } from '@/locales'
 import { WALLET_KINDS } from '@/lib/domain/walletKind'
-import type { AcceptableValue } from '@/components/ui/select'
-import { FilterBar, LoadingOverlay, PagerBar, SearchInput, WalletTransactionsTable } from '@/lib/components'
+import { FilterBar, FilterSelect, LoadingOverlay, PagerBar, SearchInput, WalletTransactionsTable } from '@/lib/components'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 
@@ -35,6 +33,10 @@ const kind = ref('')
 const query = ref('')
 /** 类型筛选闭集 = `lib/walletKind.ts::WALLET_KINDS` 单源（UNHEXTRIUM W7：补 redeem）。 */
 const LEDGER_KINDS = WALLET_KINDS
+const kindFilterOptions = computed(() => [
+  { value: 'all', label: t('platformAccount.ledgerAllKinds') },
+  ...LEDGER_KINDS.map(k => ({ value: k.value, label: t(k.labelKey) })),
+])
 
 async function load() {
     loading.value = true
@@ -83,24 +85,14 @@ onMounted(load)
     <CardContent class="flex flex-col gap-4 pt-6">
       <!-- UNHEXBIUM W1(令①):筛选行唯一容器 = FilterBar(旧形态 CardHeader 补 flex-row 反例) -->
       <FilterBar>
-        <Select
+        <FilterSelect
+          width="w-full justify-between font-normal sm:w-48"
           :model-value="kind === '' ? 'all' : kind"
-          @update:model-value="(v: AcceptableValue) => (kind = v === 'all' ? '' : String(v))"
-        >
-          <SelectTrigger
-            class="w-full sm:w-36"
-            data-testid="platform-ledger-kind-filter"
-            :aria-label="t('platformAccount.txnType')"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{{ t('platformAccount.ledgerAllKinds') }}</SelectItem>
-            <SelectItem v-for="k in LEDGER_KINDS" :key="k.value" :value="k.value">
-              {{ t(k.labelKey) }}
-            </SelectItem>
-          </SelectContent>
-        </Select>
+          :options="kindFilterOptions"
+          :label="t('platformAccount.txnType')"
+          testid="platform-ledger-kind-filter"
+          @update:model-value="(v) => { kind = v === 'all' ? '' : v }"
+        />
         <SearchInput
           v-model="query"
           :placeholder="t('platformAccount.ledgerSearch')"

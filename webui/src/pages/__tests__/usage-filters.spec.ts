@@ -104,6 +104,25 @@ describe('UsageAdminPage 清除筛选语义 (STRATUM D2)', () => {
     wrapper.unmount()
   })
 
+  it('模型筛选 = FilterSelect:选中写回谓词、回第一页并重取', async () => {
+    api.usageLogs.mockClear()
+    const wrapper = mountInHost(UsagePage, { global: { stubs: { Transition: true } } })
+    await nextTick()
+    const vm = wrapper.findComponent(UsagePage).vm as unknown as { filterModel: string, page: number }
+    vm.page = 3
+    const filter = wrapper.findComponent({ name: 'FilterSelect' })
+    expect(filter.exists(), '筛选行必须用统一 FilterSelect').toBe(true)
+    await filter.vm.$emit('update:modelValue', 'vm-a')
+    await nextTick()
+    expect(vm.filterModel).toBe('vm-a')
+    expect(vm.page, '筛选变更必须回第一页').toBe(1)
+    await vi.waitFor(() => {
+      const params = api.usageLogs.mock.lastCall?.[0] as Record<string, unknown>
+      expect(params).toMatchObject({ virtual_model: 'vm-a', page: 1 })
+    })
+    wrapper.unmount()
+  })
+
   it('清筛后日期为空且请求参集不含 date_from/date_to', async () => {
     api.usageLogs.mockClear()
     const wrapper = mountInHost(UsagePage, { global: { stubs: { Transition: true } } })

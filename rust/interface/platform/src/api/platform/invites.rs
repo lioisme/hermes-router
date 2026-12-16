@@ -18,6 +18,18 @@ use hermes_router_http_auth::{AdminContext, AuthContext};
 
 use hermes_router_invite::InviteError;
 
+/// T10(2026-12-14 令⑩):用户面对方用户名掩码 —— 首尾各留 1 字符、中间
+/// `***`(与 api 层 `mask_name` 同规则);≤2 字符全掩 `**`;空原样。
+/// 管理面台账面不经本函数,全量可见。
+fn mask_counterparty_name(name: &str) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    match chars.len() {
+        0 => String::new(),
+        1 | 2 => "**".to_string(),
+        _ => format!("{}***{}", chars[0], chars[chars.len() - 1]),
+    }
+}
+
 /// 邀请码域错误 → 400(守卫族逐枚稳定码,禁合并呈现)。
 /// 形态纪律 = 每臂一枚 `with_code("字面量")`:码必须以字面量出现在发射点,
 /// `scripts/i18n_error_codes.mjs` 采集臂 ① 才看得见(iam 侧 `invite_gate_error` 同轨)。
@@ -148,7 +160,10 @@ async fn my_invites(
         .map(|r| {
             json!({
                 "invitee_user_id": r.invitee_user_id,
-                "username": names.get(&r.invitee_user_id),
+                // T10:用户面对方用户名掩码(管理面台账面全量,见上)。
+                "username": names
+                    .get(&r.invitee_user_id)
+                    .map(|n| mask_counterparty_name(n)),
                 // V2:出参 RFC3339 派生
                 "created_at": hermes_core_primitives::time::format_epoch(r.created_at),
             })

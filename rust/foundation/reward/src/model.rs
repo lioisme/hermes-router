@@ -19,21 +19,25 @@
 pub enum RewardError {
     #[error("invalid params: {0}")]
     InvalidParams(String),
-    #[error("task or item code already exists")]
+    #[error("code already exists")]
     CodeConflict,
-    #[error("task already claimed")]
+    #[error("already claimed")]
     AlreadyClaimed,
-    #[error("reward item is out of stock")]
-    OutOfStock,
     #[error("daily claim limit reached")]
     DailyLimitReached,
     #[error("total claim limit reached")]
     TotalLimitReached,
     #[error("per-user claim limit reached")]
     PerUserLimitReached,
-    #[error("task has no enabled reward item")]
-    NoRewards,
-    #[error("task or item not found")]
+    #[error("gift code exhausted")]
+    CodeUsed,
+    #[error("gift code is inactive")]
+    CodeInactive,
+    #[error("gift code has expired")]
+    CodeExpired,
+    #[error("gift kind is not implemented")]
+    GiftUnsupported,
+    #[error("not found")]
     NotFound,
     #[error(transparent)]
     Sql(#[from] sqlx::Error),

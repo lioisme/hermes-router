@@ -17,13 +17,17 @@
  */
 
 import { defineAsyncComponent } from 'vue'
+import UsersAnalyticsSkeletonComponent from '@/components/console/UsersAnalyticsSkeleton.vue'
 
+export { default as ActivityCard } from '@/components/app/ActivityCard.vue'
+export { default as ActivityTasksDialog } from '@/components/app/ActivityTasksDialog.vue'
 export { default as ActivityHeatmap } from '@/components/app/ActivityHeatmap.vue'
 export { default as AmountPair } from '@/components/app/AmountPair.vue'
 export { default as AppTooltip } from '@/components/app/AppTooltip.vue'
 // UNQUADUNIUM_V1 令②③:全站提示/图标钮工厂(HintIcon = 指标口径;TooltipIconButton = 图标动作)
 export { default as HintIcon } from '@/components/app/HintIcon.vue'
 export { default as FilterBar } from '@/components/app/FilterBar.vue'
+export { default as FilterSelect } from '@/components/app/FilterSelect.vue'
 export { default as TooltipIconButton } from '@/components/app/TooltipIconButton.vue'
 export { default as BarChart } from '@/components/app/BarChart.vue'
 export { default as BatchToolbar } from '@/components/app/BatchToolbar.vue'
@@ -65,7 +69,6 @@ export { default as LegalSettingsCard } from '@/components/console/LegalSettings
 // WO-165 令②⑥⑪:营销条件编辑器/事实行(manifest 驱动,零 kind 分支)
 export { default as MarketingConditionEditor } from '@/components/app/MarketingConditionEditor.vue'
 export { default as MarketingConditionSummary } from '@/components/app/MarketingConditionSummary.vue'
-export { default as RewardGatesDialog } from '@/components/app/RewardGatesDialog.vue'
 export { default as LoadingOverlay } from '@/components/app/LoadingOverlay.vue'
 export { default as MetricTwoLine } from '@/components/app/MetricTwoLine.vue'
 export { default as MobileCard } from '@/components/app/MobileCard.vue'
@@ -91,8 +94,6 @@ export { default as QrCode } from '@/components/app/QrCode.vue'
 export { default as QuotaCardsTable } from '@/components/app/QuotaCardsTable.vue'
 export { default as RangeToggle } from '@/components/app/RangeToggle.vue'
 export { default as RankingBoard } from '@/components/app/RankingBoard.vue'
-// WO-166 令①:奖励投放权益卡(dock 与奖励中心同件;质感卡面 + 开卡动效)
-export { default as RewardDropCard } from '@/components/app/RewardDropCard.vue'
 export { default as RowActions } from '@/components/app/RowActions.vue'
 export { default as SearchInput } from '@/components/app/SearchInput.vue'
 export { default as SecretTextarea } from '@/components/app/SecretTextarea.vue'
@@ -131,11 +132,16 @@ export { default as MailOutboxCard } from '@/components/console/MailOutboxCard.v
 export { default as MailPolicyCard } from '@/components/console/MailPolicyCard.vue'
 export { default as MailSendersCard } from '@/components/console/MailSendersCard.vue'
 export { default as MailDomainDistributionCard } from '@/components/console/MailDomainDistributionCard.vue'
+// T6(2026-12-15 令⑥):分析面板的 chunk 期骨架(defineAsyncComponent loadingComponent)
+export { UsersAnalyticsSkeletonComponent as UsersAnalyticsSkeleton }
 // MAGNESIUM_V1 D5(业主令⑤):用户域数据分析(增长/活跃/邮箱/第三方)。
 // 异步出厂:仅打开「数据分析」Tab 才加载图表引擎闭包(路由 chunk 保持轻)。
-export const UsersAnalyticsPanel = defineAsyncComponent(
-  () => import('@/components/console/UsersAnalyticsPanel.vue'),
-)
+// T6:loadingComponent 让动态 import 期间立即出同形骨架,消除空白等待。
+export const UsersAnalyticsPanel = defineAsyncComponent({
+  loader: () => import('@/components/console/UsersAnalyticsPanel.vue'),
+  loadingComponent: UsersAnalyticsSkeletonComponent,
+  delay: 0,
+})
 export { default as ModelMetadataSyncCard } from '@/components/console/ModelMetadataSyncCard.vue'
 export { default as ModelSyncCard } from '@/components/console/ModelSyncCard.vue'
 export { default as BillingHoldCard } from '@/components/console/BillingHoldCard.vue'
@@ -148,8 +154,6 @@ export { default as TagLibraryDialog } from '@/components/console/TagLibraryDial
 export { default as WalletLedgerPanel } from '@/components/console/WalletLedgerPanel.vue'
 export { default as ProfileEditHost } from '@/components/account/ProfileEditHost.vue'
 export { default as ProtocolsCard } from '@/components/console/ProtocolsCard.vue'
-export { default as RedeemCodesPanel } from '@/components/console/RedeemCodesPanel.vue'
-export { default as RedeemLinkCard } from '@/components/console/RedeemLinkCard.vue'
 export { default as ReservedUsernamesCard } from '@/components/console/ReservedUsernamesCard.vue'
 export { default as SettingsGroup } from '@/components/console/SettingsGroup.vue'
 export { default as UsersPanel } from '@/components/console/UsersPanel.vue'
@@ -165,10 +169,13 @@ export type { StatItem } from '@/components/app/StatCards.vue'
 
 /** 名 → 相对路径(`src/` 起;对账 spec 与文件系统 1:1 互证)。 */
 export const BUSINESS_COMPONENTS: Record<string, string> = {
+  ActivityCard: 'components/app/ActivityCard.vue',
+  ActivityTasksDialog: 'components/app/ActivityTasksDialog.vue',
   ActivityHeatmap: 'components/app/ActivityHeatmap.vue',
   AmountPair: 'components/app/AmountPair.vue',
   AppTooltip: 'components/app/AppTooltip.vue',
   FilterBar: 'components/app/FilterBar.vue',
+  FilterSelect: 'components/app/FilterSelect.vue',
   HintIcon: 'components/app/HintIcon.vue',
   TooltipIconButton: 'components/app/TooltipIconButton.vue',
   BarChart: 'components/app/BarChart.vue',
@@ -212,7 +219,6 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   MobileCardList: 'components/app/MobileCardList.vue',
   MarketingConditionEditor: 'components/app/MarketingConditionEditor.vue',
   MarketingConditionSummary: 'components/app/MarketingConditionSummary.vue',
-  RewardGatesDialog: 'components/app/RewardGatesDialog.vue',
   ModelCallsCard: 'components/app/ModelCallsCard.vue',
   ModelIcon: 'components/app/ModelIcon.vue',
   MultiSelectCombobox: 'components/app/MultiSelectCombobox.vue',
@@ -231,7 +237,6 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   QuotaCardsTable: 'components/app/QuotaCardsTable.vue',
   RangeToggle: 'components/app/RangeToggle.vue',
   RankingBoard: 'components/app/RankingBoard.vue',
-  RewardDropCard: 'components/app/RewardDropCard.vue',
   RowActions: 'components/app/RowActions.vue',
   SearchInput: 'components/app/SearchInput.vue',
   SecretTextarea: 'components/app/SecretTextarea.vue',
@@ -266,6 +271,7 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   MailPolicyCard: 'components/console/MailPolicyCard.vue',
   MailSendersCard: 'components/console/MailSendersCard.vue',
   MailDomainDistributionCard: 'components/console/MailDomainDistributionCard.vue',
+  UsersAnalyticsSkeleton: 'components/console/UsersAnalyticsSkeleton.vue',
   UsersAnalyticsPanel: 'components/console/UsersAnalyticsPanel.vue',
   ModelMetadataSyncCard: 'components/console/ModelMetadataSyncCard.vue',
   ModelSyncCard: 'components/console/ModelSyncCard.vue',
@@ -277,8 +283,6 @@ export const BUSINESS_COMPONENTS: Record<string, string> = {
   WalletLedgerPanel: 'components/console/WalletLedgerPanel.vue',
   ProfileEditHost: 'components/account/ProfileEditHost.vue',
   ProtocolsCard: 'components/console/ProtocolsCard.vue',
-  RedeemCodesPanel: 'components/console/RedeemCodesPanel.vue',
-  RedeemLinkCard: 'components/console/RedeemLinkCard.vue',
   ReservedUsernamesCard: 'components/console/ReservedUsernamesCard.vue',
   SettingsGroup: 'components/console/SettingsGroup.vue',
   UsersPanel: 'components/console/UsersPanel.vue',

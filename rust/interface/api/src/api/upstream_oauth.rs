@@ -34,10 +34,10 @@ use hermes_router_platform::error::GatewayError;
 
 /// 浏览器回跳唯一路径(与 10 家驱动 `redirect_path` 同源)。
 pub const UPSTREAM_OAUTH_CALLBACK_PATH: &str = "/upstream-oauth/callback";
-/// TENNESSINE_V1:上游强校验回跳路径别名(商汤小浣熊实测:redirect 路径非
-/// `/auth/callback` ⇒ 授权页报「授权链接无效」;参考平台本地回调同路径,
-/// Lamp-Guide 注册表 `CallbackPath: "/auth/callback"` 同源)。同 handler 同
-/// fail-closed 语义(state 绑定/暂存/单次消费),仅路径别名。
+/// T8(2026-12-15 令⑧):兼容回调别名 —— 部分上游授权页把回跳路径白名单限死在
+/// `/auth/callback`;本别名与主路径同一 handler、同一 fail-closed 语义(state
+/// 绑定/暂存/单次消费),**不含任何提供商分支**。已登记为框架级兼容豁免
+/// (`docs/DRIVERS.md`),新增别名须走同一登记。
 pub const UPSTREAM_OAUTH_CALLBACK_ALIAS_PATH: &str = "/auth/callback";
 
 const FLOW_TTL_SECS: i64 = 600;
@@ -52,11 +52,10 @@ fn flow_kind_name(kind: UpstreamFlowKind) -> &'static str {
     kind.as_str()
 }
 
-/// COPERNICIUM_V1 S06(G7-T3,令⑨):铸造身份材料挖掘单源 —— 各驱动铸造响应的
-/// `meta` 身份键异构(cline=email/userId、zcode=user_id/display_name、
-/// loomy=userid/phone、trae=uid/nickname、lobsterai=user_id/nickname…),
+/// COPERNICIUM_V1 S06(G7-T3,令⑨):铸造身份材料挖掘单源 —— 上游驱动铸造响应的
+/// `meta` 身份键与命名风格异构(邮箱/用户 id/显示名/昵称/手机号的常见拼写),
 /// 按稳定优先级取首个非空字符串值;仅作**自动备注名**,不做账号列扩面
-/// (`account_key` 仍限 email/uid 既有口径)。
+/// (`account_key` 仍限 email/uid 既有口径)。T8:注释不点名具体平台。
 pub fn identity_from_meta(meta: &Value) -> Option<&str> {
     const IDENTITY_KEYS: [&str; 8] = [
         "email",
@@ -401,20 +400,23 @@ async fn record_flow(
     Ok(Json(Value::Object(payload)))
 }
 
+/// 浏览器回跳的完整 URL。`public_routes` 挂在 `/api/v1` 下,`redirect_uri`
+/// 必须带同一前缀;少了它就是 404(授权页回跳落进 SPA)。
+fn upstream_callback_url(base: &str) -> String {
+    format!(
+        "{}/api/v1{}",
+        base.trim_end_matches('/'),
+        UPSTREAM_OAUTH_CALLBACK_PATH
+    )
+}
+
 fn redirect_uri(
     app: &BusinessState,
     headers: &axum::http::HeaderMap,
     peer: bool,
 ) -> Option<String> {
-    hermes_router_iam::resolve_oauth_base(app.config.public_base_url.as_deref(), headers, peer).map(
-        |(base, _)| {
-            format!(
-                "{}{}",
-                base.trim_end_matches('/'),
-                UPSTREAM_OAUTH_CALLBACK_PATH
-            )
-        },
-    )
+    hermes_router_iam::resolve_oauth_base(app.config.public_base_url.as_deref(), headers, peer)
+        .map(|(base, _)| upstream_callback_url(&base))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1040,39 +1042,7 @@ async fn callback(
     }
 }
 
-const RENEW_HORIZON_SECS: i64 = 300;
-
-/// 周期性 OAuth 续期(装配层 60s 维护闸调用)。失败只告警不改 `is_active`。
-pub async fn sweep_expiring_oauth(app: &BusinessState) {
-    let rows =
-        match channel_credentials::list_expiring_oauth(&app.pool, now_epoch() + RENEW_HORIZON_SECS)
-            .await
-        {
-            Ok(rows) => rows,
-            Err(e) => {
-                tracing::error!(error = %e, "upstream oauth renew query failed");
-                return;
-            }
-        };
-    for row in rows {
-        let view = match provider_credentials::find_by_channel_credential(&app.pool, row.id).await {
-            Ok(Some(view)) => view,
-            Ok(None) => continue,
-            Err(e) => {
-                tracing::error!(error = %e, credential = row.id, "upstream oauth renew lookup failed");
-                continue;
-            }
-        };
-        match refresh_credential_row(app, &view).await {
-            Ok(_) => tracing::info!(credential = row.id, "upstream oauth credential renewed"),
-            Err(e) => tracing::warn!(
-                credential = row.id,
-                error = ?e,
-                "upstream oauth renew failed; credential stays out of rotation until re-authorized"
-            ),
-        }
-    }
-}
+// T9(2026-12-14 令⑨):OAuth 定时续期扫描已退役(惰性续期,手动端点同口径)。
 
 pub fn admin_routes() -> Router<BusinessState> {
     Router::new()
@@ -1128,4 +1098,21 @@ pub fn public_routes() -> Router<BusinessState> {
     Router::new()
         .route(UPSTREAM_OAUTH_CALLBACK_PATH, get(callback))
         .route(UPSTREAM_OAUTH_CALLBACK_ALIAS_PATH, get(callback))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upstream_callback_url_uses_the_mounted_api_prefix() {
+        assert_eq!(
+            upstream_callback_url("http://192.168.142.60:2018/"),
+            "http://192.168.142.60:2018/api/v1/upstream-oauth/callback"
+        );
+        assert_eq!(
+            upstream_callback_url("https://gw.example.com"),
+            "https://gw.example.com/api/v1/upstream-oauth/callback"
+        );
+    }
 }

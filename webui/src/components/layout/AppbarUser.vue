@@ -27,6 +27,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useConfirm } from '@/composables/useConfirm'
 import { notifySuccess } from '@/lib/notify'
+import { authApi } from '@/api'
 
 /**
  * Appbar 右上角用户区(PORTAL_V3 D11:自侧栏脚部迁入;菜单 side=bottom)。
@@ -39,7 +40,7 @@ const router = useRouter()
 const { ask } = useConfirm()
 
 /** Appbar 菜单 = USER_NAV 注册表子集(顺序/路由/图标单源)。令⑥:钱包入口保留。 */
-const APPBAR_KEYS = ['profile', 'wallet', 'settings'] as const
+const APPBAR_KEYS = ['profile', 'wallet', 'settings', 'sessions'] as const
 /** 令⑥:个人信息页优先用户名轨 `/id/{username}`(空用户名回退 uuid 轨)。 */
 const profileTo = computed(() => userProfilePath(session.me?.user))
 const appbarItems = computed(() =>
@@ -78,6 +79,7 @@ async function logout() {
     destructive: true,
   })
   if (!ok) return
+  await authApi.logout()
   session.reset()
   // HORIZON_V1 D7(文案规范化):成功吐司 = {动作}{结果},success 变体
   notifySuccess('auth.logoutSuccess')

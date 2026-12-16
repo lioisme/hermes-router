@@ -22,11 +22,7 @@ async fn setup() -> (AppState, tempfile::TempDir, String) {
     let admin_row = users::register_auto(&state.platform.pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state
-        .platform
-        .jwt
-        .issue_access(&admin_row.id, 0, 900)
-        .unwrap();
+    let admin = access_token(&state, &admin_row.id);
     (state, dir, admin)
 }
 

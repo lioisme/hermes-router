@@ -457,10 +457,10 @@ pub(crate) async fn oauth_callback(
     }
 }
 
-/// WO-162(令②):持久化绑定平台访问令牌(仅 `PERSIST_PROVIDERS`;密文落库)。
-/// 失败不阻断登录/绑定(奖励领取时按「令牌缺失」fail-closed 提示重新授权)。
+/// WO-162(令②):持久化绑定平台访问令牌(是否持久化 = 提供方声明位,T8 令⑧;
+/// 密文落库)。失败不阻断登录/绑定(奖励领取时按「令牌缺失」fail-closed 提示重新授权)。
 async fn persist_binding_token(iam: &IamState, user_id: &str, provider: &str, token: &str) {
-    if !hermes_router_oauth::binding_token::PERSIST_PROVIDERS.contains(&provider) {
+    if !hermes_router_oauth::persists_access_token(provider) {
         return;
     }
     let secret = iam.master_key.read().clone();
@@ -682,7 +682,11 @@ async fn oauth_callback_inner(
         )
         .await;
         store::touch_login_snapshot(&iam.pool, &user.id, &ip.0).await;
-        (StatusCode::OK, Json(issue_tokens(iam, &user).await?)).into_response()
+        (
+            StatusCode::OK,
+            Json(issue_tokens(iam, &user, ua, &ip.0).await?),
+        )
+            .into_response()
     } else {
         // 自动建号:OAuth 建号总闸(HARMONY_V1 D8;与密码注册门
         // `registration_enabled` 解耦 ——「停用站内注册、仅第三方注册」可达态);
@@ -754,7 +758,11 @@ async fn oauth_callback_inner(
         )
         .await;
         store::touch_login_snapshot(&iam.pool, &user.id, &ip.0).await;
-        (StatusCode::OK, Json(issue_tokens(iam, &user).await?)).into_response()
+        (
+            StatusCode::OK,
+            Json(issue_tokens(iam, &user, ua, &ip.0).await?),
+        )
+            .into_response()
     };
     Ok(resp)
 }

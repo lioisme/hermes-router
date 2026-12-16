@@ -90,7 +90,7 @@ async fn admin_state() -> (AppState, SqlitePool, tempfile::TempDir, String) {
         .await
         .unwrap();
     ensure_instance(&pool, channel.id).await;
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     (state, pool, dir, token)
 }
 
@@ -399,11 +399,7 @@ async fn login_by_email_identifier_works() {
 async fn chat_malformed_json_returns_openai_envelope() {
     let (state, pool, _dir, token) = admin_state().await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
-    let user_token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let user_token = access_token(&state, &seed.user_id);
     let _ = token;
     let (status, body) = raw_req(
         &state,
@@ -429,11 +425,7 @@ async fn chat_malformed_json_returns_openai_envelope() {
 async fn chat_missing_content_type_returns_openai_envelope() {
     let (state, pool, _dir, _t) = admin_state().await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
-    let user_token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let user_token = access_token(&state, &seed.user_id);
     let (status, body) = raw_req(
         &state,
         "POST",
@@ -459,11 +451,7 @@ async fn chat_unknown_param_passes_through_and_bad_role_still_rejected() {
     // 上游指向不可达端口:未知参数经 TRANSPARENT_V1 A1 透传后到达驱动,
     // 表现为 502(上游不可达),而非网关 400 —— 证明网关不再拦截未知参数。
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
-    let user_token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let user_token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
         &state,
@@ -510,11 +498,7 @@ async fn chat_openai_passthrough_preserves_unknown_and_alias_params() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
         &state,
@@ -561,11 +545,7 @@ async fn chat_openai_passthrough_preserves_unknown_and_alias_params() {
 async fn chat_missing_model_field_returns_parse_envelope() {
     let (state, pool, _dir, _t) = admin_state().await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
-    let user_token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let user_token = access_token(&state, &seed.user_id);
     let (status, body) = req(
         &state,
         "POST",
@@ -1113,7 +1093,7 @@ async fn base_url_is_unrestricted_including_private_addresses() {
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     let channel = channels::create(&pool, "openai-test", &user.id, "", true, "[]")
         .await
         .unwrap();
@@ -1652,11 +1632,7 @@ async fn admin_usage_logs_and_summary_support_user_filter() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let alice = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let alice = access_token(&state, &seed.user_id);
     for _ in 0..2 {
         req(
             &state,
@@ -1747,11 +1723,7 @@ async fn all_candidates_fail_returns_5xx_and_logs_error() {
     let seed = seed_full(&pool, &fail.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, fail.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
         &state,
@@ -1794,7 +1766,7 @@ async fn no_routed_physical_model_returns_503() {
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
 
     let (status, body) = req(
         &state,
@@ -1838,11 +1810,7 @@ async fn zero_priced_virtual_model_serves_chat_and_images_free() {
     .unwrap();
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let jwt = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
         &state,
@@ -1904,11 +1872,7 @@ async fn chat_full_envelope_passthrough_n_and_logprobs() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
         &state,
@@ -1947,11 +1911,7 @@ async fn stream_usage_chunk_filtered_unless_requested() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let text = post_stream(
         &state,
@@ -1989,11 +1949,7 @@ async fn stream_and_json_legs_echo_the_requested_model_name() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     // 流式腿:每帧的 model == 请求值(含 usage 终帧,故显式请求 include_usage)
     let text = post_stream(
@@ -2060,11 +2016,7 @@ async fn indium_stream_no_usage_is_free_and_ttft_is_content_gated() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let mut b = Request::builder()
         .method("POST")
@@ -2135,11 +2087,7 @@ async fn stream_usage_chunk_passed_when_requested() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let text = post_stream(
         &state,
@@ -2168,11 +2116,7 @@ async fn stream_client_disconnect_bills_delivered_usage() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let mut req_builder = Request::builder()
         .method("POST")
@@ -2284,11 +2228,7 @@ async fn responses_driver_gateway_roundtrip() {
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
     let state = responses_state(pool.clone(), cfg, &mock.base_url).await;
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
         &state,
@@ -2359,11 +2299,7 @@ async fn responses_driver_gateway_stream_roundtrip() {
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
     let state = responses_state(pool.clone(), cfg, &mock.base_url).await;
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let mut b = Request::builder()
         .method("POST")
@@ -2446,11 +2382,7 @@ async fn anthropic_driver_gateway_roundtrip() {
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
     let state = anthropic_state(pool.clone(), cfg, &mock.base_url).await;
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
         &state,
@@ -2514,11 +2446,7 @@ async fn anthropic_driver_gateway_stream_roundtrip() {
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
     let state = anthropic_state(pool.clone(), cfg, &mock.base_url).await;
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let mut b = Request::builder()
         .method("POST")
@@ -2569,7 +2497,7 @@ async fn anthropic_driver_gateway_stream_roundtrip() {
 
 /// 帮助:为 user 创建一把 sk- 密钥,返回 (完整 key, key_id)。
 async fn create_key_for(state: &AppState, user_id: &str) -> (String, i64) {
-    let jwt = state.platform.jwt.issue_access(user_id, 0, 900).unwrap();
+    let jwt = access_token(state, user_id);
     let (status, body) = req(
         state,
         "POST",
@@ -2598,7 +2526,7 @@ async fn api_keys_crud_lifecycle_and_inline_plaintext() {
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
-    let jwt = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let jwt = access_token(&state, &user.id);
 
     // 创建:201,完整 sk- 仅此一次
     let (status, body) = req(
@@ -2774,15 +2702,7 @@ async fn api_key_deleted_and_scope_guard() {
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
     let (jwt, sk, id) = {
         let (sk, id) = create_key_for(&state, &seed.user_id).await;
-        (
-            state
-                .platform
-                .jwt
-                .issue_access(&seed.user_id, 0, 900)
-                .unwrap(),
-            sk,
-            id,
-        )
+        (access_token(&state, &seed.user_id), sk, id)
     };
 
     // 删除后网关调用 401 invalid_api_key
@@ -2832,7 +2752,7 @@ async fn admin_users_search_q() {
     users::register_auto(&pool, "bob", Some("bob@corp.io"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
+    let token = access_token(&state, &admin.id);
 
     // 按 username 片段
     let (status, body) = req(&state, "GET", "/api/v1/admin/users?q=ali", &token, None).await;
@@ -2863,7 +2783,7 @@ async fn admin_virtual_model_get_single() {
     let admin = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
+    let token = access_token(&state, &admin.id);
     let vm = virtual_models::create(&pool, "solo", "", 0, 0, 0, "normal", true)
         .await
         .unwrap();
@@ -3710,7 +3630,7 @@ async fn is_active_serialized_as_bool() {
     let admin = users::register_auto(&pool, "root4", Some("root4@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
+    let token = access_token(&state, &admin.id);
     // FERRUM_V1 D3(ADR-FR-03):vendor 名表退役 —— 夹具不再需要驱动目录同步。
 
     // IRIDIUM_V1 令⑬：计划端点已删除；本用例只验证平台模型的 is_active 契约。
@@ -5089,11 +5009,7 @@ async fn models_catalog_is_open_and_service_scoped() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let jwt = access_token(&state, &seed.user_id);
     let anon = || async { raw_req(&state, "GET", "/v1/models", None, None, "").await };
     let ids_of = |body: &serde_json::Value| -> Vec<String> {
         body["data"]
@@ -5150,11 +5066,7 @@ async fn models_catalog_is_open_and_service_scoped() {
         .execute(&pool)
         .await
         .unwrap();
-    let admin_jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let admin_jwt = access_token(&state, &seed.user_id);
     let (status, body) = req(
         &state,
         "PATCH",
@@ -5567,11 +5479,7 @@ async fn germanium_catalog_face_matches_dialect_face() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let jwt = access_token(&state, &seed.user_id);
 
     let (_, dialect) = req(&state, "GET", "/v1/models", &jwt, None).await;
     let (_, catalog) = req(&state, "GET", "/api/v1/catalog/models", &jwt, None).await;
@@ -5637,11 +5545,7 @@ async fn germanium_catalog_lists_dead_offer_as_down_while_dialect_hides_it() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let jwt = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let jwt = access_token(&state, &seed.user_id);
     sqlx::query("UPDATE channels SET is_active = 0")
         .execute(&pool)
         .await
@@ -5737,11 +5641,7 @@ async fn gemini_state() -> (
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
     (state, pool, dir, mock, token, seed.user_id)
 }
 
@@ -6077,11 +5977,7 @@ async fn protocol_registry_snapshot_and_put_closed_set() {
         hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
             .await
             .unwrap();
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&admin_row.id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &admin_row.id);
 
     // GET /admin/settings:protocols 键与注册表等集
     let (status, body) = req(&state, "GET", "/api/v1/admin/settings", &token, None).await;

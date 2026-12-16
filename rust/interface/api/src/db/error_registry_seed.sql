@@ -127,10 +127,6 @@ VALUES
     ('invalid_pricing_mode', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('invalid_protocol', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor+status_code', 3, '2026-10-28T00:00:00Z'),
     ('invalid_rate_limit', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
-    ('invalid_redeem_count', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
-    ('invalid_redeem_max_uses', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-11-11T00:00:00Z'),
-    ('invalid_redeem_status', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
-    ('invalid_redeem_value', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('invalid_rejection_reason', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('invalid_request', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, '2026-10-28T00:00:00Z'),
     ('invalid_reserved_group', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, '2026-10-28T00:00:00Z'),
@@ -266,7 +262,6 @@ VALUES
     ('mint_daily_cap_exceeded', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-30T00:00:00Z'),
     ('mint_request_already_decided', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-30T00:00:00Z'),
     ('mint_self_approval_forbidden', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-30T00:00:00Z'),
-    ('platform_insufficient_backing', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-11-17T00:00:00Z'),
     ('metrics_forbidden', 403, NULL, 'platform', NULL, 1, 0, 1, 'ctor', 1, '2026-11-22T00:00:00Z'),
     ('backup_failed', 500, NULL, 'platform', NULL, 1, 0, 1, 'status_code', 1, '2026-11-19T00:00:00Z'),
     ('email_domain_rule_conflict', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-11-22T00:00:00Z'),
@@ -285,34 +280,37 @@ INSERT INTO error_registry
      passthrough_upstream, is_protection, is_active, derivation, sites, created_at)
 VALUES
     ('invalid_reward_config', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('invalid_reward_model', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('oauth_binding_token_missing', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
+    ('invalid_model', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('binding_token_missing', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('oauth_binding_reauth_required', 409, '503', 'platform', NULL, 0, 0, 1, 'ctor', 4, '2026-12-12T00:00:00Z'),
-    ('oauth_binding_token_unreadable', 503, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
+    ('binding_token_unreadable', 500, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('reward_already_claimed', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('reward_out_of_stock', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
     ('reward_daily_limit_reached', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
-    ('reward_card_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('reward_code_conflict', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('reward_not_achieved', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
+    ('quota_card_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('marketing_code_conflict', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('reward_star_check_failed', 502, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('reward_task_disabled', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('reward_task_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('reward_task_not_started', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
-    ('reward_task_ended', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
-    ('reward_drop_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
-    ('reward_drop_disabled', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
-    ('reward_drop_not_started', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
-    ('reward_drop_ended', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
-    ('reward_gate_not_met', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
-    ('reward_item_in_use', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-02T00:00:00Z'),
-    ('reward_gate_in_use', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-02T00:00:00Z'),
+    ('reward_activity_disabled', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('reward_activity_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('reward_activity_not_started', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('reward_activity_ended', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('reward_task_not_met', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('gift_in_use', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('task_in_use', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('reward_total_limit_reached', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-08T00:00:00Z'),
     ('reward_per_user_limit_reached', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-08T00:00:00Z'),
     ('legal_not_enabled', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
     ('invalid_footer_tagline', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
     ('invalid_footer_links', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
-    ('invalid_footer_legal', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z')
+    ('invalid_footer_legal', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-11-30T00:00:00Z'),
+    ('gift_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('gift_disabled', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('gift_kind_unsupported', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('marketing_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('invalid_config', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('invalid_condition', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    ('redeem_expired', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
+    -- T3(MIGRATION_LEDGER_V1 附带):营销外键引用冲突 = 业务可达 409,非 500。
+    ('marketing_ref_conflict', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-14T00:00:00Z')
 ON CONFLICT(code) DO NOTHING;
 
 -- ── 终检:码面覆盖必须等于出稿时的码数(漏行 = 本缺陷,强制失败;
@@ -363,5 +361,8 @@ INSERT INTO _tmp_error_registry_guard (ok)
 --   (任务/投放全局与单用户终身上限;409)⇒ 295→297。
 -- 2026-12-12: +channel_credential_requires_instance / +upstream_oauth_sms_password_required
 --   / +oauth_binding_reauth_required，−last_routable_leg / −oauth_binding_token_invalid ⇒ 297→298。
-SELECT (SELECT COUNT(*) FROM error_registry) = 298;
+-- 2026-12-13 promotion/session: gift/task/activity/code codes replace the retired
+-- reward item/gate/task/drop and redeem-admin codes ⇒ 298→294。
+-- 2026-12-14 T3(MIGRATION_LEDGER_V1): +marketing_ref_conflict(营销外键引用冲突;409)⇒ 294→295。
+SELECT (SELECT COUNT(*) FROM error_registry) = 295;
 DROP TABLE _tmp_error_registry_guard;

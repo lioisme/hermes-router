@@ -1,12 +1,14 @@
 <script setup lang="ts">
 /**
- * 营销管理页(WO-165 令①②③④⑥⑦⑨⑩⑪)。
+ * Marketing management: gifts, tasks, activities and gift codes.
  *
- * 六 Tab:任务 / 奖励 / 门槛 / 投放 / 领取记录 / 已发卡。
- * 任务 = 原子条件列表(驱动 manifest 泛化渲染);门槛 = 可复用资格;
- * 投放 = 奖励 + 门槛,用户直接领取。页面零具体任务类型分支。
+ * Four abstractions:
+ *  * gift = the single deliverable (balance or token quota card);
+ *  * task = one condition driver + params, reused by many activities;
+ *  * activity = one gift + N tasks + window/limits/popup;
+ *  * gift code = a batch that grants one gift when redeemed.
  */
-import { Eye, Pencil, Plus, Trash2, TriangleAlert } from 'lucide'
+import { ListTree, Pencil, Plus, Trash2, TriangleAlert } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import {
@@ -14,23 +16,23 @@ import {
   clientWhitelistApi,
   providerInstancesApi,
   rewardsApi,
+  type GiftCodeBatchDto,
+  type GiftCodeClaimDto,
+  type GiftCodeItemDto,
+  type GiftDto,
+  type GiftKind,
+  type GiftWriteBody,
+  type MarketingActivityAdminDto,
+  type MarketingActivityWriteBody,
   type MarketingDriverManifestDto,
-  type QuotaCardDto,
+  type MarketingTaskDto,
+  type MarketingTaskWriteBody,
   type RewardConditionWriteDto,
-  type RewardDropAdminDto,
-  type RewardDropWriteBody,
-  type RewardGateDto,
-  type RewardGateWriteBody,
-  type RewardItemDto,
-  type RewardItemWriteBody,
-  type RewardTaskAdminDto,
-  type RewardTaskWriteBody,
 } from '@/api'
-import { t } from '@/locales'
+import { hasMsg, t, type MessageKey } from '@/locales'
 import {
   conditionSummary,
   rewardErrorDetail,
-  tKey,
   type MarketingSources,
   type RewardErrorDetail,
 } from '@/lib/domain/marketing'
@@ -43,33 +45,31 @@ import { useTabView } from '@/composables/useTabView'
 import { useConfirm } from '@/composables/useConfirm'
 import { notifyBatchResult, notifyFromApiError, notifySuccess } from '@/lib/notify'
 import { formatDateTime, formatDateOnly, EMPTY_VALUE } from '@/lib/format'
-import { formatNumber } from '@/lib/money'
+import { formatNumber, formatUsd } from '@/lib/money'
 import { usePublicConfigStore } from '@/stores/public-config'
 import { useUiStore } from '@/stores/ui'
 import {
   BatchToolbar,
+  BatchRowCheckbox,
   DatePicker,
   FilterBar,
-  KvRow,
+  FilterSelect,
+  KeyPlaintextDialog,
+  MarketingConditionEditor,
   MultiSelectCombobox,
   NumberInput,
   PagerBar,
   SearchInput,
   PageHeader,
-  QuotaCardsTable,
   RowActions,
   StackTable,
   StatusSwitchCell,
   TablePanelSkeleton,
   TruncatedText,
-  MarketingConditionEditor,
 } from '@/lib/components'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import {
-  Card,
-  CardContent,
-} from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -85,6 +85,13 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   TableBody,
   TableCell,
   TableHead,
@@ -97,39 +104,12 @@ const config = usePublicConfigStore()
 const ui = useUiStore()
 const { ask } = useConfirm()
 
-// 视觉顺序 = 基础实体在前;缺省仍落「任务」(管理主操作,兼容既有深链/旅程)。
-const TABS = ['items', 'gates', 'tasks', 'drops', 'claims', 'cards'] as const
-const { tab } = useTabView<string>(TABS, 'tasks')
+const TABS = ['gifts', 'tasks', 'activities', 'codes'] as const
+const { tab } = useTabView<string>(TABS, 'activities', 'tab')
 
-// ─── 条件驱动 manifest(单注册表) / 选项源 ──
+// ─── Shared option sources ──────────────────────────────────────────────────
 const driversHandle = useAsyncData(signal => rewardsApi.conditionDrivers(signal))
 const conditionDrivers = computed<MarketingDriverManifestDto[]>(() => driversHandle.data.value ?? [])
-
-const itemPage = ref(1)
-const gatePage = ref(1)
-const itemQuery = ref('')
-const gateQuery = ref('')
-const itemsHandle = useAsyncData(
-  signal => rewardsApi.adminItems(itemPage.value, ui.listPageSize, signal, itemQuery.value.trim() || undefined),
-  { arrayKey: 'data' },
-)
-const items = computed(() => itemsHandle.data.value?.data ?? [])
-const itemsTotal = computed(() => itemsHandle.data.value?.total ?? 0)
-const gatesHandle = useAsyncData(
-  signal => rewardsApi.adminGates(gatePage.value, ui.listPageSize, signal, gateQuery.value.trim() || undefined),
-  { arrayKey: 'data' },
-)
-const gates = computed(() => gatesHandle.data.value?.data ?? [])
-const gatesTotal = computed(() => gatesHandle.data.value?.total ?? 0)
-const itemSearch = useTimeoutFn(() => { itemPage.value = 1; void itemsHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
-const gateSearch = useTimeoutFn(() => { gatePage.value = 1; void gatesHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
-watch(itemQuery, () => itemSearch.start())
-watch(gateQuery, () => gateSearch.start())
-// 表单选项需要完整候选集；表格分页只影响列表，不影响下拉可选范围。
-const itemOptionsHandle = useAsyncData(signal => rewardsApi.adminItems(1, 200, signal), { arrayKey: 'data' })
-const optionItems = computed(() => itemOptionsHandle.data.value?.data ?? [])
-const gateOptionsHandle = useAsyncData(signal => rewardsApi.adminGates(1, 200, signal), { arrayKey: 'data' })
-const optionGates = computed(() => gateOptionsHandle.data.value?.data ?? [])
 const modelOptionsHandle = useAsyncData(signal => rewardsApi.modelOptions(signal))
 const modelOptions = computed(() => modelOptionsHandle.data.value ?? [])
 const clientsHandle = useAsyncData(signal => clientWhitelistApi.list(signal))
@@ -144,7 +124,7 @@ const providerOptions = computed(() => config.oauthProviders.map(p => ({
 const clientOptions = computed(() => clients.value.map(c => ({ value: c.name, label: c.display_name || c.name })))
 const instanceOptions = computed(() => instances.value.map(i => ({ value: i.id, label: i.display_name || i.slug || i.id })))
 const modelValueOptions = computed(() => modelOptions.value.map(m => ({ value: String(m.id), label: m.name })))
-
+const modelLabels = computed(() => Object.fromEntries(modelValueOptions.value.map(o => [o.value, o.label])))
 const sources = computed<MarketingSources>(() => ({
   providers: providerOptions.value,
   clients: clientOptions.value,
@@ -152,54 +132,95 @@ const sources = computed<MarketingSources>(() => ({
   models: modelValueOptions.value,
 }))
 
-const itemOptions = computed(() => optionItems.value.map(i => ({ value: String(i.id), label: i.title || t('marketing.unnamedReward') })))
-const itemLabels = computed(() => Object.fromEntries(itemOptions.value.map(o => [o.value, o.label])))
-const gateOptions = computed(() => optionGates.value.map(g => ({ value: String(g.id), label: g.title || g.code })))
-const gateLabels = computed(() => Object.fromEntries(gateOptions.value.map(o => [o.value, o.label])))
-const modelLabels = computed(() => Object.fromEntries(modelValueOptions.value.map(o => [o.value, o.label])))
+const giftOptionsHandle = useAsyncData(signal => rewardsApi.adminGifts(1, 200, signal), { arrayKey: 'data', immediate: false })
+const giftOptions = computed(() => giftOptionsHandle.data.value?.data ?? [])
+const taskOptionsHandle = useAsyncData(signal => rewardsApi.adminTasks(1, 200, signal), { arrayKey: 'data', immediate: false })
+const taskOptions = computed(() => taskOptionsHandle.data.value?.data ?? [])
+
+const giftSelectOptions = computed(() => giftOptions.value
+  .filter(g => g.is_enabled && g.kind !== 'subscription')
+  .map(g => ({ value: String(g.id), label: g.title || g.code })))
+const giftLabels = computed(() => Object.fromEntries(giftSelectOptions.value.map(o => [o.value, o.label])))
+const giftFilterOptions = computed(() => [
+  { value: 'all', label: t('marketing.filterAll') },
+  ...giftSelectOptions.value,
+])
+const taskSelectOptions = computed(() => taskOptions.value
+  .filter(x => x.is_enabled)
+  .map(x => ({ value: String(x.id), label: x.title || x.code })))
+const taskLabels = computed(() => Object.fromEntries(taskSelectOptions.value.map(o => [o.value, o.label])))
+const driverFilterOptions = computed(() => [
+  { value: 'all', label: t('marketing.filterAll') },
+  ...conditionDrivers.value.map(d => ({ value: d.kind, label: tKey(d.label_key) })),
+])
+const kindFilterOptions = computed(() => [
+  { value: 'all', label: t('marketing.filterAll') },
+  { value: 'balance', label: t('marketing.kindBalance') },
+  { value: 'tokens', label: t('marketing.kindTokens') },
+  { value: 'subscription', label: t('marketing.kindSubscription') },
+])
+const codeStateOptions = computed(() => [
+  { value: 'all', label: t('marketing.filterAll') },
+  { value: 'active', label: t('marketing.enabled') },
+  { value: 'inactive', label: t('marketing.disabled') },
+])
+
+function tKey(key: string): string {
+  return hasMsg(key) ? t(key as MessageKey) : key
+}
+
+function giftKindText(kind: GiftKind): string {
+  if (kind === 'balance') return t('marketing.kindBalance')
+  if (kind === 'tokens') return t('marketing.kindTokens')
+  return t('marketing.kindSubscription')
+}
+
+function giftValueText(gift: GiftDto | null): string {
+  if (!gift) return EMPTY_VALUE
+  if (gift.kind === 'balance') return formatUsd((gift.amount_micros ?? 0) / 1_000_000)
+  if (gift.kind === 'tokens') return `${formatNumber(gift.tokens ?? 0)} Token`
+  return t('marketing.kindSubscriptionSoon')
+}
+
+function giftsOf(row: { gift?: GiftDto | null, gifts?: GiftDto[] }): GiftDto[] {
+  if (row.gifts?.length) return row.gifts
+  return row.gift ? [row.gift] : []
+}
+
+function giftsTitle(row: { gift?: GiftDto | null, gifts?: GiftDto[] }): string {
+  return giftsOf(row).map(g => g.title || g.code).join('、')
+}
+
+function giftsValueText(row: { gift?: GiftDto | null, gifts?: GiftDto[] }): string {
+  const gifts = giftsOf(row)
+  if (gifts.length === 1) return giftValueText(gifts[0] ?? null)
+  return gifts.length > 1 ? t('rewards.giftCount', { n: gifts.length }) : EMPTY_VALUE
+}
+
+function giftDaysText(gift: GiftDto | null): string {
+  if (!gift || gift.valid_days <= 0) return t('rewards.rewardNoExpiry')
+  return t('rewards.rewardDays', { days: String(gift.valid_days) })
+}
+
+function modelsText(gift: GiftDto | null): string {
+  return (gift?.models ?? []).map(m => m.name).join(', ') || EMPTY_VALUE
+}
+
+function taskSummary(task: MarketingTaskDto): string {
+  return conditionSummary({ driver: task.kind, params: task.params }, conditionDrivers.value, sources.value)
+}
+
+/** A task driver's label lives under `marketing.driver.*` or `marketing.gate.*`. */
+function taskKindText(kind: string): string {
+  const driver = `marketing.driver.${kind}`
+  if (hasMsg(driver)) return t(driver as MessageKey)
+  const gate = `marketing.gate.${kind}`
+  if (hasMsg(gate)) return t(gate as MessageKey)
+  return kind
+}
 
 function formatLimit(value: number | null): string {
   return value === null ? t('marketing.limitUnlimited') : formatNumber(value)
-}
-
-/** 奖励短行:Token / 有效期 / 库存(表格 chip 与详情共用)。 */
-function rewardFacts(item: RewardItemDto): string {
-  const parts = [
-    t('rewards.rewardQuota', { tokens: formatNumber(item.tokens) }),
-    item.valid_days > 0
-      ? t('rewards.rewardDays', { days: String(item.valid_days) })
-      : t('rewards.rewardNoExpiry'),
-  ]
-  if (item.stock_remaining !== null) parts.push(t('rewards.stockRemaining', { n: String(item.stock_remaining) }))
-  // 每段自带其名(rewardQuota/rewardDays/stockRemaining);用 ` / ` 而非 V29 禁用的
-  // `·` 融合形态,保持门禁与可读性。
-  return parts.join(' / ')
-}
-
-function itemModelsText(item: RewardItemDto): string {
-  return item.models.map(m => m.name).join(', ') || EMPTY_VALUE
-}
-
-function gateConditionText(kind: string, params: Record<string, unknown>): string {
-  return conditionSummary({ driver: kind, params }, conditionDrivers.value, sources.value)
-}
-
-/** 领取证据 = 门槛快照；表格只呈现可读进度，不再裸露 JSON。 */
-function claimEvidenceText(evidence: Record<string, unknown> | null): string {
-  if (!evidence) return EMPTY_VALUE
-  const gates = Array.isArray(evidence.gates) ? evidence.gates : []
-  if (gates.length === 0) return EMPTY_VALUE
-  const scalar = (value: unknown): string =>
-    typeof value === 'string' || typeof value === 'number' ? String(value) : ''
-  return gates
-    .map((gate) => {
-      const g = gate as Record<string, unknown>
-      const label = scalar(g.kind) || scalar(g.code)
-      const current = scalar(g.current) || '—'
-      const target = scalar(g.target) || '∞'
-      return `${label} ${current}/${target}`
-    })
-    .join(' / ')
 }
 
 const WINDOW_KEY = {
@@ -237,44 +258,12 @@ function isoToDate(value: string | null | undefined): string | null {
   return value ? formatDateOnly(value) : null
 }
 
-// ─── 写接口错误 → 对话框文案 + 按 param 定位 ──
-type FormKind = 'task' | 'item' | 'gate' | 'drop'
+type FormKind = 'gift' | 'task' | 'activity' | 'code'
 const FIELD_IDS: Record<FormKind, Record<string, string>> = {
-  task: {
-    title: 'task-title',
-    description: 'task-desc',
-    gate_ids: 'task-gates',
-    item_ids: 'task-items',
-    starts_at: 'task-start',
-    ends_at: 'task-end',
-    daily_limit: 'task-daily',
-    total_limit: 'task-total',
-    per_user_limit: 'task-per-user',
-  },
-  item: {
-    title: 'item-title',
-    tokens: 'item-tokens',
-    valid_days: 'item-days',
-    stock_total: 'item-stock',
-    model_ids: 'item-models',
-  },
-  gate: {
-    title: 'gate-title',
-    description: 'gate-desc',
-    kind: 'gate-conditions',
-    params: 'gate-conditions',
-  },
-  drop: {
-    title: 'drop-title',
-    description: 'drop-desc',
-    starts_at: 'drop-start',
-    ends_at: 'drop-end',
-    daily_limit: 'drop-daily',
-    total_limit: 'drop-total',
-    per_user_limit: 'drop-per-user',
-    item_ids: 'drop-items',
-    gate_ids: 'drop-gates',
-  },
+  gift: { title: 'gift-title', amount_micros: 'gift-amount', tokens: 'gift-tokens', model_ids: 'gift-models' },
+  task: { title: 'task-title', kind: 'task-condition', params: 'task-condition' },
+  activity: { title: 'activity-title', gift_id: 'activity-gift', task_ids: 'activity-tasks' },
+  code: { gift_id: 'code-gift', quantity: 'code-quantity' },
 }
 
 function saveFailure(e: unknown): RewardErrorDetail {
@@ -290,93 +279,205 @@ async function focusParam(kind: FormKind, param: string | null): Promise<void> {
   document.getElementById(id)?.focus()
 }
 
-// ─── 任务 ──
+// ─── Gifts ──────────────────────────────────────────────────────────────────
+const giftPage = ref(1)
+const giftQuery = ref('')
+const giftKindFilter = ref('all')
+const giftKindParam = computed(() => giftKindFilter.value === 'all' ? undefined : giftKindFilter.value)
+const giftsHandle = useAsyncData(
+  signal => rewardsApi.adminGifts(giftPage.value, ui.listPageSize, signal, giftQuery.value.trim() || undefined, giftKindParam.value),
+  { arrayKey: 'data', queryKey: ['marketing', 'gifts', giftPage.value, ui.listPageSize, giftQuery.value, giftKindFilter.value], immediate: false },
+)
+const gifts = computed(() => giftsHandle.data.value?.data ?? [])
+const giftsTotal = computed(() => giftsHandle.data.value?.total ?? 0)
+const giftSearch = useTimeoutFn(() => { giftPage.value = 1; void giftsHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
+watch(giftQuery, () => giftSearch.start())
+watch(giftKindFilter, () => { giftPage.value = 1; void giftsHandle.run() })
+
+const giftBatch = useBatchSelection(() => gifts.value.map(g => g.id))
+const giftOpen = ref(false)
+const giftEditing = ref<GiftDto | null>(null)
+const giftSaving = ref(false)
+const giftError = ref<RewardErrorDetail | null>(null)
+const giftForm = reactive({
+  kind: 'balance' as GiftKind,
+  title: '',
+  description: '',
+  amountUsd: undefined as number | undefined,
+  tokens: undefined as number | undefined,
+  validDays: 30,
+  isEnabled: true,
+  modelIds: [] as string[],
+})
+
+function openCreateGift() {
+  giftEditing.value = null
+  giftError.value = null
+  Object.assign(giftForm, {
+    kind: 'balance',
+    title: '',
+    description: '',
+    amountUsd: 10,
+    tokens: undefined,
+    validDays: 30,
+    isEnabled: true,
+    modelIds: [],
+  })
+  giftOpen.value = true
+}
+
+function openEditGift(row: GiftDto) {
+  giftEditing.value = row
+  giftError.value = null
+  Object.assign(giftForm, {
+    kind: row.kind,
+    title: row.title,
+    description: row.description,
+    amountUsd: row.amount_micros === null ? undefined : row.amount_micros / 1_000_000,
+    tokens: row.tokens ?? undefined,
+    validDays: row.valid_days,
+    isEnabled: row.is_enabled,
+    modelIds: row.models.map(m => String(m.id)),
+  })
+  giftOpen.value = true
+}
+
+async function saveGift() {
+  giftError.value = null
+  if (!giftForm.title.trim()) {
+    giftError.value = { message: t('marketing.giftTitleRequired'), param: 'title' }
+    await focusParam('gift', 'title')
+    return
+  }
+  if (giftForm.kind === 'subscription') {
+    giftError.value = { message: t('marketing.kindSubscriptionSoon'), param: null }
+    return
+  }
+  if (giftForm.kind === 'balance' && !(giftForm.amountUsd && giftForm.amountUsd > 0)) {
+    giftError.value = { message: t('marketing.giftAmountRequired'), param: 'amount_micros' }
+    await focusParam('gift', 'amount_micros')
+    return
+  }
+  if (giftForm.kind === 'tokens' && !(giftForm.tokens && giftForm.tokens > 0)) {
+    giftError.value = { message: t('marketing.giftTokensRequired'), param: 'tokens' }
+    await focusParam('gift', 'tokens')
+    return
+  }
+  if (giftForm.kind === 'tokens' && giftForm.modelIds.length === 0) {
+    giftError.value = { message: t('marketing.giftModelsRequired'), param: 'model_ids' }
+    await focusParam('gift', 'model_ids')
+    return
+  }
+  const body: GiftWriteBody = {
+    kind: giftForm.kind,
+    title: giftForm.title.trim(),
+    description: giftForm.description.trim(),
+    amount_micros: giftForm.kind === 'balance' ? Math.round((giftForm.amountUsd ?? 0) * 1_000_000) : null,
+    tokens: giftForm.kind === 'tokens' ? (giftForm.tokens ?? null) : null,
+    valid_days: giftForm.validDays,
+    is_enabled: giftForm.isEnabled,
+    model_ids: giftForm.kind === 'tokens' ? giftForm.modelIds.map(Number) : [],
+  }
+  giftSaving.value = true
+  try {
+    if (giftEditing.value) await rewardsApi.updateGift(giftEditing.value.id, body)
+    else await rewardsApi.createGift(body)
+    notifySuccess('marketing.saved')
+    giftOpen.value = false
+    await Promise.all([giftsHandle.run(), giftOptionsHandle.run(), activitiesHandle.run()])
+  } catch (e) {
+    giftError.value = saveFailure(e)
+    await focusParam('gift', giftError.value.param)
+  } finally {
+    giftSaving.value = false
+  }
+}
+
+async function deleteGift(row: GiftDto) {
+  const ok = await ask({
+    title: t('marketing.deleteGiftTitle'),
+    body: t('marketing.deleteGiftBody', { code: row.code }),
+    destructive: true,
+    confirmText: t('common.delete'),
+  })
+  if (!ok) return
+  try {
+    await rewardsApi.deleteGift(row.id)
+    notifySuccess('marketing.deleted')
+    await Promise.all([giftsHandle.run(), giftOptionsHandle.run()])
+  } catch (e) {
+    notifyFromApiError(e)
+  }
+}
+
+// ─── Tasks ──────────────────────────────────────────────────────────────────
 const taskPage = ref(1)
 const taskSize = computed({
   get: () => ui.listPageSize,
   set: (v: number) => { ui.listPageSize = v; taskPage.value = 1; void tasksHandle.run() },
 })
 const taskQuery = ref('')
+const taskKindFilter = ref('all')
+const taskKindParam = computed(() => taskKindFilter.value === 'all' ? undefined : taskKindFilter.value)
 const tasksHandle = useAsyncData(
-  signal => rewardsApi.adminTasks(taskPage.value, taskSize.value, signal, taskQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'tasks', taskPage.value, taskSize.value, taskQuery.value] },
+  signal => rewardsApi.adminTasks(taskPage.value, taskSize.value, signal, taskQuery.value.trim() || undefined, taskKindParam.value),
+  { arrayKey: 'data', queryKey: ['marketing', 'tasks', taskPage.value, taskSize.value, taskQuery.value, taskKindFilter.value], immediate: false },
 )
 const tasks = computed(() => tasksHandle.data.value?.data ?? [])
 const tasksTotal = computed(() => tasksHandle.data.value?.total ?? 0)
 const taskSearch = useTimeoutFn(() => { taskPage.value = 1; void tasksHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
 watch(taskQuery, () => taskSearch.start())
+watch(taskKindFilter, () => { taskPage.value = 1; void tasksHandle.run() })
 
+const taskBatch = useBatchSelection(() => tasks.value.map(x => x.id))
 const taskOpen = ref(false)
-const taskEditing = ref<RewardTaskAdminDto | null>(null)
+const taskEditing = ref<MarketingTaskDto | null>(null)
 const taskSaving = ref(false)
 const taskError = ref<RewardErrorDetail | null>(null)
 const taskForm = reactive({
-  gateIds: [] as string[],
+  condition: null as RewardConditionWriteDto | null,
   title: '',
   description: '',
   isEnabled: true,
-  dailyLimit: undefined as number | undefined,
-  totalLimit: undefined as number | undefined,
-  perUserLimit: undefined as number | undefined,
-  startsAt: null as string | null,
-  endsAt: null as string | null,
-  itemIds: [] as string[],
 })
 
 function openCreateTask() {
   taskEditing.value = null
   taskError.value = null
-  Object.assign(taskForm, {
-    gateIds: [],
-    title: '',
-    description: '',
-    isEnabled: true,
-    dailyLimit: 0,
-    totalLimit: undefined,
-    perUserLimit: undefined,
-    startsAt: null,
-    endsAt: null,
-    itemIds: [],
-  })
+  Object.assign(taskForm, { condition: null, title: '', description: '', isEnabled: true })
   taskOpen.value = true
 }
 
-function openEditTask(row: RewardTaskAdminDto) {
+function openEditTask(row: MarketingTaskDto) {
   taskEditing.value = row
   taskError.value = null
   Object.assign(taskForm, {
-    gateIds: row.gate_ids.map(String),
+    condition: { driver: row.kind, params: { ...row.params } },
     title: row.title,
     description: row.description,
     isEnabled: row.is_enabled,
-    dailyLimit: row.daily_limit ?? 0,
-    totalLimit: row.total_limit ?? undefined,
-    perUserLimit: row.per_user_limit ?? undefined,
-    startsAt: isoToDate(row.starts_at),
-    endsAt: isoToDate(row.ends_at),
-    itemIds: row.item_ids.map(String),
   })
   taskOpen.value = true
 }
 
 async function saveTask() {
   taskError.value = null
-  if (!taskForm.gateIds.length) {
-    taskError.value = { message: t('marketing.gateRequired'), param: 'gate_ids' }
-    await focusParam('task', 'gate_ids')
+  if (!taskForm.title.trim()) {
+    taskError.value = { message: t('marketing.itemTitleRequired'), param: 'title' }
+    await focusParam('task', 'title')
     return
   }
-  const body: RewardTaskWriteBody = {
-    gate_ids: taskForm.gateIds.map(Number),
+  if (!taskForm.condition) {
+    taskError.value = { message: t('marketing.taskConditionRequired'), param: 'params' }
+    await focusParam('task', 'params')
+    return
+  }
+  const body: MarketingTaskWriteBody = {
+    kind: taskForm.condition.driver,
+    params: taskForm.condition.params,
     title: taskForm.title.trim(),
     description: taskForm.description.trim(),
     is_enabled: taskForm.isEnabled,
-    daily_limit: taskForm.dailyLimit ?? null,
-    total_limit: taskForm.totalLimit ?? null,
-    per_user_limit: taskForm.perUserLimit ?? null,
-    starts_at: dateToStart(taskForm.startsAt),
-    ends_at: dateToEnd(taskForm.endsAt),
-    item_ids: taskForm.itemIds.map(Number),
   }
   taskSaving.value = true
   try {
@@ -384,7 +485,7 @@ async function saveTask() {
     else await rewardsApi.createTask(body)
     notifySuccess('marketing.saved')
     taskOpen.value = false
-    await tasksHandle.run()
+    await Promise.all([tasksHandle.run(), taskOptionsHandle.run(), activitiesHandle.run()])
   } catch (e) {
     taskError.value = saveFailure(e)
     await focusParam('task', taskError.value.param)
@@ -393,7 +494,7 @@ async function saveTask() {
   }
 }
 
-async function deleteTask(row: RewardTaskAdminDto) {
+async function deleteTask(row: MarketingTaskDto) {
   const ok = await ask({
     title: t('marketing.deleteTaskTitle'),
     body: t('marketing.deleteTaskBody', { code: row.code }),
@@ -404,209 +505,336 @@ async function deleteTask(row: RewardTaskAdminDto) {
   try {
     await rewardsApi.deleteTask(row.id)
     notifySuccess('marketing.deleted')
-    await tasksHandle.run()
+    await Promise.all([tasksHandle.run(), taskOptionsHandle.run()])
   } catch (e) {
     notifyFromApiError(e)
   }
 }
 
-// ─── 奖励 ──
-const itemOpen = ref(false)
-const itemEditing = ref<RewardItemDto | null>(null)
-const itemSaving = ref(false)
-const itemError = ref<RewardErrorDetail | null>(null)
-const itemForm = reactive({
-  title: '',
-  tokens: 1000,
-  validDays: 30,
-  isEnabled: true,
-  stockTotal: undefined as number | undefined,
-  modelIds: [] as string[],
-})
+// ─── Activities ─────────────────────────────────────────────────────────────
+const activityPage = ref(1)
+const activityQuery = ref('')
+const activityGiftFilter = ref('all')
+const activityGiftParam = computed(() => activityGiftFilter.value === 'all' ? undefined : Number(activityGiftFilter.value))
+const activitiesHandle = useAsyncData(
+  signal => rewardsApi.adminActivities(activityPage.value, ui.listPageSize, signal, activityQuery.value.trim() || undefined, activityGiftParam.value),
+  { arrayKey: 'data', queryKey: ['marketing', 'activities', activityPage.value, ui.listPageSize, activityQuery.value, activityGiftFilter.value], immediate: false },
+)
+const activities = computed(() => activitiesHandle.data.value?.data ?? [])
+const activitiesTotal = computed(() => activitiesHandle.data.value?.total ?? 0)
+const activitySearch = useTimeoutFn(() => { activityPage.value = 1; void activitiesHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
+watch(activityQuery, () => activitySearch.start())
+watch(activityGiftFilter, () => { activityPage.value = 1; void activitiesHandle.run() })
 
-function openCreateItem() {
-  itemEditing.value = null
-  itemError.value = null
-  Object.assign(itemForm, { title: '', tokens: 1000, validDays: 30, isEnabled: true, stockTotal: undefined, modelIds: [] })
-  itemOpen.value = true
-}
-
-function openEditItem(row: RewardItemDto) {
-  itemEditing.value = row
-  itemError.value = null
-  Object.assign(itemForm, {
-    title: row.title,
-    tokens: row.tokens,
-    validDays: row.valid_days,
-    isEnabled: row.is_enabled,
-    stockTotal: row.stock_total ?? undefined,
-    modelIds: row.models.map(m => String(m.id)),
-  })
-  itemOpen.value = true
-}
-
-async function saveItem() {
-  itemError.value = null
-  if (!itemForm.title.trim()) {
-    itemError.value = { message: t('marketing.itemTitleRequired'), param: 'title' }
-    await focusParam('item', 'title')
-    return
-  }
-  const body: RewardItemWriteBody = {
-    title: itemForm.title.trim(),
-    tokens: itemForm.tokens,
-    valid_days: itemForm.validDays,
-    is_enabled: itemForm.isEnabled,
-    stock_total: itemForm.stockTotal ?? null,
-    model_ids: itemForm.modelIds.map(Number),
-  }
-  itemSaving.value = true
-  try {
-    if (itemEditing.value) await rewardsApi.updateItem(itemEditing.value.id, body)
-    else await rewardsApi.createItem(body)
-    notifySuccess('marketing.saved')
-    itemOpen.value = false
-    await Promise.all([itemsHandle.run(), tasksHandle.run(), dropsHandle.run()])
-  } catch (e) {
-    itemError.value = saveFailure(e)
-    await focusParam('item', itemError.value.param)
-  } finally {
-    itemSaving.value = false
-  }
-}
-
-async function deleteItem(row: RewardItemDto) {
-  const ok = await ask({
-    title: t('marketing.deleteItemTitle'),
-    body: t('marketing.deleteItemBody', { code: row.code }),
-    destructive: true,
-    confirmText: t('common.delete'),
-  })
-  if (!ok) return
-  try {
-    await rewardsApi.deleteItem(row.id)
-    notifySuccess('marketing.deleted')
-    await Promise.all([itemsHandle.run(), tasksHandle.run(), dropsHandle.run()])
-  } catch (e) {
-    notifyFromApiError(e)
-  }
-}
-
-// ─── 门槛 ──
-const gateOpen = ref(false)
-const gateEditing = ref<RewardGateDto | null>(null)
-const gateSaving = ref(false)
-const gateError = ref<RewardErrorDetail | null>(null)
-const gateForm = reactive({
+const activityBatch = useBatchSelection(() => activities.value.map(a => a.id))
+const activityOpen = ref(false)
+const activityEditing = ref<MarketingActivityAdminDto | null>(null)
+const activitySaving = ref(false)
+const activityError = ref<RewardErrorDetail | null>(null)
+const activityForm = reactive({
   title: '',
   description: '',
-  condition: null as RewardConditionWriteDto | null,
+  giftIds: [] as string[],
+  taskIds: [] as string[],
+  startsAt: null as string | null,
+  endsAt: null as string | null,
+  dailyLimit: undefined as number | undefined,
+  perUserLimit: undefined as number | undefined,
+  totalLimit: undefined as number | undefined,
+  popup: false,
   isEnabled: true,
 })
 
-function openCreateGate() {
-  gateEditing.value = null
-  gateError.value = null
-  Object.assign(gateForm, { title: '', description: '', condition: null, isEnabled: true })
-  gateOpen.value = true
+function openCreateActivity() {
+  activityEditing.value = null
+  activityError.value = null
+  Object.assign(activityForm, {
+    title: '',
+    description: '',
+    giftIds: giftSelectOptions.value[0] ? [giftSelectOptions.value[0].value] : [],
+    taskIds: [],
+    startsAt: null,
+    endsAt: null,
+    dailyLimit: 1,
+    perUserLimit: 1,
+    totalLimit: undefined,
+    popup: false,
+    isEnabled: true,
+  })
+  activityOpen.value = true
 }
 
-function openEditGate(row: RewardGateDto) {
-  gateEditing.value = row
-  gateError.value = null
-  Object.assign(gateForm, {
+function openEditActivity(row: MarketingActivityAdminDto) {
+  activityEditing.value = row
+  activityError.value = null
+  Object.assign(activityForm, {
     title: row.title,
     description: row.description,
-    condition: { driver: row.kind, params: { ...row.params } },
+    giftIds: row.gift_ids.map(String),
+    taskIds: row.task_ids.map(String),
+    startsAt: isoToDate(row.starts_at),
+    endsAt: isoToDate(row.ends_at),
+    dailyLimit: row.daily_limit ?? undefined,
+    perUserLimit: row.per_user_limit ?? undefined,
+    totalLimit: row.total_limit ?? undefined,
+    popup: row.popup,
     isEnabled: row.is_enabled,
   })
-  gateOpen.value = true
+  activityOpen.value = true
 }
 
-async function saveGate() {
-  gateError.value = null
-  if (!gateForm.title.trim()) {
-    gateError.value = { message: t('marketing.itemTitleRequired'), param: 'title' }
-    await focusParam('gate', 'title')
+async function saveActivity() {
+  activityError.value = null
+  if (!activityForm.title.trim()) {
+    activityError.value = { message: t('marketing.activityTitleRequired'), param: 'title' }
+    await focusParam('activity', 'title')
     return
   }
-  if (!gateForm.description.trim()) {
-    gateError.value = { message: t('marketing.gateDescriptionRequired'), param: 'description' }
-    await focusParam('gate', 'description')
+  if (!activityForm.giftIds.length) {
+    activityError.value = { message: t('marketing.giftRequired'), param: 'gift_id' }
+    await focusParam('activity', 'gift_id')
     return
   }
-  const condition = gateForm.condition
-  if (!condition) {
-    gateError.value = { message: t('marketing.gateSingleRequired'), param: 'params' }
-    await focusParam('gate', 'params')
+  if (!activityForm.taskIds.length) {
+    activityError.value = { message: t('marketing.taskRequired'), param: 'task_ids' }
+    await focusParam('activity', 'task_ids')
     return
   }
-  const body: RewardGateWriteBody = {
-    title: gateForm.title.trim(),
-    description: gateForm.description.trim(),
-    kind: condition.driver,
-    params: condition.params,
-    is_enabled: gateForm.isEnabled,
+  const body: MarketingActivityWriteBody = {
+    title: activityForm.title.trim(),
+    description: activityForm.description.trim(),
+    gift_ids: activityForm.giftIds.map(Number),
+    task_ids: activityForm.taskIds.map(Number),
+    starts_at: dateToStart(activityForm.startsAt),
+    ends_at: dateToEnd(activityForm.endsAt),
+    daily_limit: activityForm.dailyLimit ?? null,
+    per_user_limit: activityForm.perUserLimit ?? null,
+    total_limit: activityForm.totalLimit ?? null,
+    popup: activityForm.popup,
+    is_enabled: activityForm.isEnabled,
   }
-  gateSaving.value = true
+  activitySaving.value = true
   try {
-    if (gateEditing.value) await rewardsApi.updateGate(gateEditing.value.id, body)
-    else await rewardsApi.createGate(body)
+    if (activityEditing.value) await rewardsApi.updateActivity(activityEditing.value.id, body)
+    else await rewardsApi.createActivity(body)
     notifySuccess('marketing.saved')
-    gateOpen.value = false
-    await Promise.all([gatesHandle.run(), dropsHandle.run()])
+    activityOpen.value = false
+    await activitiesHandle.run()
   } catch (e) {
-    gateError.value = saveFailure(e)
-    await focusParam('gate', gateError.value.param)
+    activityError.value = saveFailure(e)
+    await focusParam('activity', activityError.value.param)
   } finally {
-    gateSaving.value = false
+    activitySaving.value = false
   }
 }
 
-async function deleteGate(row: RewardGateDto) {
+async function deleteActivity(row: MarketingActivityAdminDto) {
   const ok = await ask({
-    title: t('marketing.deleteGateTitle'),
-    body: t('marketing.deleteGateBody', { code: row.code }),
+    title: t('marketing.deleteActivityTitle'),
+    body: t('marketing.deleteActivityBody', { code: row.code }),
     destructive: true,
     confirmText: t('common.delete'),
   })
   if (!ok) return
   try {
-    await rewardsApi.deleteGate(row.id)
+    await rewardsApi.deleteActivity(row.id)
     notifySuccess('marketing.deleted')
-    await Promise.all([gatesHandle.run(), dropsHandle.run()])
+    await activitiesHandle.run()
   } catch (e) {
     notifyFromApiError(e)
   }
 }
 
-// ─── 投放 ──
-const dropPage = ref(1)
-const dropQuery = ref('')
-const dropsHandle = useAsyncData(
-  signal => rewardsApi.adminDrops(dropPage.value, ui.listPageSize, signal, dropQuery.value.trim() || undefined),
-  { arrayKey: 'data', queryKey: ['marketing', 'drops', dropPage.value, ui.listPageSize, dropQuery.value] },
+// ─── Gift codes ─────────────────────────────────────────────────────────────
+const codePage = ref(1)
+const codeQuery = ref('')
+const codeStateFilter = ref('all')
+const codeStateParam = computed(() => codeStateFilter.value === 'all' ? undefined : codeStateFilter.value === 'active')
+const codeBatchesHandle = useAsyncData(
+  signal => rewardsApi.adminCodeBatches(codePage.value, ui.listPageSize, signal, codeQuery.value.trim() || undefined, codeStateParam.value),
+  { arrayKey: 'data', queryKey: ['marketing', 'codes', codePage.value, ui.listPageSize, codeQuery.value, codeStateFilter.value], immediate: false },
 )
-const drops = computed(() => dropsHandle.data.value?.data ?? [])
-const dropsTotal = computed(() => dropsHandle.data.value?.total ?? 0)
-const dropSearch = useTimeoutFn(() => { dropPage.value = 1; void dropsHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
-watch(dropQuery, () => dropSearch.start())
+const codeBatches = computed(() => codeBatchesHandle.data.value?.data ?? [])
+const codeBatchesTotal = computed(() => codeBatchesHandle.data.value?.total ?? 0)
+// T3 前端收尾(2026-12-14 令③):四 Tab 懒加载——非当前 Tab 不取数
+// (旧形进页 10 路并发:任一路 500 即满屏吐司)。首次进入某 Tab 才 run();
+// 选项源(gift/task)随活动/任务表单 Tab 一并门控,但保存后回刷显式 run()。
+const visitedTabs = new Set<string>()
+watch(tab, (t) => {
+  if (visitedTabs.has(t)) return
+  visitedTabs.add(t)
+  if (t === 'gifts') void giftsHandle.run()
+  else if (t === 'tasks') { void tasksHandle.run(); void taskOptionsHandle.run() }
+  else if (t === 'activities') { void activitiesHandle.run(); void giftOptionsHandle.run(); void taskOptionsHandle.run() }
+  else if (t === 'codes') { void codeBatchesHandle.run(); void giftOptionsHandle.run() }
+}, { immediate: true })
 
-// ─── 批量多选(四管理域;WO-166 令③) ──
-const taskBatch = useBatchSelection(() => tasks.value.map(t => t.id))
-const itemBatch = useBatchSelection(() => items.value.map(i => i.id))
-const gateBatch = useBatchSelection(() => gates.value.map(g => g.id))
-const dropBatch = useBatchSelection(() => drops.value.map(d => d.id))
+const codeSearch = useTimeoutFn(() => { codePage.value = 1; void codeBatchesHandle.run() }, SEARCH_DEBOUNCE_MS, { immediate: false })
+watch(codeQuery, () => codeSearch.start())
+watch(codeStateFilter, () => { codePage.value = 1; void codeBatchesHandle.run() })
+
+const codeBatch = useBatchSelection(() => codeBatches.value.map(b => b.id))
+const codeOpen = ref(false)
+const codeSaving = ref(false)
+const codeError = ref<RewardErrorDetail | null>(null)
+const codeForm = reactive({
+  giftIds: [] as string[],
+  title: '',
+  memo: '',
+  quantity: 10 as number | undefined,
+  expiresAt: null as string | null,
+})
+
+function openCreateCode() {
+  codeError.value = null
+  Object.assign(codeForm, {
+    giftIds: giftSelectOptions.value[0] ? [giftSelectOptions.value[0].value] : [],
+    title: '',
+    memo: '',
+    quantity: 10,
+    expiresAt: null,
+  })
+  codeOpen.value = true
+}
+
+async function saveCodeBatch() {
+  codeError.value = null
+  if (!codeForm.giftIds.length) {
+    codeError.value = { message: t('marketing.giftRequired'), param: 'gift_id' }
+    await focusParam('code', 'gift_id')
+    return
+  }
+  if (!(codeForm.quantity && codeForm.quantity > 0)) {
+    codeError.value = { message: t('marketing.quantityRequired'), param: 'quantity' }
+    await focusParam('code', 'quantity')
+    return
+  }
+  const body = {
+    gift_ids: codeForm.giftIds.map(Number),
+    title: codeForm.title.trim(),
+    memo: codeForm.memo.trim(),
+    quantity: codeForm.quantity,
+    expires_at: dateToEnd(codeForm.expiresAt),
+  }
+  codeSaving.value = true
+  try {
+    const out = await rewardsApi.createCodeBatch(body)
+    codeOpen.value = false
+    plainTitle.value = t('marketing.createdCodesTitle')
+    plainValue.value = out.codes.join('\n')
+    plainOpen.value = true
+    await codeBatchesHandle.run()
+  } catch (e) {
+    codeError.value = saveFailure(e)
+    await focusParam('code', codeError.value.param)
+  } finally {
+    codeSaving.value = false
+  }
+}
+
+async function deleteCodeBatch(row: GiftCodeBatchDto) {
+  const ok = await ask({
+    title: t('marketing.deleteCodeTitle'),
+    body: t('marketing.deleteCodeBody', { code: row.title || row.batch_uid }),
+    destructive: true,
+    confirmText: t('common.delete'),
+  })
+  if (!ok) return
+  try {
+    await rewardsApi.deleteCodeBatch(row.id)
+    notifySuccess('marketing.deleted')
+    await codeBatchesHandle.run()
+  } catch (e) {
+    notifyFromApiError(e)
+  }
+}
+
+// Batch detail / code items / claims.
+const codeItemsOpen = ref(false)
+const codeItemsBatch = ref<GiftCodeBatchDto | null>(null)
+const codeItems = ref<GiftCodeItemDto[]>([])
+const codeItemsTotal = ref(0)
+const codeItemsPage = ref(1)
+const codeItemsLoading = ref(false)
+
+async function loadCodeItems() {
+  const batch = codeItemsBatch.value
+  if (!batch) return
+  codeItemsLoading.value = true
+  try {
+    const r = await rewardsApi.codeItems(batch.id, codeItemsPage.value, 20)
+    codeItems.value = r.data
+    codeItemsTotal.value = r.total
+  } catch (e) {
+    notifyFromApiError(e)
+  } finally {
+    codeItemsLoading.value = false
+  }
+}
+
+function openCodeItems(row: GiftCodeBatchDto) {
+  codeItemsBatch.value = row
+  codeItemsPage.value = 1
+  codeItemsOpen.value = true
+  void loadCodeItems()
+}
+
+const plainOpen = ref(false)
+const plainTitle = ref('')
+const plainValue = ref<string | null>(null)
+
+async function revealCode(item: GiftCodeItemDto) {
+  plainTitle.value = t('marketing.revealTitle')
+  plainValue.value = null
+  plainOpen.value = true
+  try {
+    const out = await rewardsApi.revealCode(item.id)
+    plainValue.value = out.code
+  } catch (e) {
+    plainOpen.value = false
+    notifyFromApiError(e)
+  }
+}
+
+const claimsOpen = ref(false)
+const claims = ref<GiftCodeClaimDto[]>([])
+const claimsTotal = ref(0)
+const claimsPage = ref(1)
+const claimsLoading = ref(false)
+const claimsItem = ref<GiftCodeItemDto | null>(null)
+
+async function openClaims(item: GiftCodeItemDto) {
+  claimsItem.value = item
+  claimsPage.value = 1
+  claimsOpen.value = true
+  await loadClaims()
+}
+
+async function loadClaims() {
+  const item = claimsItem.value
+  if (!item) return
+  claimsLoading.value = true
+  try {
+    const r = await rewardsApi.codeClaims(item.id, claimsPage.value, ui.listPageSize)
+    claims.value = r.data
+    claimsTotal.value = r.total
+  } catch (e) {
+    notifyFromApiError(e)
+  } finally {
+    claimsLoading.value = false
+  }
+}
+
+// ─── Row toggles / batch ────────────────────────────────────────────────────
 const batchBusy = ref(false)
-
-/** 行内启停单飞(busy 键 = `kind:id`);失败重取列表 = 回滚到服务端真值。 */
 const rowBusy = ref<string | null>(null)
-function isRowBusy(kind: 'tasks' | 'items' | 'gates' | 'drops', id: number): boolean {
+
+function isRowBusy(kind: 'gifts' | 'tasks' | 'activities' | 'codes', id: number): boolean {
   return rowBusy.value === `${kind}:${id}`
 }
 
 async function toggleEnabled(
-  kind: 'tasks' | 'items' | 'gates' | 'drops',
+  kind: 'gifts' | 'tasks' | 'activities' | 'codes',
   id: number,
   next: boolean,
   refresh: () => Promise<void>,
@@ -614,7 +842,8 @@ async function toggleEnabled(
   if (rowBusy.value) return
   rowBusy.value = `${kind}:${id}`
   try {
-    await rewardsApi.batch(kind, [id], next ? 'enable' : 'disable')
+    if (kind === 'codes') await rewardsApi.updateCodeBatch(id, next)
+    else await rewardsApi.batch(kind, [id], next ? 'enable' : 'disable')
     await refresh()
   } catch (e) {
     notifyFromApiError(e)
@@ -625,7 +854,7 @@ async function toggleEnabled(
 }
 
 async function runBatch(
-  kind: 'tasks' | 'items' | 'gates' | 'drops',
+  kind: 'gifts' | 'tasks' | 'activities',
   selected: Set<number | string>,
   clear: () => void,
   op: 'enable' | 'disable' | 'delete',
@@ -636,12 +865,10 @@ async function runBatch(
   batchBusy.value = true
   try {
     const r = await rewardsApi.batch(kind, ids, op)
-    notifyBatchResult({ succeeded: r.affected, failed: r.items.filter(i => !i.ok).length })
+    notifyBatchResult({ succeeded: r.succeeded, failed: r.failed })
     clear()
     await refresh()
-    if (kind === 'items' || kind === 'gates') {
-      await Promise.all([tasksHandle.run(), dropsHandle.run()])
-    }
+    if (kind === 'gifts' || kind === 'tasks') await activitiesHandle.run()
   } catch (e) {
     notifyFromApiError(e)
   } finally {
@@ -649,167 +876,184 @@ async function runBatch(
   }
 }
 
-const taskBatchAction = (op: 'enable' | 'disable' | 'delete') =>
-  runBatch('tasks', taskBatch.selected.value, taskBatch.clear, op, () => tasksHandle.run())
-const itemBatchAction = (op: 'enable' | 'disable' | 'delete') =>
-  runBatch('items', itemBatch.selected.value, itemBatch.clear, op, () => itemsHandle.run())
-const gateBatchAction = (op: 'enable' | 'disable' | 'delete') =>
-  runBatch('gates', gateBatch.selected.value, gateBatch.clear, op, () => gatesHandle.run())
-const dropBatchAction = (op: 'enable' | 'disable' | 'delete') =>
-  runBatch('drops', dropBatch.selected.value, dropBatch.clear, op, () => dropsHandle.run())
-
-const dropOpen = ref(false)
-const dropEditing = ref<RewardDropAdminDto | null>(null)
-const dropSaving = ref(false)
-const dropError = ref<RewardErrorDetail | null>(null)
-const dropForm = reactive({
-  title: '',
-  description: '',
-  startsAt: null as string | null,
-  endsAt: null as string | null,
-  dailyLimit: undefined as number | undefined,
-  totalLimit: undefined as number | undefined,
-  perUserLimit: undefined as number | undefined,
-  isEnabled: true,
-  itemIds: [] as string[],
-  gateIds: [] as string[],
-})
-
-function openCreateDrop() {
-  dropEditing.value = null
-  dropError.value = null
-  Object.assign(dropForm, {
-    title: '', description: '', startsAt: null, endsAt: null,
-    dailyLimit: 1, totalLimit: undefined, perUserLimit: undefined,
-    isEnabled: true, itemIds: [], gateIds: [],
-  })
-  dropOpen.value = true
-}
-
-function openEditDrop(row: RewardDropAdminDto) {
-  dropEditing.value = row
-  dropError.value = null
-  Object.assign(dropForm, {
-    title: row.title,
-    description: row.description,
-    startsAt: isoToDate(row.starts_at),
-    endsAt: isoToDate(row.ends_at),
-    dailyLimit: row.daily_limit ?? 1,
-    totalLimit: row.total_limit ?? undefined,
-    perUserLimit: row.per_user_limit ?? undefined,
-    isEnabled: row.is_enabled,
-    itemIds: row.item_ids.map(String),
-    gateIds: row.gate_ids.map(String),
-  })
-  dropOpen.value = true
-}
-
-async function saveDrop() {
-  dropError.value = null
-  const body: RewardDropWriteBody = {
-    title: dropForm.title.trim(),
-    description: dropForm.description.trim(),
-    starts_at: dateToStart(dropForm.startsAt),
-    ends_at: dateToEnd(dropForm.endsAt),
-    daily_limit: dropForm.dailyLimit ?? null,
-    total_limit: dropForm.totalLimit ?? null,
-    per_user_limit: dropForm.perUserLimit ?? null,
-    is_enabled: dropForm.isEnabled,
-    item_ids: dropForm.itemIds.map(Number),
-    gate_ids: dropForm.gateIds.map(Number),
-  }
-  dropSaving.value = true
+async function runCodeBatch(
+  selected: Set<number | string>,
+  clear: () => void,
+  op: 'enable' | 'disable' | 'delete',
+): Promise<void> {
+  const ids = [...selected].map(Number)
+  if (!ids.length) return
+  batchBusy.value = true
   try {
-    if (dropEditing.value) await rewardsApi.updateDrop(dropEditing.value.id, body)
-    else await rewardsApi.createDrop(body)
-    notifySuccess('marketing.saved')
-    dropOpen.value = false
-    await dropsHandle.run()
-  } catch (e) {
-    dropError.value = saveFailure(e)
-    await focusParam('drop', dropError.value.param)
-  } finally {
-    dropSaving.value = false
-  }
-}
-
-async function deleteDrop(row: RewardDropAdminDto) {
-  const ok = await ask({
-    title: t('marketing.deleteDropTitle'),
-    body: t('marketing.deleteDropBody', { code: row.code }),
-    destructive: true,
-    confirmText: t('common.delete'),
-  })
-  if (!ok) return
-  try {
-    await rewardsApi.deleteDrop(row.id)
-    notifySuccess('marketing.deleted')
-    await dropsHandle.run()
+    const results = await Promise.allSettled(ids.map(id =>
+      op === 'delete' ? rewardsApi.deleteCodeBatch(id) : rewardsApi.updateCodeBatch(id, op === 'enable')))
+    const failed = results.filter(r => r.status === 'rejected').length
+    notifyBatchResult({ succeeded: results.length - failed, failed })
+    clear()
+    await codeBatchesHandle.run()
   } catch (e) {
     notifyFromApiError(e)
+  } finally {
+    batchBusy.value = false
   }
 }
 
-// ─── 台账 / 卡 ──
-const claimPage = ref(1)
-const claimsHandle = useAsyncData(
-  signal => rewardsApi.adminClaims(claimPage.value, ui.listPageSize, signal),
-  { arrayKey: 'data', queryKey: ['marketing', 'claims', claimPage.value, ui.listPageSize] },
-)
-const claims = computed(() => claimsHandle.data.value?.data ?? [])
-const claimsTotal = computed(() => claimsHandle.data.value?.total ?? 0)
-
-const cardPage = ref(1)
-const adminCardsHandle = useAsyncData(
-  signal => rewardsApi.adminCards(cardPage.value, ui.listPageSize, signal),
-  { arrayKey: 'data', queryKey: ['marketing', 'cards', cardPage.value, ui.listPageSize] },
-)
-const adminCards = computed(() => adminCardsHandle.data.value?.data ?? [])
-const adminCardsTotal = computed(() => adminCardsHandle.data.value?.total ?? 0)
-
-const detailOpen = ref(false)
-const detailCard = ref<QuotaCardDto | null>(null)
-function openCard(card: QuotaCardDto) {
-  detailCard.value = card
-  detailOpen.value = true
-}
-
-/** 任务/投放完整明细(内嵌 gates/items 全量)。 */
-const rowDetailOpen = ref(false)
-const rowDetail = ref<RewardTaskAdminDto | RewardDropAdminDto | null>(null)
-const rowDetailKind = ref<'task' | 'drop'>('task')
-
-function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDropAdminDto) {
-  rowDetailKind.value = kind
-  rowDetail.value = row
-  rowDetailOpen.value = true
-}
+const giftBatchAction = (op: 'enable' | 'disable' | 'delete') =>
+  runBatch('gifts', giftBatch.selected.value, giftBatch.clear, op, () => giftsHandle.run())
+const taskBatchAction = (op: 'enable' | 'disable' | 'delete') =>
+  runBatch('tasks', taskBatch.selected.value, taskBatch.clear, op, () => tasksHandle.run())
+const activityBatchAction = (op: 'enable' | 'disable' | 'delete') =>
+  runBatch('activities', activityBatch.selected.value, activityBatch.clear, op, () => activitiesHandle.run())
+const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
+  runCodeBatch(codeBatch.selected.value, codeBatch.clear, op)
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <PageHeader
-      :title="t('marketing.title')"
-      :subtitle="t('marketing.subtitle')"
-    />
+    <PageHeader :title="t('marketing.title')" :subtitle="t('marketing.subtitle')" />
 
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger value="items">{{ t('marketing.tabItems') }}</TabsTrigger>
-        <TabsTrigger value="gates">{{ t('marketing.tabGates') }}</TabsTrigger>
-        <TabsTrigger value="tasks">{{ t('marketing.tabTasks') }}</TabsTrigger>
-        <TabsTrigger value="drops">{{ t('marketing.tabDrops') }}</TabsTrigger>
-        <TabsTrigger value="claims">{{ t('marketing.tabClaims') }}</TabsTrigger>
-        <TabsTrigger value="cards">{{ t('marketing.tabCards') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="gifts">{{ t('marketing.tabGifts') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="tasks">{{ t('marketing.tabTasks') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="activities">{{ t('marketing.tabActivities') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="codes">{{ t('marketing.tabCodes') }}</TabsTrigger>
       </TabsList>
 
+      <!-- Gifts -->
+      <TabsContent value="gifts">
+        <Card>
+          <CardContent class="flex flex-col gap-4">
+            <FilterBar>
+              <FilterSelect
+                width="w-full justify-between font-normal sm:w-48"
+                v-model="giftKindFilter"
+                :options="kindFilterOptions"
+                :label="t('marketing.colKind')"
+                testid="marketing-gifts-kind"
+              />
+              <SearchInput v-model="giftQuery" :placeholder="t('common.search')" testid="marketing-gifts-search" />
+              <template #actions>
+                <Button data-testid="marketing-gift-create" @click="openCreateGift">
+                  <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+                  {{ t('marketing.newGift') }}
+                </Button>
+              </template>
+            </FilterBar>
+            <BatchToolbar
+              :count="giftBatch.count.value"
+              :busy="batchBusy"
+              @action="giftBatchAction"
+              @clear="giftBatch.clear()"
+            />
+            <TablePanelSkeleton
+              v-if="giftsHandle.phase.value === 'loading'"
+              bare
+              :gap="4"
+              :rows="ui.listPageSize"
+              :toolbar="false"
+            />
+            <Empty v-else-if="giftsHandle.error.value" class="py-10">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><MorphIcon :icon="TriangleAlert" reducedMotion="user" /></EmptyMedia>
+                <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+            <template v-else-if="gifts.length">
+              <StackTable :caption="t('marketing.giftsTitle')">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead :class="COL.check.cls">
+                      <Checkbox
+                        :model-value="giftBatch.allSelected.value"
+                        :indeterminate="giftBatch.someSelected.value"
+                        :aria-label="t('batch.selectAll')"
+                        @update:model-value="() => giftBatch.toggleAll()"
+                      />
+                    </TableHead>
+                    <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
+                    <TableHead :class="COL.badge.cls">{{ t('marketing.colKind') }}</TableHead>
+                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colContent') }}</TableHead>
+                    <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
+                    <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow v-for="row in gifts" :key="row.id" v-memo="[row, rowBusy]">
+                    <TableCell :class="COL.check.cls">
+                      <BatchRowCheckbox
+                        :ids="giftBatch.selected.value"
+                        :id="row.id"
+                        :label="row.code"
+                        @toggle="giftBatch.toggle(row.id)"
+                      />
+                    </TableCell>
+                    <TableCell :class="COL.name.cls">
+                      <div class="flex min-w-0 flex-col">
+                        <TruncatedText :text="row.title || t('marketing.unnamedGift')" class="text-sm font-medium" />
+                        <TruncatedText :text="row.code" class="text-xs text-muted-foreground" />
+                      </div>
+                    </TableCell>
+                    <TableCell :class="COL.badge.cls"><Badge variant="secondary">{{ giftKindText(row.kind) }}</Badge></TableCell>
+                    <TableCell :class="COL.text.cls">
+                      <div class="flex flex-col gap-0.5">
+                        <span class="tabular-nums">{{ giftValueText(row) }}</span>
+                        <span class="text-xs text-muted-foreground">
+                          {{ giftDaysText(row) }} · {{ modelsText(row) }}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell :class="COL.badge.cls">
+                      <StatusSwitchCell
+                        :active="row.is_enabled"
+                        :disabled="isRowBusy('gifts', row.id)"
+                        :label="row.title || row.code"
+                        :testid="`gift-enabled-${row.id}`"
+                        @update:active="(v: boolean) => toggleEnabled('gifts', row.id, v, () => giftsHandle.run())"
+                      />
+                    </TableCell>
+                    <TableCell :class="COL.action.cls">
+                      <RowActions :items="[
+                        { key: 'edit', label: t('common.edit'), icon: Pencil, onSelect: () => openEditGift(row) },
+                        { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => deleteGift(row) },
+                      ]"
+/>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </StackTable>
+              <PagerBar
+                class="mt-4"
+                :page="giftPage"
+                :page-size="ui.listPageSize"
+                :total="giftsTotal"
+                @update:page="(p: number) => { giftPage = p; void giftsHandle.run() }"
+              />
+            </template>
+            <Empty v-else class="py-10">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><MorphIcon :icon="Plus" reducedMotion="user" /></EmptyMedia>
+                <EmptyTitle>{{ t('marketing.giftsEmpty') }}</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          </CardContent>
+        </Card>
+      </TabsContent>
+
+      <!-- Tasks -->
       <TabsContent value="tasks">
         <Card>
           <CardContent class="flex flex-col gap-4">
             <FilterBar>
+              <FilterSelect
+                v-model="taskKindFilter"
+                :options="driverFilterOptions"
+                :label="t('marketing.colKind')"
+                testid="marketing-tasks-kind"
+              />
               <SearchInput v-model="taskQuery" :placeholder="t('common.search')" testid="marketing-tasks-search" />
               <template #actions>
-                <Button @click="openCreateTask">
+                <Button data-testid="marketing-task-create" @click="openCreateTask">
                   <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
                   {{ t('marketing.newTask') }}
                 </Button>
@@ -830,9 +1074,7 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
             />
             <Empty v-else-if="tasksHandle.error.value" class="py-10">
               <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <MorphIcon :icon="TriangleAlert" reducedMotion="user" />
-                </EmptyMedia>
+                <EmptyMedia variant="icon"><MorphIcon :icon="TriangleAlert" reducedMotion="user" /></EmptyMedia>
                 <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
               </EmptyHeader>
             </Empty>
@@ -849,60 +1091,33 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                       />
                     </TableHead>
                     <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
-                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colGates') }}</TableHead>
-                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colRewards') }}</TableHead>
-                    <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('marketing.colWindow') }}</TableHead>
-                    <TableHead :class="COL.text.cls" data-col-display="multi" data-col-priority="secondary">{{ t('marketing.colLimits') }}</TableHead>
+                    <TableHead :class="COL.badge.cls">{{ t('marketing.colKind') }}</TableHead>
+                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colCondition') }}</TableHead>
                     <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
                     <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in tasks" :key="row.id" v-memo="[row, taskBatch.selected.value.has(row.id), rowBusy]">
+                  <TableRow v-for="row in tasks" :key="row.id" v-memo="[row, rowBusy]">
                     <TableCell :class="COL.check.cls">
-                      <Checkbox
-                        :model-value="taskBatch.isSelected(row.id)"
-                        :aria-label="row.code"
-                        @update:model-value="() => taskBatch.toggle(row.id)"
+                      <BatchRowCheckbox
+                        :ids="taskBatch.selected.value"
+                        :id="row.id"
+                        :label="row.code"
+                        @toggle="taskBatch.toggle(row.id)"
                       />
                     </TableCell>
                     <TableCell :class="COL.name.cls">
                       <div class="flex min-w-0 flex-col">
                         <TruncatedText :text="row.title || row.code" class="text-sm font-medium" />
-                        <span class="truncate text-xs text-muted-foreground">{{ row.code }}</span>
+                        <TruncatedText :text="row.code" class="text-xs text-muted-foreground" />
                       </div>
                     </TableCell>
+                    <TableCell :class="COL.badge.cls"><Badge variant="outline">{{ taskKindText(row.kind) }}</Badge></TableCell>
                     <TableCell :class="COL.text.cls">
-                      <div v-if="row.gates.length" class="flex flex-wrap items-center gap-1">
-                        <Badge variant="secondary" class="text-2xs">{{ row.gates.length }}</Badge>
-                        <Badge v-for="g in row.gates.slice(0, 2)" :key="g.id" variant="outline" class="max-w-40 truncate text-2xs">
-                          {{ g.title || g.code }}
-                        </Badge>
-                        <Badge v-if="row.gates.length > 2" variant="outline" class="text-2xs">+{{ row.gates.length - 2 }}</Badge>
-                      </div>
-                      <span v-else>{{ EMPTY_VALUE }}</span>
-                    </TableCell>
-                    <TableCell :class="COL.text.cls">
-                      <div v-if="row.items.length" class="flex flex-wrap items-center gap-1">
-                        <Badge variant="secondary" class="text-2xs">{{ row.items.length }}</Badge>
-                        <span class="text-xs tabular-nums">
-                          {{ formatNumber(row.items.reduce((n, i) => n + i.tokens, 0)) }} Token
-                        </span>
-                      </div>
-                      <span v-else>{{ EMPTY_VALUE }}</span>
-                    </TableCell>
-                    <TableCell :class="COL.datetime.cls">
-                      <div class="flex flex-col gap-1">
-                        <span class="whitespace-nowrap">{{ windowText(row.starts_at, row.ends_at) }}</span>
-                        <Badge variant="outline" class="w-fit text-2xs">{{ t(WINDOW_KEY[windowState(row.starts_at, row.ends_at)]) }}</Badge>
-                      </div>
-                    </TableCell>
-                    <TableCell :class="COL.text.cls">
-                      <div class="flex flex-wrap gap-1">
-                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colDailyLimit') }} {{ row.daily_limit ? formatNumber(row.daily_limit) : '∞' }}</Badge>
-                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colTotalLimit') }} {{ formatLimit(row.total_limit) }}</Badge>
-                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colPerUserLimit') }} {{ formatLimit(row.per_user_limit) }}</Badge>
-                        <Badge variant="outline" class="text-2xs">{{ t('marketing.colClaimed') }} {{ formatNumber(row.claimed_total) }}</Badge>
+                      <div class="flex min-w-0 flex-col">
+                        <TruncatedText :text="taskSummary(row)" />
+                        <TruncatedText v-if="row.description" :text="row.description" class="text-xs text-muted-foreground" />
                       </div>
                     </TableCell>
                     <TableCell :class="COL.badge.cls">
@@ -916,7 +1131,6 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
                     </TableCell>
                     <TableCell :class="COL.action.cls">
                       <RowActions :items="[
-                        { key: 'detail', label: t('marketing.detail'), icon: Eye, onSelect: () => openRowDetail('task', row) },
                         { key: 'edit', label: t('common.edit'), icon: Pencil, onSelect: () => openEditTask(row) },
                         { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => deleteTask(row) },
                       ]"
@@ -944,471 +1158,370 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
         </Card>
       </TabsContent>
 
-      <TabsContent value="items">
+      <!-- Activities -->
+      <TabsContent value="activities">
         <Card>
           <CardContent class="flex flex-col gap-4">
             <FilterBar>
-              <SearchInput v-model="itemQuery" :placeholder="t('common.search')" testid="marketing-items-search" />
+              <FilterSelect
+                width="w-full justify-between font-normal sm:w-48"
+                v-model="activityGiftFilter"
+                :options="giftFilterOptions"
+                :label="t('marketing.colGift')"
+                testid="marketing-activities-gift"
+              />
+              <SearchInput v-model="activityQuery" :placeholder="t('common.search')" testid="marketing-activities-search" />
               <template #actions>
-                <Button @click="openCreateItem">
+                <Button data-testid="marketing-activity-create" @click="openCreateActivity">
                   <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-                  {{ t('marketing.newItem') }}
+                  {{ t('marketing.newActivity') }}
                 </Button>
               </template>
             </FilterBar>
             <BatchToolbar
-              :count="itemBatch.count.value"
+              :count="activityBatch.count.value"
               :busy="batchBusy"
-              @action="itemBatchAction"
-              @clear="itemBatch.clear()"
+              @action="activityBatchAction"
+              @clear="activityBatch.clear()"
             />
             <TablePanelSkeleton
-              v-if="itemsHandle.phase.value === 'loading'"
+              v-if="activitiesHandle.phase.value === 'loading'"
               bare
               :gap="4"
               :rows="ui.listPageSize"
               :toolbar="false"
             />
-            <StackTable v-else-if="items.length" :caption="t('marketing.itemsTitle')">
-              <TableHeader>
-                <TableRow>
-                  <TableHead :class="COL.check.cls">
-                    <Checkbox
-                      :model-value="itemBatch.allSelected.value"
-                      :indeterminate="itemBatch.someSelected.value"
-                      :aria-label="t('batch.selectAll')"
-                      @update:model-value="() => itemBatch.toggleAll()"
-                    />
-                  </TableHead>
-                  <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
-                  <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colTokens') }}</TableHead>
-                  <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colDays') }}</TableHead>
-                  <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colStock') }}</TableHead>
-                  <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colModels') }}</TableHead>
-                  <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
-                  <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow v-for="row in items" :key="row.id" v-memo="[row, itemBatch.selected.value.has(row.id), rowBusy]">
-                  <TableCell :class="COL.check.cls">
-                    <Checkbox
-                      :model-value="itemBatch.isSelected(row.id)"
-                      :aria-label="row.code"
-                      @update:model-value="() => itemBatch.toggle(row.id)"
-                    />
-                  </TableCell>
-                  <TableCell :class="COL.name.cls">
-                    <div class="flex min-w-0 flex-col">
-                      <TruncatedText :text="row.title || t('marketing.unnamedReward')" class="text-sm font-medium" />
-                      <span class="truncate text-xs text-muted-foreground">{{ row.code }}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell :class="COL.num.cls">{{ formatNumber(row.tokens) }}</TableCell>
-                  <TableCell :class="COL.num.cls">{{ row.valid_days > 0 ? row.valid_days : t('rewards.rewardNoExpiry') }}</TableCell>
-                  <TableCell :class="COL.num.cls">
-                    {{ row.stock_remaining === null ? '∞' : `${formatNumber(row.stock_remaining)} / ${formatNumber(row.stock_total ?? 0)}` }}
-                  </TableCell>
-                  <TableCell :class="COL.text.cls"><TruncatedText :text="row.models.map(m => m.name).join(', ') || EMPTY_VALUE" /></TableCell>
-                  <TableCell :class="COL.badge.cls">
-                    <StatusSwitchCell
-                      :active="row.is_enabled"
-                      :disabled="isRowBusy('items', row.id)"
-                      :label="row.title || row.code"
-                      :testid="`item-enabled-${row.id}`"
-                      @update:active="(v: boolean) => toggleEnabled('items', row.id, v, () => itemsHandle.run())"
-                    />
-                  </TableCell>
-                  <TableCell :class="COL.action.cls">
-                    <RowActions :items="[
-                      { key: 'edit', label: t('common.edit'), icon: Pencil, onSelect: () => openEditItem(row) },
-                      { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => deleteItem(row) },
-                    ]"
-/>
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </StackTable>
-            <PagerBar
-              v-if="items.length"
-              class="mt-4"
-              :page="itemPage"
-              :page-size="ui.listPageSize"
-              :total="itemsTotal"
-              @update:page="(p: number) => { itemPage = p; void itemsHandle.run() }"
-            />
-            <Empty v-else class="py-10">
+            <Empty v-else-if="activitiesHandle.error.value" class="py-10">
               <EmptyHeader>
-                <EmptyMedia variant="icon"><MorphIcon :icon="Plus" reducedMotion="user" /></EmptyMedia>
-                <EmptyTitle>{{ t('marketing.itemsEmpty') }}</EmptyTitle>
+                <EmptyMedia variant="icon"><MorphIcon :icon="TriangleAlert" reducedMotion="user" /></EmptyMedia>
+                <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
               </EmptyHeader>
             </Empty>
-          </CardContent>
-        </Card>
-      </TabsContent>
-
-      <TabsContent value="gates">
-        <Card>
-          <CardContent class="flex flex-col gap-4">
-            <FilterBar>
-              <SearchInput v-model="gateQuery" :placeholder="t('common.search')" testid="marketing-gates-search" />
-              <template #actions>
-                <Button @click="openCreateGate">
-                  <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-                  {{ t('marketing.newGate') }}
-                </Button>
-              </template>
-            </FilterBar>
-            <BatchToolbar
-              :count="gateBatch.count.value"
-              :busy="batchBusy"
-              @action="gateBatchAction"
-              @clear="gateBatch.clear()"
-            />
-            <TablePanelSkeleton
-              v-if="gatesHandle.phase.value === 'loading'"
-              bare
-              :gap="4"
-              :rows="ui.listPageSize"
-              :toolbar="false"
-            />
-            <StackTable v-else-if="gates.length" :caption="t('marketing.gatesTitle')">
-              <TableHeader>
-                <TableRow>
-                  <TableHead :class="COL.check.cls">
-                    <Checkbox
-                      :model-value="gateBatch.allSelected.value"
-                      :indeterminate="gateBatch.someSelected.value"
-                      :aria-label="t('batch.selectAll')"
-                      @update:model-value="() => gateBatch.toggleAll()"
-                    />
-                  </TableHead>
-                  <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colCode') }}</TableHead>
-                  <TableHead :class="COL.text.cls">{{ t('marketing.colTitle') }}</TableHead>
-                  <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colConditions') }}</TableHead>
-                  <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
-                  <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow v-for="row in gates" :key="row.id" v-memo="[row, gateBatch.selected.value.has(row.id), rowBusy]">
-                  <TableCell :class="COL.check.cls">
-                    <Checkbox
-                      :model-value="gateBatch.isSelected(row.id)"
-                      :aria-label="row.code"
-                      @update:model-value="() => gateBatch.toggle(row.id)"
-                    />
-                  </TableCell>
-                  <TableCell :class="COL.name.cls"><TruncatedText :text="row.code" /></TableCell>
-                  <TableCell :class="COL.text.cls"><TruncatedText :text="row.title || row.code" /></TableCell>
-                  <TableCell :class="COL.text.cls">
-                    <div class="flex min-w-0 flex-col">
-                      <TruncatedText :text="gateConditionText(row.kind, row.params)" />
-                      <TruncatedText v-if="row.description" :text="row.description" class="text-xs text-muted-foreground" />
-                    </div>
-                  </TableCell>
-                  <TableCell :class="COL.badge.cls">
-                    <StatusSwitchCell
-                      :active="row.is_enabled"
-                      :disabled="isRowBusy('gates', row.id)"
-                      :label="row.title || row.code"
-                      :testid="`gate-enabled-${row.id}`"
-                      @update:active="(v: boolean) => toggleEnabled('gates', row.id, v, () => gatesHandle.run())"
-                    />
-                  </TableCell>
-                  <TableCell :class="COL.action.cls">
-                    <RowActions :items="[
-                      { key: 'edit', label: t('common.edit'), icon: Pencil, onSelect: () => openEditGate(row) },
-                      { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => deleteGate(row) },
-                    ]"
-/>
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </StackTable>
-            <PagerBar
-              v-if="gates.length"
-              class="mt-4"
-              :page="gatePage"
-              :page-size="ui.listPageSize"
-              :total="gatesTotal"
-              @update:page="(p: number) => { gatePage = p; void gatesHandle.run() }"
-            />
-            <Empty v-else class="py-10">
-              <EmptyHeader>
-                <EmptyMedia variant="icon"><MorphIcon :icon="Plus" reducedMotion="user" /></EmptyMedia>
-                <EmptyTitle>{{ t('marketing.gatesEmpty') }}</EmptyTitle>
-              </EmptyHeader>
-            </Empty>
-          </CardContent>
-        </Card>
-      </TabsContent>
-
-      <TabsContent value="drops">
-        <Card>
-          <CardContent class="flex flex-col gap-4">
-            <FilterBar>
-              <SearchInput v-model="dropQuery" :placeholder="t('common.search')" testid="marketing-drops-search" />
-              <template #actions>
-                <Button @click="openCreateDrop">
-                  <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
-                  {{ t('marketing.newDrop') }}
-                </Button>
-              </template>
-            </FilterBar>
-            <BatchToolbar
-              :count="dropBatch.count.value"
-              :busy="batchBusy"
-              @action="dropBatchAction"
-              @clear="dropBatch.clear()"
-            />
-            <TablePanelSkeleton
-              v-if="dropsHandle.phase.value === 'loading'"
-              bare
-              :gap="4"
-              :rows="ui.listPageSize"
-              :toolbar="false"
-            />
-            <StackTable v-else-if="drops.length" :caption="t('marketing.dropsTitle')">
-              <TableHeader>
-                <TableRow>
-                  <TableHead :class="COL.check.cls">
-                    <Checkbox
-                      :model-value="dropBatch.allSelected.value"
-                      :indeterminate="dropBatch.someSelected.value"
-                      :aria-label="t('batch.selectAll')"
-                      @update:model-value="() => dropBatch.toggleAll()"
-                    />
-                  </TableHead>
-                    <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
-                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colRewards') }}</TableHead>
-                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colGates') }}</TableHead>
-                    <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('marketing.colWindow') }}</TableHead>
-                    <TableHead :class="COL.text.cls" data-col-display="multi" data-col-priority="secondary">{{ t('marketing.colLimits') }}</TableHead>
-                  <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
-                  <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow v-for="row in drops" :key="row.id" v-memo="[row, dropBatch.selected.value.has(row.id), rowBusy]">
-                  <TableCell :class="COL.check.cls">
-                    <Checkbox
-                      :model-value="dropBatch.isSelected(row.id)"
-                      :aria-label="row.code"
-                      @update:model-value="() => dropBatch.toggle(row.id)"
-                    />
-                  </TableCell>
-                  <TableCell :class="COL.name.cls">
-                    <div class="flex min-w-0 flex-col">
-                      <TruncatedText :text="row.title || row.code" class="text-sm font-medium" />
-                      <span class="truncate text-xs text-muted-foreground">{{ row.code }}</span>
-                    </div>
-                  </TableCell>
-                  <TableCell :class="COL.text.cls">
-                    <div v-if="row.items.length" class="flex flex-wrap items-center gap-1">
-                      <Badge variant="secondary" class="text-2xs">{{ row.items.length }}</Badge>
-                      <span class="text-xs tabular-nums">
-                        {{ formatNumber(row.items.reduce((n, i) => n + i.tokens, 0)) }} Token
-                      </span>
-                    </div>
-                    <span v-else>{{ EMPTY_VALUE }}</span>
-                  </TableCell>
-                  <TableCell :class="COL.text.cls">
-                    <div v-if="row.gates.length" class="flex flex-wrap items-center gap-1">
-                      <Badge variant="secondary" class="text-2xs">{{ row.gates.length }}</Badge>
-                      <Badge v-for="g in row.gates.slice(0, 2)" :key="g.id" variant="outline" class="max-w-40 truncate text-2xs">
-                        {{ g.title || g.code }}
-                      </Badge>
-                      <Badge v-if="row.gates.length > 2" variant="outline" class="text-2xs">+{{ row.gates.length - 2 }}</Badge>
-                    </div>
-                    <span v-else>{{ EMPTY_VALUE }}</span>
-                  </TableCell>
-                  <TableCell :class="COL.datetime.cls">
-                    <div class="flex flex-col gap-1">
-                      <span class="whitespace-nowrap">{{ windowText(row.starts_at, row.ends_at) }}</span>
-                      <Badge variant="outline" class="w-fit text-2xs">{{ t(WINDOW_KEY[windowState(row.starts_at, row.ends_at)]) }}</Badge>
-                    </div>
-                  </TableCell>
-                  <TableCell :class="COL.text.cls">
-                    <div class="flex flex-wrap gap-1">
-                      <Badge variant="outline" class="text-2xs">{{ t('marketing.colDailyLimit') }} {{ row.daily_limit ? formatNumber(row.daily_limit) : '∞' }}</Badge>
-                      <Badge variant="outline" class="text-2xs">{{ t('marketing.colTotalLimit') }} {{ formatLimit(row.total_limit) }}</Badge>
-                      <Badge variant="outline" class="text-2xs">{{ t('marketing.colPerUserLimit') }} {{ formatLimit(row.per_user_limit) }}</Badge>
-                      <Badge variant="outline" class="text-2xs">{{ t('marketing.colClaimed') }} {{ formatNumber(row.claimed_total) }}</Badge>
-                    </div>
-                  </TableCell>
-                  <TableCell :class="COL.badge.cls">
-                    <StatusSwitchCell
-                      :active="row.is_enabled"
-                      :disabled="isRowBusy('drops', row.id)"
-                      :label="row.title || row.code"
-                      :testid="`drop-enabled-${row.id}`"
-                      @update:active="(v: boolean) => toggleEnabled('drops', row.id, v, () => dropsHandle.run())"
-                    />
-                  </TableCell>
-                  <TableCell :class="COL.action.cls">
-                    <RowActions :items="[
-                      { key: 'detail', label: t('marketing.detail'), icon: Eye, onSelect: () => openRowDetail('drop', row) },
-                      { key: 'edit', label: t('common.edit'), icon: Pencil, onSelect: () => openEditDrop(row) },
-                      { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => deleteDrop(row) },
-                    ]"
-/>
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </StackTable>
-            <Empty v-else class="py-10">
-              <EmptyHeader>
-                <EmptyMedia variant="icon"><MorphIcon :icon="Plus" reducedMotion="user" /></EmptyMedia>
-                <EmptyTitle>{{ t('marketing.dropsEmpty') }}</EmptyTitle>
-              </EmptyHeader>
-            </Empty>
-            <PagerBar
-              v-if="dropsTotal > ui.listPageSize"
-              class="mt-4"
-              :page="dropPage"
-              :page-size="ui.listPageSize"
-              :total="dropsTotal"
-              @update:page="(p: number) => { dropPage = p; void dropsHandle.run() }"
-            />
-          </CardContent>
-        </Card>
-      </TabsContent>
-
-      <TabsContent value="claims">
-        <Card>
-          <CardContent class="flex flex-col gap-4">
-            <TablePanelSkeleton
-              v-if="claimsHandle.phase.value === 'loading'"
-              bare
-              :gap="4"
-              :rows="ui.listPageSize"
-              :toolbar="false"
-            />
-            <template v-else-if="claims.length">
-              <StackTable :caption="t('marketing.claimsTitle')">
+            <template v-else-if="activities.length">
+              <StackTable :caption="t('marketing.activitiesTitle')">
                 <TableHeader>
                   <TableRow>
-                    <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colUser') }}</TableHead>
-                    <TableHead :class="COL.text.cls">{{ t('marketing.colSource') }}</TableHead>
-                    <TableHead :class="COL.text.cls">{{ t('marketing.colEvidence') }}</TableHead>
-                    <TableHead :class="COL.datetime.cls">{{ t('marketing.colClaimedAt') }}</TableHead>
+                    <TableHead :class="COL.check.cls">
+                      <Checkbox
+                        :model-value="activityBatch.allSelected.value"
+                        :indeterminate="activityBatch.someSelected.value"
+                        :aria-label="t('batch.selectAll')"
+                        @update:model-value="() => activityBatch.toggleAll()"
+                      />
+                    </TableHead>
+                    <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
+                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colGift') }}</TableHead>
+                    <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colTasks') }}</TableHead>
+                    <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('marketing.colWindow') }}</TableHead>
+                    <TableHead :class="COL.text.cls" data-col-display="multi" data-col-priority="secondary">{{ t('marketing.colLimits') }}</TableHead>
+                    <TableHead :class="COL.badge.cls">{{ t('marketing.colPopup') }}</TableHead>
+                    <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
+                    <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  <TableRow v-for="row in claims" :key="row.claim_uid">
-                    <TableCell :class="COL.name.cls"><TruncatedText :text="row.username || row.user_id" /></TableCell>
-                    <TableCell :class="COL.text.cls">
-                      <TruncatedText :text="`${tKey(`marketing.tab${row.source_kind === 'drop' ? 'Drops' : 'Tasks'}`)} / ${row.source_title || row.source_code || EMPTY_VALUE}`" />
+                  <TableRow v-for="row in activities" :key="row.id" v-memo="[row, rowBusy]">
+                    <TableCell :class="COL.check.cls">
+                      <BatchRowCheckbox
+                        :ids="activityBatch.selected.value"
+                        :id="row.id"
+                        :label="row.code"
+                        @toggle="activityBatch.toggle(row.id)"
+                      />
+                    </TableCell>
+                    <TableCell :class="COL.name.cls">
+                      <div class="flex min-w-0 flex-col">
+                        <TruncatedText :text="row.title || row.code" class="text-sm font-medium" />
+                        <TruncatedText :text="row.code" class="text-xs text-muted-foreground" />
+                      </div>
                     </TableCell>
                     <TableCell :class="COL.text.cls">
-                      <TruncatedText :text="claimEvidenceText(row.evidence)" />
+                      <div class="flex w-full min-w-0 flex-col">
+                        <TruncatedText :text="giftsTitle(row) || t('marketing.unnamedGift')" />
+                        <span class="text-xs text-muted-foreground">{{ giftsValueText(row) }}</span>
+                      </div>
                     </TableCell>
-                    <TableCell :class="COL.datetime.cls">{{ formatDateTime(row.claimed_at) }}</TableCell>
+                    <TableCell :class="COL.num.cls">{{ row.task_ids.length }}</TableCell>
+                    <TableCell :class="COL.datetime.cls">
+                      <div class="flex flex-col gap-1">
+                        <span class="whitespace-nowrap">{{ windowText(row.starts_at, row.ends_at) }}</span>
+                        <Badge variant="outline" class="w-fit text-2xs">{{ t(WINDOW_KEY[windowState(row.starts_at, row.ends_at)]) }}</Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell :class="COL.text.cls">
+                      <div class="flex flex-col gap-0.5 text-xs text-muted-foreground tabular-nums">
+                        <span>
+                          {{ t('marketing.colDailyLimit') }} {{ row.daily_limit ? formatNumber(row.daily_limit) : '∞' }}
+                          · {{ t('marketing.colPerUserLimit') }} {{ formatLimit(row.per_user_limit) }}
+                        </span>
+                        <span>
+                          {{ t('marketing.colTotalLimit') }} {{ formatLimit(row.total_limit) }}
+                          · {{ t('marketing.colClaimed') }} {{ formatNumber(row.claimed_delivery) }}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell :class="COL.badge.cls">
+                      <Badge variant="outline" class="text-2xs">{{ row.popup ? t('marketing.popupOn') : t('marketing.popupOff') }}</Badge>
+                    </TableCell>
+                    <TableCell :class="COL.badge.cls">
+                      <StatusSwitchCell
+                        :active="row.is_enabled"
+                        :disabled="isRowBusy('activities', row.id)"
+                        :label="row.title || row.code"
+                        :testid="`activity-enabled-${row.id}`"
+                        @update:active="(v: boolean) => toggleEnabled('activities', row.id, v, () => activitiesHandle.run())"
+                      />
+                    </TableCell>
+                    <TableCell :class="COL.action.cls">
+                      <RowActions :items="[
+                        { key: 'edit', label: t('common.edit'), icon: Pencil, onSelect: () => openEditActivity(row) },
+                        { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => deleteActivity(row) },
+                      ]"
+/>
+                    </TableCell>
                   </TableRow>
                 </TableBody>
               </StackTable>
               <PagerBar
                 class="mt-4"
-                :page="claimPage"
+                :page="activityPage"
                 :page-size="ui.listPageSize"
-                :total="claimsTotal"
-                @update:page="(p: number) => { claimPage = p; void claimsHandle.run() }"
+                :total="activitiesTotal"
+                @update:page="(p: number) => { activityPage = p; void activitiesHandle.run() }"
               />
             </template>
             <Empty v-else class="py-10">
-              <EmptyHeader><EmptyTitle>{{ t('marketing.claimsEmpty') }}</EmptyTitle></EmptyHeader>
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><MorphIcon :icon="Plus" reducedMotion="user" /></EmptyMedia>
+                <EmptyTitle>{{ t('marketing.activitiesEmpty') }}</EmptyTitle>
+              </EmptyHeader>
             </Empty>
           </CardContent>
         </Card>
       </TabsContent>
 
-      <TabsContent value="cards">
+      <!-- Gift codes -->
+      <TabsContent value="codes">
         <Card>
           <CardContent class="flex flex-col gap-4">
+            <FilterBar>
+              <FilterSelect
+                width="w-full justify-between font-normal sm:w-48"
+                v-model="codeStateFilter"
+                :options="codeStateOptions"
+                :label="t('marketing.colActive')"
+                testid="marketing-codes-state"
+              />
+              <SearchInput v-model="codeQuery" :placeholder="t('common.search')" testid="marketing-codes-search" />
+              <template #actions>
+                <Button data-testid="marketing-code-create" @click="openCreateCode">
+                  <MorphIcon :icon="Plus" reducedMotion="user" data-icon="inline-start" />
+                  {{ t('marketing.newCode') }}
+                </Button>
+              </template>
+            </FilterBar>
+            <BatchToolbar
+              :count="codeBatch.count.value"
+              :busy="batchBusy"
+              @action="codeBatchAction"
+              @clear="codeBatch.clear()"
+            />
             <TablePanelSkeleton
-              v-if="adminCardsHandle.phase.value === 'loading'"
+              v-if="codeBatchesHandle.phase.value === 'loading'"
               bare
               :gap="4"
               :rows="ui.listPageSize"
               :toolbar="false"
             />
-            <template v-else-if="adminCards.length">
-              <QuotaCardsTable :rows="adminCards" show-user @select="openCard" />
+            <Empty v-else-if="codeBatchesHandle.error.value" class="py-10">
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><MorphIcon :icon="TriangleAlert" reducedMotion="user" /></EmptyMedia>
+                <EmptyTitle>{{ t('common.loadingError') }}</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+            <template v-else-if="codeBatches.length">
+              <StackTable :caption="t('marketing.codesTitle')">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead :class="COL.check.cls">
+                      <Checkbox
+                        :model-value="codeBatch.allSelected.value"
+                        :indeterminate="codeBatch.someSelected.value"
+                        :aria-label="t('batch.selectAll')"
+                        @update:model-value="() => codeBatch.toggleAll()"
+                      />
+                    </TableHead>
+                    <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colBatch') }}</TableHead>
+                    <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colGift') }}</TableHead>
+                    <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colProgress') }}</TableHead>
+                    <TableHead :class="COL.date.cls" data-col-priority="secondary">{{ t('marketing.colExpires') }}</TableHead>
+                    <TableHead :class="COL.badge.cls">{{ t('marketing.colActive') }}</TableHead>
+                    <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow v-for="row in codeBatches" :key="row.id" v-memo="[row, rowBusy]">
+                    <TableCell :class="COL.check.cls">
+                      <BatchRowCheckbox
+                        :ids="codeBatch.selected.value"
+                        :id="row.id"
+                        :label="row.batch_uid"
+                        @toggle="codeBatch.toggle(row.id)"
+                      />
+                    </TableCell>
+                    <TableCell :class="COL.name.cls">
+                      <div class="flex w-full min-w-0 flex-col">
+                        <TruncatedText :text="row.title || row.batch_uid" class="w-full text-sm font-medium" />
+                        <TruncatedText :text="row.batch_uid" class="w-full text-xs text-muted-foreground" />
+                      </div>
+                    </TableCell>
+                    <TableCell :class="COL.text.cls">
+                      <div class="flex w-full min-w-0 flex-col">
+                        <TruncatedText :text="giftsTitle(row) || t('marketing.unnamedGift')" />
+                        <span class="text-xs text-muted-foreground">{{ giftsValueText(row) }}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell :class="COL.num.cls">
+                      <span class="tabular-nums">{{ formatNumber(row.redeemed) }} / {{ formatNumber(row.quantity) }}</span>
+                    </TableCell>
+                    <TableCell :class="COL.date.cls">{{ row.expires_at ? formatDateOnly(row.expires_at) : t('marketing.noExpiry') }}</TableCell>
+                    <TableCell :class="COL.badge.cls">
+                      <StatusSwitchCell
+                        :active="row.is_active"
+                        :disabled="isRowBusy('codes', row.id)"
+                        :label="row.title || row.batch_uid"
+                        :testid="`code-enabled-${row.id}`"
+                        @update:active="(v: boolean) => toggleEnabled('codes', row.id, v, () => codeBatchesHandle.run())"
+                      />
+                    </TableCell>
+                    <TableCell :class="COL.action.cls">
+                      <RowActions :items="[
+                        { key: 'items', label: t('marketing.viewCodes'), icon: ListTree, onSelect: () => openCodeItems(row) },
+                        { key: 'delete', label: t('common.delete'), icon: Trash2, destructive: true, onSelect: () => deleteCodeBatch(row) },
+                      ]"
+/>
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </StackTable>
               <PagerBar
                 class="mt-4"
-                :page="cardPage"
+                :page="codePage"
                 :page-size="ui.listPageSize"
-                :total="adminCardsTotal"
-                @update:page="(p: number) => { cardPage = p; void adminCardsHandle.run() }"
+                :total="codeBatchesTotal"
+                @update:page="(p: number) => { codePage = p; void codeBatchesHandle.run() }"
               />
             </template>
             <Empty v-else class="py-10">
-              <EmptyHeader><EmptyTitle>{{ t('marketing.cardsEmpty') }}</EmptyTitle></EmptyHeader>
+              <EmptyHeader>
+                <EmptyMedia variant="icon"><MorphIcon :icon="Plus" reducedMotion="user" /></EmptyMedia>
+                <EmptyTitle>{{ t('marketing.codesEmpty') }}</EmptyTitle>
+              </EmptyHeader>
             </Empty>
           </CardContent>
         </Card>
       </TabsContent>
     </Tabs>
 
-    <!-- 任务编辑 -->
+    <!-- Gift dialog -->
+    <Dialog v-model:open="giftOpen">
+      <DialogContent :class="DIALOG_WIDTH['2xl']">
+        <DialogHeader>
+          <DialogTitle>{{ giftEditing ? t('marketing.editGift') : t('marketing.newGift') }}</DialogTitle>
+        </DialogHeader>
+        <div class="grid gap-4 @min-stack:grid-cols-2">
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="gift-kind">{{ t('marketing.colKind') }}</FieldLabel>
+            <Select v-model="giftForm.kind">
+              <SelectTrigger id="gift-kind" :aria-label="t('marketing.colKind')">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="balance">{{ t('marketing.kindBalance') }}</SelectItem>
+                <SelectItem value="tokens">{{ t('marketing.kindTokens') }}</SelectItem>
+                <SelectItem value="subscription" disabled>{{ t('marketing.kindSubscriptionSoon') }}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="gift-title">{{ t('marketing.colTitle') }}</FieldLabel>
+            <Input id="gift-title" v-model="giftForm.title" :placeholder="t('marketing.titlePlaceholder')" />
+          </div>
+          <div class="flex flex-col gap-2 @min-stack:col-span-2">
+            <FieldLabel for="gift-desc">{{ t('marketing.colDescription') }}</FieldLabel>
+            <Textarea id="gift-desc" v-model="giftForm.description" rows="2" :placeholder="t('marketing.descriptionPlaceholder')" />
+          </div>
+          <div v-if="giftForm.kind === 'balance'" class="flex flex-col gap-2">
+            <FieldLabel for="gift-amount">{{ t('marketing.colAmountUsd') }}</FieldLabel>
+            <NumberInput id="gift-amount" v-model="giftForm.amountUsd" :min="0.01" :step="0.01" />
+          </div>
+          <template v-else-if="giftForm.kind === 'tokens'">
+            <div class="flex flex-col gap-2">
+              <FieldLabel for="gift-tokens">{{ t('marketing.colTokens') }}</FieldLabel>
+              <NumberInput id="gift-tokens" v-model="giftForm.tokens" :min="1" />
+            </div>
+            <div class="flex flex-col gap-2 @min-stack:col-span-2">
+              <FieldLabel for="gift-models">{{ t('marketing.colModels') }}</FieldLabel>
+              <MultiSelectCombobox
+                id="gift-models"
+                v-model="giftForm.modelIds"
+                :options="modelValueOptions.map(o => o.value)"
+                :option-labels="modelLabels"
+                :show-icons="false"
+                :label="t('marketing.colModels')"
+                :placeholder="t('marketing.selectModels')"
+              />
+            </div>
+          </template>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="gift-days">{{ t('marketing.colDays') }}</FieldLabel>
+            <NumberInput id="gift-days" v-model="giftForm.validDays" :min="0" />
+          </div>
+          <div class="flex items-center justify-between @min-stack:col-span-2">
+            <FieldLabel for="gift-enabled">{{ t('marketing.colEnabled') }}</FieldLabel>
+            <Switch id="gift-enabled" v-model="giftForm.isEnabled" :aria-label="t('marketing.colEnabled')" />
+          </div>
+        </div>
+        <p v-if="giftError" class="text-sm text-destructive" role="alert" data-testid="gift-save-error">
+          {{ giftError.param ? `${giftError.param}: ` : '' }}{{ giftError.message }}
+        </p>
+        <DialogFooter>
+          <Button variant="ghost" @click="giftOpen = false">{{ t('common.cancel') }}</Button>
+          <Button :disabled="giftSaving" @click="saveGift">{{ t('common.save') }}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Task dialog -->
     <Dialog v-model:open="taskOpen">
       <DialogContent :class="DIALOG_WIDTH['2xl']">
         <DialogHeader>
           <DialogTitle>{{ taskEditing ? t('marketing.editTask') : t('marketing.newTask') }}</DialogTitle>
         </DialogHeader>
-        <div class="grid gap-4 @min-stack:grid-cols-2">
-          <div class="flex flex-col gap-2 @min-stack:col-span-2">
+        <div class="grid gap-4">
+          <div class="flex flex-col gap-2">
             <FieldLabel for="task-title">{{ t('marketing.colTitle') }}</FieldLabel>
             <Input id="task-title" v-model="taskForm.title" :placeholder="t('marketing.titlePlaceholder')" />
           </div>
-          <div class="flex flex-col gap-2 @min-stack:col-span-2">
+          <div class="flex flex-col gap-2">
             <FieldLabel for="task-desc">{{ t('marketing.colDescription') }}</FieldLabel>
-            <Input id="task-desc" v-model="taskForm.description" :placeholder="t('marketing.descriptionPlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2 @min-stack:col-span-2">
-            <FieldLabel for="task-gates">{{ t('marketing.colGates') }}</FieldLabel>
-            <MultiSelectCombobox
-              id="task-gates"
-              v-model="taskForm.gateIds"
-              :options="gateOptions.map(o => o.value)"
-              :option-labels="gateLabels"
-              :label="t('marketing.colGates')"
-              :placeholder="t('marketing.selectGates')"
-            />
+            <Textarea id="task-desc" v-model="taskForm.description" rows="2" :placeholder="t('marketing.descriptionPlaceholder')" />
           </div>
           <div class="flex flex-col gap-2">
-            <FieldLabel for="task-start">{{ t('marketing.startsAt') }}</FieldLabel>
-            <DatePicker id="task-start" v-model="taskForm.startsAt" />
+            <FieldLabel for="task-condition">{{ t('marketing.colCondition') }}</FieldLabel>
+            <div id="task-condition">
+              <MarketingConditionEditor
+                v-model="taskForm.condition"
+                :drivers="conditionDrivers"
+                :providers="providerOptions"
+                :clients="clientOptions"
+                :instances="instanceOptions"
+                :models="modelValueOptions"
+                :add-label="t('marketing.addCondition')"
+              />
+            </div>
           </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="task-end">{{ t('marketing.endsAt') }}</FieldLabel>
-            <DatePicker id="task-end" v-model="taskForm.endsAt" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="task-daily">{{ t('marketing.colDailyLimit') }}</FieldLabel>
-            <NumberInput id="task-daily" v-model="taskForm.dailyLimit" :min="0" :placeholder="t('marketing.dailyLimitPlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="task-total">{{ t('marketing.colTotalLimit') }}</FieldLabel>
-            <NumberInput id="task-total" v-model="taskForm.totalLimit" :min="1" :placeholder="t('marketing.limitPlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="task-per-user">{{ t('marketing.colPerUserLimit') }}</FieldLabel>
-            <NumberInput id="task-per-user" v-model="taskForm.perUserLimit" :min="1" :placeholder="t('marketing.limitPlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="task-items">{{ t('marketing.colRewards') }}</FieldLabel>
-            <MultiSelectCombobox
-              id="task-items"
-              v-model="taskForm.itemIds"
-              :options="itemOptions.map(o => o.value)"
-              :option-labels="itemLabels"
-              :label="t('marketing.colRewards')"
-              :placeholder="t('marketing.selectRewards')"
-            />
-          </div>
-          <div class="flex items-center justify-between @min-stack:col-span-2">
+          <div class="flex items-center justify-between">
             <FieldLabel for="task-enabled">{{ t('marketing.colEnabled') }}</FieldLabel>
             <Switch id="task-enabled" v-model="taskForm.isEnabled" :aria-label="t('marketing.colEnabled')" />
           </div>
@@ -1423,253 +1536,226 @@ function openRowDetail(kind: 'task' | 'drop', row: RewardTaskAdminDto | RewardDr
       </DialogContent>
     </Dialog>
 
-    <!-- 奖励编辑 -->
-    <Dialog v-model:open="itemOpen">
+    <!-- Activity dialog -->
+    <Dialog v-model:open="activityOpen">
       <DialogContent :class="DIALOG_WIDTH['2xl']">
         <DialogHeader>
-          <DialogTitle>{{ itemEditing ? t('marketing.editItem') : t('marketing.newItem') }}</DialogTitle>
+          <DialogTitle>{{ activityEditing ? t('marketing.editActivity') : t('marketing.newActivity') }}</DialogTitle>
         </DialogHeader>
         <div class="grid gap-4 @min-stack:grid-cols-2">
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="item-title">{{ t('marketing.colTitle') }}</FieldLabel>
-            <Input id="item-title" v-model="itemForm.title" :placeholder="t('marketing.titlePlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="item-tokens">{{ t('marketing.colTokens') }}</FieldLabel>
-            <NumberInput id="item-tokens" v-model="itemForm.tokens" :min="1" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="item-days">{{ t('marketing.colDays') }}</FieldLabel>
-            <NumberInput id="item-days" v-model="itemForm.validDays" :min="0" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="item-stock">{{ t('marketing.colStock') }}</FieldLabel>
-            <NumberInput id="item-stock" v-model="itemForm.stockTotal" :min="0" :placeholder="t('marketing.dailyLimitPlaceholder')" />
+          <div class="flex flex-col gap-2 @min-stack:col-span-2">
+            <FieldLabel for="activity-title">{{ t('marketing.colTitle') }}</FieldLabel>
+            <Input id="activity-title" v-model="activityForm.title" :placeholder="t('marketing.titlePlaceholder')" />
           </div>
           <div class="flex flex-col gap-2 @min-stack:col-span-2">
-            <FieldLabel for="item-models">{{ t('marketing.colModels') }}</FieldLabel>
+            <FieldLabel for="activity-desc">{{ t('marketing.colDescription') }}</FieldLabel>
+            <Textarea id="activity-desc" v-model="activityForm.description" rows="2" :placeholder="t('marketing.descriptionPlaceholder')" />
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="activity-gift">{{ t('marketing.colGift') }}</FieldLabel>
             <MultiSelectCombobox
-              id="item-models"
-              v-model="itemForm.modelIds"
-              :options="modelValueOptions.map(o => o.value)"
-              :option-labels="modelLabels"
-              :label="t('marketing.colModels')"
-              :placeholder="t('marketing.selectModels')"
+              id="activity-gift"
+              v-model="activityForm.giftIds"
+              :options="giftSelectOptions.map(o => o.value)"
+              :option-labels="giftLabels"
+              :show-icons="false"
+              :label="t('marketing.colGift')"
+              :placeholder="t('marketing.selectGift')"
             />
           </div>
-          <div class="flex items-center justify-between @min-stack:col-span-2">
-            <FieldLabel for="item-enabled">{{ t('marketing.colEnabled') }}</FieldLabel>
-            <Switch id="item-enabled" v-model="itemForm.isEnabled" :aria-label="t('marketing.colEnabled')" />
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="activity-tasks">{{ t('marketing.colTasks') }}</FieldLabel>
+            <MultiSelectCombobox
+              id="activity-tasks"
+              v-model="activityForm.taskIds"
+              :options="taskSelectOptions.map(o => o.value)"
+              :option-labels="taskLabels"
+              :show-icons="false"
+              :label="t('marketing.colTasks')"
+              :placeholder="t('marketing.selectTasks')"
+            />
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="activity-start">{{ t('marketing.startsAt') }}</FieldLabel>
+            <DatePicker id="activity-start" v-model="activityForm.startsAt" />
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="activity-end">{{ t('marketing.endsAt') }}</FieldLabel>
+            <DatePicker id="activity-end" v-model="activityForm.endsAt" />
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="activity-daily">{{ t('marketing.colDailyLimit') }}</FieldLabel>
+            <NumberInput id="activity-daily" v-model="activityForm.dailyLimit" :min="0" :placeholder="t('marketing.dailyLimitPlaceholder')" />
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="activity-total">{{ t('marketing.colTotalLimit') }}</FieldLabel>
+            <NumberInput id="activity-total" v-model="activityForm.totalLimit" :min="1" :placeholder="t('marketing.limitPlaceholder')" />
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="activity-per-user">{{ t('marketing.colPerUserLimit') }}</FieldLabel>
+            <NumberInput id="activity-per-user" v-model="activityForm.perUserLimit" :min="1" :placeholder="t('marketing.limitPlaceholder')" />
+          </div>
+          <div class="flex items-center justify-between">
+            <FieldLabel for="activity-popup">{{ t('marketing.colPopup') }}</FieldLabel>
+            <Switch id="activity-popup" v-model="activityForm.popup" :aria-label="t('marketing.colPopup')" />
+          </div>
+          <div class="flex items-center justify-between">
+            <FieldLabel for="activity-enabled">{{ t('marketing.colEnabled') }}</FieldLabel>
+            <Switch id="activity-enabled" v-model="activityForm.isEnabled" :aria-label="t('marketing.colEnabled')" />
           </div>
         </div>
-        <p v-if="itemError" class="text-sm text-destructive" role="alert" data-testid="item-save-error">
-          {{ itemError.param ? `${itemError.param}: ` : '' }}{{ itemError.message }}
+        <p v-if="activityError" class="text-sm text-destructive" role="alert" data-testid="activity-save-error">
+          {{ activityError.param ? `${activityError.param}: ` : '' }}{{ activityError.message }}
         </p>
         <DialogFooter>
-          <Button variant="ghost" @click="itemOpen = false">{{ t('common.cancel') }}</Button>
-          <Button :disabled="itemSaving" @click="saveItem">{{ t('common.save') }}</Button>
+          <Button variant="ghost" @click="activityOpen = false">{{ t('common.cancel') }}</Button>
+          <Button :disabled="activitySaving" @click="saveActivity">{{ t('common.save') }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
 
-    <!-- 门槛编辑 -->
-    <Dialog v-model:open="gateOpen">
-      <DialogContent :class="DIALOG_WIDTH['2xl']">
+    <!-- Gift-code batch create dialog -->
+    <Dialog v-model:open="codeOpen">
+      <DialogContent>
         <DialogHeader>
-          <DialogTitle>{{ gateEditing ? t('marketing.editGate') : t('marketing.newGate') }}</DialogTitle>
+          <DialogTitle>{{ t('marketing.newCode') }}</DialogTitle>
         </DialogHeader>
         <div class="grid gap-4">
           <div class="flex flex-col gap-2">
-            <FieldLabel for="gate-title">{{ t('marketing.gateTitle') }}</FieldLabel>
-            <Input id="gate-title" v-model="gateForm.title" :placeholder="t('marketing.titlePlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="gate-desc">{{ t('marketing.gateDescription') }}</FieldLabel>
-            <Textarea
-              id="gate-desc"
-              v-model="gateForm.description"
-              rows="3"
-              :placeholder="t('marketing.gateDescriptionPlaceholder')"
+            <FieldLabel for="code-gift">{{ t('marketing.colGift') }}</FieldLabel>
+            <MultiSelectCombobox
+              id="code-gift"
+              v-model="codeForm.giftIds"
+              :options="giftSelectOptions.map(o => o.value)"
+              :option-labels="giftLabels"
+              :show-icons="false"
+              :label="t('marketing.colGift')"
+              :placeholder="t('marketing.selectGift')"
             />
           </div>
           <div class="flex flex-col gap-2">
-            <FieldLabel for="gate-conditions">{{ t('marketing.colConditions') }}</FieldLabel>
-            <div id="gate-conditions">
-              <MarketingConditionEditor
-                v-model="gateForm.condition"
-                :drivers="conditionDrivers"
-                :providers="providerOptions"
-                :clients="clientOptions"
-                :instances="instanceOptions"
-                :models="modelValueOptions"
-                :add-label="t('marketing.addCondition')"
-              />
-            </div>
+            <FieldLabel for="code-title">{{ t('marketing.colTitle') }}</FieldLabel>
+            <Input id="code-title" v-model="codeForm.title" :placeholder="t('marketing.titlePlaceholder')" />
           </div>
-          <div class="flex items-center justify-between">
-            <FieldLabel for="gate-enabled">{{ t('marketing.colEnabled') }}</FieldLabel>
-            <Switch id="gate-enabled" v-model="gateForm.isEnabled" :aria-label="t('marketing.colEnabled')" />
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="code-memo">{{ t('marketing.colMemo') }}</FieldLabel>
+            <Input id="code-memo" v-model="codeForm.memo" :placeholder="t('marketing.memoPlaceholder')" />
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="code-quantity">{{ t('marketing.colQuantity') }}</FieldLabel>
+            <NumberInput id="code-quantity" v-model="codeForm.quantity" :min="1" />
+          </div>
+          <div class="flex flex-col gap-2">
+            <FieldLabel for="code-expires">{{ t('marketing.colExpires') }}</FieldLabel>
+            <DatePicker id="code-expires" v-model="codeForm.expiresAt" />
           </div>
         </div>
-        <p v-if="gateError" class="text-sm text-destructive" role="alert" data-testid="gate-save-error">
-          {{ gateError.param ? `${gateError.param}: ` : '' }}{{ gateError.message }}
+        <p v-if="codeError" class="text-sm text-destructive" role="alert" data-testid="code-save-error">
+          {{ codeError.param ? `${codeError.param}: ` : '' }}{{ codeError.message }}
         </p>
         <DialogFooter>
-          <Button variant="ghost" @click="gateOpen = false">{{ t('common.cancel') }}</Button>
-          <Button :disabled="gateSaving" @click="saveGate">{{ t('common.save') }}</Button>
+          <Button variant="ghost" @click="codeOpen = false">{{ t('common.cancel') }}</Button>
+          <Button :disabled="codeSaving" @click="saveCodeBatch">{{ t('common.save') }}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
 
-    <!-- 投放编辑 -->
-    <Dialog v-model:open="dropOpen">
-      <DialogContent :class="DIALOG_WIDTH['2xl']">
-        <DialogHeader>
-          <DialogTitle>{{ dropEditing ? t('marketing.editDrop') : t('marketing.newDrop') }}</DialogTitle>
-        </DialogHeader>
-        <div class="grid gap-4 @min-stack:grid-cols-2">
-          <div class="flex flex-col gap-2 @min-stack:col-span-2">
-            <FieldLabel for="drop-title">{{ t('marketing.colTitle') }}</FieldLabel>
-            <Input id="drop-title" v-model="dropForm.title" :placeholder="t('marketing.titlePlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2 @min-stack:col-span-2">
-            <FieldLabel for="drop-desc">{{ t('marketing.colDescription') }}</FieldLabel>
-            <Input id="drop-desc" v-model="dropForm.description" :placeholder="t('marketing.descriptionPlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="drop-start">{{ t('marketing.startsAt') }}</FieldLabel>
-            <DatePicker id="drop-start" v-model="dropForm.startsAt" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="drop-end">{{ t('marketing.endsAt') }}</FieldLabel>
-            <DatePicker id="drop-end" v-model="dropForm.endsAt" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="drop-daily">{{ t('marketing.colDailyLimit') }}</FieldLabel>
-            <NumberInput id="drop-daily" v-model="dropForm.dailyLimit" :min="0" :placeholder="t('marketing.dailyLimitPlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="drop-total">{{ t('marketing.colTotalLimit') }}</FieldLabel>
-            <NumberInput id="drop-total" v-model="dropForm.totalLimit" :min="1" :placeholder="t('marketing.limitPlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="drop-per-user">{{ t('marketing.colPerUserLimit') }}</FieldLabel>
-            <NumberInput id="drop-per-user" v-model="dropForm.perUserLimit" :min="1" :placeholder="t('marketing.limitPlaceholder')" />
-          </div>
-          <div class="flex flex-col gap-2">
-            <FieldLabel for="drop-items">{{ t('marketing.colRewards') }}</FieldLabel>
-            <MultiSelectCombobox
-              id="drop-items"
-              v-model="dropForm.itemIds"
-              :options="itemOptions.map(o => o.value)"
-              :option-labels="itemLabels"
-              :label="t('marketing.colRewards')"
-              :placeholder="t('marketing.selectRewards')"
-            />
-          </div>
-          <div class="flex flex-col gap-2 @min-stack:col-span-2">
-            <FieldLabel for="drop-gates">{{ t('marketing.colGates') }}</FieldLabel>
-            <MultiSelectCombobox
-              id="drop-gates"
-              v-model="dropForm.gateIds"
-              :options="gateOptions.map(o => o.value)"
-              :option-labels="gateLabels"
-              :label="t('marketing.colGates')"
-              :placeholder="t('marketing.selectGates')"
-            />
-          </div>
-          <div class="flex items-center justify-between @min-stack:col-span-2">
-            <FieldLabel for="drop-enabled">{{ t('marketing.colEnabled') }}</FieldLabel>
-            <Switch id="drop-enabled" v-model="dropForm.isEnabled" :aria-label="t('marketing.colEnabled')" />
-          </div>
-        </div>
-        <p v-if="dropError" class="text-sm text-destructive" role="alert" data-testid="drop-save-error">
-          {{ dropError.param ? `${dropError.param}: ` : '' }}{{ dropError.message }}
-        </p>
-        <DialogFooter>
-          <Button variant="ghost" @click="dropOpen = false">{{ t('common.cancel') }}</Button>
-          <Button :disabled="dropSaving" @click="saveDrop">{{ t('common.save') }}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <Dialog v-model:open="rowDetailOpen">
+    <!-- Batch code items -->
+    <Dialog v-model:open="codeItemsOpen">
       <DialogContent :class="DIALOG_WIDTH['3xl']">
         <DialogHeader>
-          <DialogTitle>{{ rowDetailKind === 'task' ? t('marketing.tasksTitle') : t('marketing.dropsTitle') }} · {{ t('marketing.detail') }}</DialogTitle>
+          <DialogTitle>{{ t('marketing.codeItemsTitle') }} · {{ codeItemsBatch?.title || codeItemsBatch?.batch_uid }}</DialogTitle>
         </DialogHeader>
-        <div v-if="rowDetail" class="flex flex-col gap-4 text-sm">
-          <div class="flex flex-col gap-2">
-            <KvRow :label="t('marketing.colTitle')">{{ rowDetail.title || EMPTY_VALUE }}</KvRow>
-            <KvRow :label="t('marketing.colCode')">{{ rowDetail.code }}</KvRow>
-            <KvRow :label="t('marketing.colUpdated')">{{ formatDateTime(rowDetail.updated_at) }}</KvRow>
-            <KvRow :label="t('marketing.colDescription')">{{ rowDetail.description || EMPTY_VALUE }}</KvRow>
-            <KvRow :label="t('marketing.colWindow')">
-              {{ windowText(rowDetail.starts_at, rowDetail.ends_at) }}
-              <Badge variant="outline" class="ml-2">{{ t(WINDOW_KEY[windowState(rowDetail.starts_at, rowDetail.ends_at)]) }}</Badge>
-            </KvRow>
-            <KvRow :label="t('marketing.colDailyLimit')">
-              {{ rowDetail.daily_limit ? formatNumber(rowDetail.daily_limit) : t('marketing.dailyLimitPlaceholder') }}
-            </KvRow>
-            <KvRow :label="t('marketing.colTotalLimit')">
-              {{ formatNumber(rowDetail.claimed_total) }} / {{ formatLimit(rowDetail.total_limit) }}
-            </KvRow>
-            <KvRow :label="t('marketing.colPerUserLimit')">{{ formatLimit(rowDetail.per_user_limit) }}</KvRow>
-          </div>
-          <div class="flex flex-col gap-2">
-            <div class="text-sm font-medium">{{ t('marketing.colGates') }}</div>
-            <div v-if="!rowDetail.gates.length" class="text-muted-foreground">{{ EMPTY_VALUE }}</div>
-            <div
-              v-for="gate in rowDetail.gates"
-              :key="gate.id"
-              class="flex flex-col gap-1 rounded-md border px-3 py-2"
-            >
-              <div class="flex items-center gap-2">
-                <span class="font-medium">{{ gate.title || gate.code }}</span>
-                <Badge :variant="gate.is_enabled ? 'default' : 'secondary'">
-                  {{ gate.is_enabled ? t('marketing.enabled') : t('marketing.disabled') }}
-                </Badge>
-                <span class="ml-auto font-mono text-xs text-muted-foreground">{{ gate.code }}</span>
-              </div>
-              <span v-if="gate.description" class="text-muted-foreground">{{ gate.description }}</span>
-              <span class="text-xs text-muted-foreground">{{ gateConditionText(gate.kind, gate.params) }}</span>
-            </div>
-          </div>
-          <div class="flex flex-col gap-2">
-            <div class="text-sm font-medium">{{ t('marketing.colRewards') }}</div>
-            <div v-if="!rowDetail.items.length" class="text-muted-foreground">{{ EMPTY_VALUE }}</div>
-            <div
-              v-for="item in rowDetail.items"
-              :key="item.id"
-              class="flex flex-col gap-1 rounded-md border px-3 py-2"
-            >
-              <div class="flex items-center gap-2">
-                <span class="font-medium">{{ item.title || t('marketing.unnamedReward') }}</span>
-                <span class="ml-auto font-mono text-xs text-muted-foreground">{{ item.code }}</span>
-              </div>
-              <span class="text-xs text-muted-foreground">{{ rewardFacts(item) }}</span>
-              <span class="text-xs text-muted-foreground">{{ t('marketing.colModels') }}: {{ itemModelsText(item) }}</span>
-            </div>
-          </div>
-        </div>
+        <TablePanelSkeleton v-if="codeItemsLoading" bare :gap="0" :rows="ui.listPageSize" :toolbar="false" />
+        <template v-else-if="codeItems.length">
+          <StackTable :caption="t('marketing.codeItemsTitle')">
+            <TableHeader>
+              <TableRow>
+                <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colCode') }}</TableHead>
+                <TableHead :class="COL.num.cls">{{ t('marketing.colRedeemed') }}</TableHead>
+                <TableHead :class="COL.date.cls">{{ t('marketing.colExpires') }}</TableHead>
+                <TableHead :class="COL.badge.cls">{{ t('marketing.colActive') }}</TableHead>
+                <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow v-for="item in codeItems" :key="item.id">
+                <TableCell :class="COL.name.cls"><span class="font-mono text-xs">{{ item.code_hint }}</span></TableCell>
+                <TableCell :class="COL.num.cls">{{ formatNumber(item.redeemed) }} / {{ formatNumber(item.max_uses) }}</TableCell>
+                <TableCell :class="COL.date.cls">{{ item.expires_at ? formatDateOnly(item.expires_at) : t('marketing.noExpiry') }}</TableCell>
+                <TableCell :class="COL.badge.cls">
+                  <Badge :variant="item.is_active ? 'default' : 'secondary'">{{ item.is_active ? t('marketing.enabled') : t('marketing.disabled') }}</Badge>
+                </TableCell>
+                <TableCell :class="COL.action.cls">
+                  <div class="flex items-center justify-end gap-1">
+                    <Button variant="ghost" size="sm" :data-testid="`code-item-reveal-${item.id}`" @click="revealCode(item)">
+                      {{ t('marketing.revealCode') }}
+                    </Button>
+                    <Button variant="ghost" size="sm" :data-testid="`code-item-claims-${item.id}`" @click="openClaims(item)">
+                      {{ t('marketing.claimsAction') }}
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </StackTable>
+          <PagerBar
+            class="mt-4"
+            :page="codeItemsPage"
+            :page-size="20"
+            :total="codeItemsTotal"
+            :persist-page-size="false"
+            @update:page="(p: number) => { codeItemsPage = p; void loadCodeItems() }"
+          />
+        </template>
+        <Empty v-else class="py-8">
+          <EmptyHeader><EmptyTitle>{{ t('marketing.codeItemsEmpty') }}</EmptyTitle></EmptyHeader>
+        </Empty>
       </DialogContent>
     </Dialog>
 
-    <Dialog v-model:open="detailOpen">
-      <DialogContent>
+    <!-- Code redemption records -->
+    <Dialog v-model:open="claimsOpen">
+      <DialogContent :class="DIALOG_WIDTH.lg">
         <DialogHeader>
-          <DialogTitle>{{ t('rewards.detail.title') }}</DialogTitle>
+          <DialogTitle>{{ t('marketing.claimsTitle') }} · {{ claimsItem?.code_hint }}</DialogTitle>
         </DialogHeader>
-        <div v-if="detailCard" class="flex flex-col gap-2 text-sm">
-          <KvRow :label="t('marketing.colUser')">{{ detailCard.username || detailCard.user_id || EMPTY_VALUE }}</KvRow>
-          <KvRow :label="t('rewards.cards.colUsage')">
-            {{ formatNumber(detailCard.tokens_used) }} / {{ formatNumber(detailCard.tokens_total) }}
-          </KvRow>
-          <KvRow :label="t('rewards.cards.colExpiry')">
-            {{ detailCard.expires_at ? formatDateTime(detailCard.expires_at) : t('rewards.cards.noExpiry') }}
-          </KvRow>
-        </div>
+        <TablePanelSkeleton v-if="claimsLoading" bare :gap="0" :rows="ui.listPageSize" :toolbar="false" />
+        <template v-else-if="claims.length">
+          <StackTable :caption="t('marketing.claimsTitle')">
+            <TableHeader>
+              <TableRow>
+                <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colUser') }}</TableHead>
+                <TableHead :class="COL.datetime.cls">{{ t('marketing.colClaimedAt') }}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow v-for="row in claims" :key="row.id">
+                <TableCell :class="COL.name.cls"><TruncatedText :text="row.user_id" /></TableCell>
+                <TableCell :class="COL.datetime.cls">{{ formatDateTime(row.redeemed_at) }}</TableCell>
+              </TableRow>
+            </TableBody>
+          </StackTable>
+          <PagerBar
+            class="mt-4"
+            :page="claimsPage"
+            :page-size="ui.listPageSize"
+            :total="claimsTotal"
+            :persist-page-size="false"
+            @update:page="(p: number) => { claimsPage = p; void loadClaims() }"
+          />
+        </template>
+        <Empty v-else class="py-8">
+          <EmptyHeader><EmptyTitle>{{ t('marketing.claimsEmpty') }}</EmptyTitle></EmptyHeader>
+        </Empty>
       </DialogContent>
     </Dialog>
+
+    <KeyPlaintextDialog
+      v-model:open="plainOpen"
+      :title="plainTitle"
+      :value="plainValue"
+      :loading="plainValue === null"
+    />
   </div>
 </template>

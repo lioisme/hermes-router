@@ -19,7 +19,7 @@
  *         空态事实/确认/正文/消息/占位/示例/单位);错误码/校验/无障碍描述按路径豁免。
  *
  * 用法：`node scripts/validation/copy_discipline.mjs [repoRoot]`
- * 负控：`node --test scripts/validation/tests/copy_discipline.test.mjs`
+ * 负控：`node --test scripts/private/tests/copy_discipline.test.mjs`
  */
 import fs from 'node:fs'
 import path from 'node:path'

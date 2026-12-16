@@ -52,11 +52,7 @@ async fn stress_1000_calls_200_concurrency() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     const TOTAL: usize = 1000;
     const CONCURRENCY: usize = 200;
@@ -118,11 +114,7 @@ async fn stress_stream_disconnect_storm() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone());
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let mut handles = Vec::new();
     for i in 0..200usize {

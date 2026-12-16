@@ -48,6 +48,8 @@ node scripts/validation/icon_contrast.mjs .
 node scripts/validation/secret_input_single_eye.mjs .
 node scripts/validation/db_write_discipline.mjs .
 node scripts/validation/section_toolbar.mjs .
+node scripts/validation/filter_row_budget.mjs .
+node scripts/validation/driver_genericity.mjs .
 node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/lobe_assets.mjs --check
@@ -93,7 +95,10 @@ threshold, delete a test, or invent a baseline to make a gate green.
 
 ## Git and commits
 
-- Work on `main` unless a change explicitly needs isolation.
+- Work on `dev` by default. `main` is the release branch and receives merges
+  from `dev` only after the `dev` CI run is fully green.
+- A merge to `main` must raise `[workspace.package].version`; `main` pushes
+  create the release tag automatically. See `docs/DEVELOPMENT.md`.
 - Stage files by name; do not use `git add -A`.
 - Do not bypass hooks with `--no-verify`, rewrite pushed history with
   `--force`, or run `git reset --hard`.
@@ -113,7 +118,7 @@ threshold, delete a test, or invent a baseline to make a gate green.
 | Driver contract and catalog | `docs/DRIVERS.md` |
 | Routing policies | `docs/ROUTING.md` |
 | Wallet, pricing and ledger | `docs/BILLING.md` |
-| Rewards, gates and quota cards | `docs/REWARDS.md` |
+| Gifts, tasks, activities, gift codes | `docs/MARKETING.md` |
 | Credential security and lifecycle | `docs/CREDENTIALS.md` |
 | Protocol conversion and modalities | `docs/PROTOCOLS.md` |
 | Deployment, backup, metrics | `docs/OPERATIONS.md` |

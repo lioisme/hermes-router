@@ -211,11 +211,9 @@ async fn purge_oauth_states(state: &AppState) {
     }
 }
 
-async fn sweep_upstream_oauth(state: &AppState) {
-    // RADON_V1 D7:到期前 300s 内的 OAuth 凭据自动续期(失败只告警;
-    // 真过期行由 list_active 的到期闸排除出轮询)。
-    hermes_router_gateway::api::upstream_oauth::sweep_expiring_oauth(&state.business).await;
-}
+// T9(2026-12-14 令⑨):OAuth 定时续期扫描已退役——上游不主动续期,
+// 到期行在调用/校验时经 refresh_credential_row 惰性重铸(手动端点同口径);
+// 真过期行由 list_active 的到期闸排除出轮询。
 
 async fn purge_upstream_flows(state: &AppState) {
     // RADON_V1 D7:在途授权流 TTL 清扫(防表按发起次数单调增长)。
@@ -450,7 +448,7 @@ pub fn registry() -> &'static [MaintenanceTask] {
         task!("entity_health_sweep", true, sweep_entity_health),
         task!("oauth_states_purge", true, purge_oauth_states),
         task!("login_throttle_purge", true, purge_login_throttle),
-        task!("upstream_oauth_sweep", true, sweep_upstream_oauth),
+        // T9:upstream_oauth_sweep 已退役(惰性续期)。
         task!("upstream_flow_purge", true, purge_upstream_flows),
         // ARSENIC_V1 V170:续订在过期物化**之前**跑(注册表序即执行序)——
         // 续上的行不再进入过期集,故无「先记 expired 再记 subscribed」的假账。

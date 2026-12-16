@@ -21,11 +21,13 @@ import type { ChatMessageInput } from '@/api'
 
 interface Harness {
   calls: Array<{
-    opts: { stream: boolean, messages: ChatMessageInput[], reasoning_effort?: string }
+    opts: { stream: boolean, messages: ChatMessageInput[], reasoning_effort?: string, max_tokens?: number }
     cb: {
       onDelta: (d: string) => void
       onUsage: (u: unknown) => void
+      onReasoning?: (d: string) => void
       onModel?: (m: string) => void
+      onFinish?: (reason: string) => void
     }
   }>
   settle: (() => void) | null
@@ -147,8 +149,9 @@ describe('PlaygroundPage 流式回显 (LUMEN D9)', () => {
     h.settle!()
     await flushPromises()
     await wrapper.get('[data-testid="pg-edit-msg"]').trigger('click')
-    await wrapper.get('[data-testid="pg-edit-textarea"]').setValue('describe')
-    await wrapper.get('[data-testid="pg-edit-save"]').trigger('click')
+    expect((wrapper.get('[data-testid="pg-prompt"]').element as HTMLTextAreaElement).value, '纯图消息编辑回填空文本').toBe('')
+    await wrapper.get('[data-testid="pg-prompt"]').setValue('describe')
+    await wrapper.get('[data-testid="pg-send"]').trigger('click')
     expect(h.calls[1]!.opts.messages[0]!.content).toEqual([{ type: 'text', text: 'describe' }, imagePart])
     h.calls[1]!.cb.onDelta('answer2')
     h.settle!()
@@ -325,11 +328,10 @@ describe('PlaygroundPage 流式回显 (LUMEN D9)', () => {
   })
 
   /**
-   * HOLMIUM_V1 D8(第六十五次业主令⑧):已发送消息可重新编辑与发送。
-   * 判据 = 行为结果:编辑保存后上行 = 仅编辑后的消息(旧回复被截断、不混入上下文),
-   * 界面用户气泡更新、旧回复消失;编辑态唯一、取消零副作用。
+   * 令:已发送消息可重新编辑与发送 —— 点击编辑回填底部输入框,发送 = 截断该条及其后
+   * 全部消息、以输入框内容替换并自动重发;取消 = 清空输入并退出编辑态。
    */
-  it('edit-resend: 编辑用户消息 → 截断其后 → 重发上行(令⑧)', async () => {
+  it('edit-resend: 编辑回填输入框 → 取消零副作用 → 截断重发', async () => {
     const wrapper = mountPage()
     await flushPromises()
     await wrapper.find('[data-testid="pg-prompt"]').setValue('one')
@@ -339,21 +341,24 @@ describe('PlaygroundPage 流式回显 (LUMEN D9)', () => {
     await flushPromises()
 
     const body = () => wrapper.find('[data-testid="pg-messages"]').text()
+    const prompt = wrapper.get('[data-testid="pg-prompt"]')
+    const promptValue = () => (prompt.element as HTMLTextAreaElement).value
     expect(body()).toContain('reply-one')
 
-    // 编辑第一条用户消息
+    // 编辑第一条用户消息 → 原文回填输入框 + 编辑态回执
     await wrapper.find('[data-testid="pg-edit-msg"]').trigger('click')
-    const editor = wrapper.find('[data-testid="pg-edit-textarea"]')
-    expect(editor.exists(), '编辑态应浮出内联编辑器').toBe(true)
-    await editor.setValue('one-edited')
-    // 取消路径零副作用(先验:保存前消息体未变)
+    expect(promptValue(), '编辑应把原文回填到底部输入框').toBe('one')
+    expect(wrapper.get('[data-testid="pg-editing-banner"]').text()).toContain('1')
+    // 取消 → 清空输入并退出编辑态,消息体未变
     await wrapper.find('[data-testid="pg-edit-cancel"]').trigger('click')
-    expect(wrapper.find('[data-testid="pg-edit-textarea"]').exists(), '取消应关闭编辑器').toBe(false)
+    expect(wrapper.find('[data-testid="pg-editing-banner"]').exists(), '取消应退出编辑态').toBe(false)
+    expect(promptValue(), '取消应清空输入').toBe('')
+    expect(body()).toContain('reply-one')
 
-    // 重新进入并保存 → 自动重发
+    // 重新进入编辑态并发送 → 截断重发
     await wrapper.find('[data-testid="pg-edit-msg"]').trigger('click')
-    await wrapper.find('[data-testid="pg-edit-textarea"]').setValue('one-edited')
-    await wrapper.find('[data-testid="pg-edit-save"]').trigger('click')
+    await prompt.setValue('one-edited')
+    await wrapper.find('[data-testid="pg-send"]').trigger('click')
     await flushPromises()
 
     expect(sent(1), '重发上行 = 仅编辑后的消息,旧回复不得混入').toEqual(['user:one-edited'])
@@ -362,6 +367,62 @@ describe('PlaygroundPage 流式回显 (LUMEN D9)', () => {
 
     h.settle!()
     await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('default-request-no-max-tokens: 未手动设置时不携带 max_tokens', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('[data-testid="pg-prompt"]').setValue('hello')
+    await wrapper.find('[data-testid="pg-send"]').trigger('click')
+    expect(h.calls[0]!.opts.max_tokens, '默认必须交给上游默认,不得发送 1024').toBeUndefined()
+    h.settle!()
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('finish-length: 截断提示 + 继续生成(不带新 user 消息)', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.find('[data-testid="pg-prompt"]').setValue('hello')
+    await wrapper.find('[data-testid="pg-send"]').trigger('click')
+    h.calls[0]!.cb.onDelta('partial')
+    h.calls[0]!.cb.onFinish?.('length')
+    h.settle!()
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="pg-truncated"]').text()).toBe(t('playground.truncatedNotice'))
+    await wrapper.get('[data-testid="pg-continue"]').trigger('click')
+    await flushPromises()
+
+    expect(h.calls, '继续生成 = 追加新一轮请求').toHaveLength(2)
+    expect(sent(1), '继续生成不得新增/重复 user 消息').toEqual(['user:hello', 'assistant:partial'])
+    h.calls[1]!.cb.onFinish?.('stop')
+    h.settle!()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="pg-truncated"]').exists(), '非截断结束不显示提示').toBe(false)
+    wrapper.unmount()
+  })
+
+  it('empty-response: 空正文不显示 …，思考-only 与全空各有明确文案', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const body = () => wrapper.find('[data-testid="pg-messages"]').text()
+
+    await wrapper.find('[data-testid="pg-prompt"]').setValue('hello')
+    await wrapper.find('[data-testid="pg-send"]').trigger('click')
+    h.settle!()
+    await flushPromises()
+    expect(body()).not.toContain('…')
+    expect(body()).toContain(t('playground.emptyResponse'))
+
+    await wrapper.find('[data-testid="pg-prompt"]').setValue('again')
+    await wrapper.find('[data-testid="pg-send"]').trigger('click')
+    h.calls[1]!.cb.onReasoning?.('想')
+    h.settle!()
+    await flushPromises()
+    expect(body()).not.toContain('…')
+    expect(body()).toContain(t('playground.reasoningOnlyNotice'))
     wrapper.unmount()
   })
 })

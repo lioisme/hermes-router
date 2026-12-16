@@ -26,7 +26,6 @@ pub mod client_whitelist;
 pub mod economy;
 pub mod economy_admin;
 // WO-153 令③/④:兑换码域独立成件(收款 ⇄ 兑换码分治;TERMS §36)
-pub mod redeem_admin;
 // UNQUADUNIUM_V1 令④:邮箱域名识别规则(与客户端/厂商识别同构的规则面)
 pub mod email_domain_rules;
 pub mod model_vendor_rules;
@@ -58,7 +57,6 @@ pub fn routes() -> Router<PlatformState> {
         .merge(email_domain_rules::routes())
         .merge(economy::routes())
         .merge(economy_admin::routes())
-        .merge(redeem_admin::routes())
         .merge(invites::routes())
         .merge(oauth::routes())
         .merge(mail::routes())

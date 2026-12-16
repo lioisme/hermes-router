@@ -141,5 +141,5 @@ pub(crate) async fn verify_code(
     )
     .await;
     store::touch_login_snapshot(&iam.pool, &user.id, &ip.0).await;
-    issue_tokens(&iam, &user).await.map(Json)
+    issue_tokens(&iam, &user, ua, &ip.0).await.map(Json)
 }

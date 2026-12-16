@@ -100,6 +100,8 @@ const ZH_INVARIANT_KEYS = new Set<string>([
     'radon.displayName',
     'radon.successRate',
     'radon.tokens',
+  // T7(2026-12-15 令⑦):SHA-256 = 跨语技术标识(算法名),五语同串正确。
+  'dataMaintenance.archiveColChecksum',
   // ① 跨语不变串:技术标识 / 单位 / 占位样例 / 语种自称名 / 版权模板
   // **PLUMBUM_V1 D1(令⑩)**:客户端标签 = lobe 应用键的产品名(专有名词,五语同串,
   // 上游 title 逐字);值域改建后仅剩 19 键,`other`/`unknown` 是翻译键
@@ -160,7 +162,6 @@ const ZH_INVARIANT_KEYS = new Set<string>([
   'playground.topP',
   'userProfile.eventIp',
   'virtualModels.priceUnitPer1m',
-  'wallet.redeemPlaceholder',
   // ② 日汉同形词(ja 专用):以下汉字词本身即正确日语,改词才是缺陷
   // GERMANIUM_V1 D6(业主令③):目录列头「倍率」「成功率」= 正确日语写法
   'models.columnMultiplier',
@@ -177,9 +178,6 @@ const ZH_INVARIANT_KEYS = new Set<string>([
   'physicalModels.columnSuccessRate',
   'playground.sending', // 生成中…
   'playground.stop', // 停止
-  'redeemCodes.generateAction', // 生成
-  'redeemCodes.status.unused', // 未使用
-  'redeemCodes.statusUnused',
   'status.success', // 成功
   'usageHub.activityLess', // 少
   'usageHub.activityMore', // 多
@@ -388,6 +386,46 @@ describe('i18n', () => {
       expect(lang.value).toBe(l)
     }
     setLang('zh')
+  })
+})
+
+/**
+ * T4(2026-12-15 令④):源码级重复键。JS 对象字面量后者覆盖前者 ⇒ 运行时扁平化
+ * 看不见「同路径写了两遍」;旧门禁因此可能全绿,而前一份译文已被静默丢弃。
+ * 判据 = 原始文本按缩进栈检测同层重复声明。
+ */
+describe('词典源码重复键 (T4)', () => {
+  it('五语源码同一对象路径不得重复声明', () => {
+    const sources = import.meta.glob('../../locales/*.ts', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    }) as Record<string, string>
+    const failures: string[] = []
+    let scanned = 0
+    for (const [path, text] of Object.entries(sources)) {
+      if (path.endsWith('index.ts') || path.endsWith('langs.ts')) continue
+      scanned += 1
+      const stack: Array<{ key: string, seen: Set<string> }> = [{ key: '', seen: new Set() }]
+      for (const rawLine of text.split('\n')) {
+        const line = rawLine.replace(/\/\/.*$/, '').trimEnd()
+        if (!line.trim()) continue
+        if (/^}\s*,?$/.test(line.trim())) {
+          if (stack.length > 1) stack.pop()
+          continue
+        }
+        const m = /^\s*([A-Za-z0-9_]+):\s*(.*)$/.exec(line)
+        if (!m) continue
+        const key = m[1]!
+        const rest = m[2] ?? ''
+        const top = stack[stack.length - 1]!
+        if (top.seen.has(key)) failures.push(`${path}: ${[...stack.map(s => s.key), key].filter(Boolean).join('.')}`)
+        top.seen.add(key)
+        if (rest.trim() === '{') stack.push({ key, seen: new Set() })
+      }
+    }
+    expect(scanned, '词典源扫描面').toBeGreaterThanOrEqual(5)
+    expect(failures, `同路径重复声明:\n${failures.join('\n')}`).toEqual([])
   })
 })
 

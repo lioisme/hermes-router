@@ -165,9 +165,11 @@ const http = new Http(base);
 const S = await seed({ http, mockBase, smtpPort });
 // 全矩阵 4 worker 跑 ~24min > 默认 access TTL 15min;过期后并发刷新会种族
 // ⇒ 大批 401。TTL 是 DB 设置键(env 通道已退役),用 admin PATCH 拉到 4h。
+// 并行旅程还会同时为同一用户建钥;默认 10 枚配额会让合法用例 409,故 e2e 面
+// 把上限放宽(phase_a 仍按产品默认 10 验证,产品默认值不变)。
 const ttlRes = await http.req(null, 'PATCH', '/api/v1/admin/settings', {
   token: S.admin,
-  json: { jwt_access_ttl_secs: 14400 },
+  json: { jwt_access_ttl_secs: 14400, max_api_keys_per_user: 100 },
 });
 if (ttlRes.status !== 200) throw new Error(`seed jwt access ttl: ${ttlRes.status} ${ttlRes.text?.slice(0, 150)}`);
 

@@ -60,6 +60,7 @@ async function mountPanel() {
   vi.mocked(usersApi.users).mockResolvedValue({ users: rows, total: 100, page: 1, page_size: 20 })
   const wrapper = mountInHost(await import('@/components/console/UsersPanel.vue').then(m => m.default), { attachTo: document.body })
   await vi.waitFor(() => expect(usersApi.users).toHaveBeenCalled())
+  await vi.waitFor(() => expect(wrapper.findAll('table tbody tr').length).toBeGreaterThan(0))
   return wrapper
 }
 

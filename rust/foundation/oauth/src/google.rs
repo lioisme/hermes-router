@@ -29,6 +29,7 @@ pub static PRESET: crate::preset::GenericPreset = crate::preset::GenericPreset {
     config_fields: &[],
     // UNPENTENNIUM D1(业主令①):OAuth 客户端创建页直达
     setup_url: "https://console.cloud.google.com/apis/credentials",
+    persist_access_token: false,
 };
 
 pub type GoogleProvider = PresetProvider;

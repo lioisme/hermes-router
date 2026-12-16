@@ -10,7 +10,7 @@
  *   ① 采集自证:每语显示值枚数 ≥ MIN_STRINGS（防解析器空转变绿）;
  *   ② 禁用词在对应语种显示值零命中;命中即指名「文件:行 词 → 值」;
  *   ③ `--selftest`:对临时夹具注入一词必红、干净夹具必绿（负控;由
- *      `scripts/validation/tests/ferrum_gates.test.mjs` 驱动）。
+ *      `scripts/private/tests/ferrum_gates.test.mjs` 驱动）。
  *
  * 用法:node scripts/validation/banned_words.mjs [root]
  * 退出码:0 = 全绿 / 1 = 有命中或采集失效。

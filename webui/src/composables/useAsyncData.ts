@@ -202,14 +202,20 @@ export function useAsyncData<T>(
     // `!isFetched` 一支覆盖「排队未开跑」—— 旧形态「!loadedOnce && loading」漏掉的那一窗。
     const settled = q.isFetched.value || data.value !== null
     if (!settled) return 'loading'
-    if (q.error.value) return 'error'
+    // T5(2026-12-14 令⑤):静默刷新——已有数据时轮询失败不覆盖 ready,
+    // 旧数据常驻(锦上添花不打扰);无数据时才进 error 相。
+    if (q.error.value && data.value === null) return 'error'
     if (currentList()?.length === 0) return 'empty'
     return 'ready'
   })
 
   // 读失败吐司(HORIZON D7:禁静默;豁免走 missNotify 同款锚点口径的调用方自理)
+  // T5 静默刷新:曾成功取数(已有缓存)后的后台重取失败不重复吐司——
+  // 下一轮轮询成功无声恢复;首载失败(无缓存)照常响亮提示。
   watch(q.error, (err) => {
-    if (err && !isAbort(err)) notifyFromApiError(normalizeError(err))
+    if (!err || isAbort(err)) return
+    if (data.value !== null) return
+    notifyFromApiError(normalizeError(err))
   })
 
   /**

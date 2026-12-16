@@ -1,13 +1,13 @@
 # Drivers
 
-A driver adapts one upstream vendor API to the gateway's canonical request and
+A driver adapts one upstream provider API to the gateway's canonical request and
 response types. Drivers are stateless: they declare a manifest, build a client
 once at boot, and receive credentials per call.
 
 ## Ownership and wiring
 
-- Vendor crates live in `rust/drivers/vendors/<name>` and are workspace members.
-- `rust/drivers/bundle` depends on every vendor crate and `extern crate`s it, so
+- Driver crates live in `rust/drivers/vendors/<name>` and are workspace members.
+- `rust/drivers/bundle` depends on every driver crate and `extern crate`s it, so
   the inventory registrations are visible when the host reads
   `hermes_core_drivers::registrations()`.
 - `hermes-router-bootstrap` calls `bundle::link()` once before building the
@@ -137,5 +137,28 @@ Other drivers return `balance_unsupported`.
 7. Run `node scripts/validation/driver_set.mjs .` and the workspace tests.
 
 The set gate enforces the exact 12-driver set, bundle wiring, five-language
-descriptions, inventory registration and the absence of non-standard driver
+resources, inventory registration and the absence of non-standard driver
 vocabulary.
+
+## Runtime catalog and hot-plugged bundles
+
+The console driver list is the **runtime registry**, not a source-tree constant:
+`GET /admin/provider-drivers` returns every manifest linked into the running
+binary. A deployment that composes an additional bundle (a downstream
+composition root that calls its own `link()` before `build_drivers`) sees those
+drivers in the same list, the same create grid and the same instance filters.
+The public repository always links the 12 first-party drivers above.
+
+If the database already contains provider instances whose `driver_name` is not
+linked in the running binary (wrong build, or a driver renamed without a data
+migration), the endpoint returns them in `unlinked_drivers` and the console
+shows an explicit warning instead of silently hiding them. `driver_genericity.mjs`
+additionally rejects host-side dispatch on a concrete driver name; capabilities
+must come from the manifest. The only allowed literal is the `custom` escape
+hatch used by legacy rows.
+
+Upstream OAuth uses one callback path plus a compatibility alias
+(`/auth/callback`) for authorization pages that whitelist that exact path. The
+alias shares the same handler and fail-closed state semantics; it is registered
+here as a framework-level compatibility exemption, and new aliases require the
+same registration.

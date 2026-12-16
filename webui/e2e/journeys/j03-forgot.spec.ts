@@ -9,6 +9,8 @@ import { gotoApp, adminToken, adminApi, waitMailCode, apiLogin, collectConsoleEr
  */
 test.describe('J3 忘记密码两步流', () => {
   test('重置专用账号密码并可用新密码登录', async ({ page }) => {
+    // 邮件 outbox 是 30s tick,waitMailCode 自己就要 45s;算上编排与重置步骤 45s 必误杀。
+    test.setTimeout(120_000)
     const token = await adminToken(page)
     const api = adminApi(page, token)
     const errors = collectConsoleErrors(page)

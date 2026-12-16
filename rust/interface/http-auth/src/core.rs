@@ -197,6 +197,16 @@ pub async fn authenticate(auth: &HttpAuth, token: &str) -> Result<Arc<UserRow>, 
     if claims.ver != user.token_version {
         return Err(err(AuthFailure::Revoked, "session revoked"));
     }
+    // 2026-12-13 业主令⑨:逐会话实体。JWT 携 `sid`;行被吊销/过期/换主
+    // 即拒。缓存以 auth_epoch 即时失效(单进程/单库部署)。
+    let now = hermes_core_primitives::time::now_epoch();
+    let session = auth
+        .cached_session(&claims.sid)
+        .await?
+        .ok_or_else(|| err(AuthFailure::Revoked, "session revoked"))?;
+    if session.user_id != user.id || session.revoked_at.is_some() || session.expires_at <= now {
+        return Err(err(AuthFailure::Revoked, "session revoked"));
+    }
     Ok(user)
 }
 

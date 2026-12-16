@@ -11,27 +11,6 @@ use sqlx::SqliteConnection;
 /// 单码未核销备付(启停/删除时的冻结↔回笼口径;`active_only` = 仅计活跃码。
 /// 码不存在 = 0。调用方须按**计量时点的目标态**传参:停用前按活跃计量、
 /// 重启后按活跃计量)。
-pub(crate) async fn code_outstanding_tx(
-    conn: &mut SqliteConnection,
-    code_id: i64,
-    active_only: bool,
-) -> Result<i64, sqlx::Error> {
-    let active_cond = if active_only {
-        " AND rc.is_active = 1"
-    } else {
-        ""
-    };
-    sqlx::query_scalar(&format!(
-        "SELECT COALESCE(SUM(value_micros * MAX(max_uses - COALESCE(\
-             (SELECT COUNT(*) FROM wallet_redeem_code_claims WHERE code_id = rc.id), 0), 0)), 0) \
-         FROM wallet_redeem_codes rc WHERE rc.id = ?1{active_cond}"
-    ))
-    .bind(code_id)
-    .fetch_one(&mut *conn)
-    .await
-}
-
-/// 平台科目间两腿过账(借 `debit_code` / 贷 `credit_code`;备付腿单源)。
 async fn post_platform_two_legs(
     conn: &mut SqliteConnection,
     debit_code: &str,
@@ -87,7 +66,7 @@ async fn post_platform_two_legs(
 /// 铸造备付冻结(批量;守恒律要求平台账户出账,无备付即拒绝铸造)。
 /// 双层同事务:对公净头寸镜像(escrow 负流水)+ 复式腿(借 PLATFORM_EQUITY /
 /// 贷 PLATFORM_REDEEM_ESCROW)。越透支下限 = Err(调用方整体回滚,端点层映射 422)。
-pub(crate) async fn freeze_escrow_tx(
+pub async fn freeze_escrow_tx(
     conn: &mut SqliteConnection,
     total_micros: i64,
     _now: TimeStamp,
@@ -105,26 +84,9 @@ pub(crate) async fn freeze_escrow_tx(
 }
 
 /// 单码备付重新冻结(停用码重新启用时;越下限 = 整体回滚拒绝启用)。
-pub(crate) async fn freeze_code_escrow_tx(
-    conn: &mut SqliteConnection,
-    code_id: i64,
-    amount_micros: i64,
-    _now: TimeStamp,
-) -> Result<(), sqlx::Error> {
-    post_platform_two_legs(
-        conn,
-        "PLATFORM_EQUITY",
-        "PLATFORM_REDEEM_ESCROW",
-        amount_micros,
-        "redeem_code",
-        &code_id.to_string(),
-    )
-    .await
-}
-
 /// 备付回笼(停用/删除有效码时,未核销余量退回平台账户;正向,守卫恒过)。
 /// 复式腿与冻结反向(借 PLATFORM_REDEEM_ESCROW / 贷 PLATFORM_EQUITY)。
-pub(crate) async fn release_escrow_tx(
+pub async fn release_escrow_tx(
     conn: &mut SqliteConnection,
     code_id: i64,
     amount_micros: i64,
@@ -145,8 +107,9 @@ pub(crate) async fn release_escrow_tx(
 mod tests {
     //! 备付域内锁定:铸造/核销/停用/删除/结算/提现后,平台余额与未核销备付
     //! 逐项对得上(不再依赖全站守恒基线)。
+    use super::{freeze_escrow_tx, release_escrow_tx};
     use crate::tests_support::test_pool;
-    use crate::wallet::{self, SealedRedeemCode};
+    use crate::wallet;
     use hermes_core_data::TimeStamp;
 
     fn ts(e: i64) -> TimeStamp {
@@ -159,19 +122,6 @@ mod tests {
             .await
             .unwrap();
         id
-    }
-
-    async fn escrow_outstanding(pool: &sqlx::SqlitePool) -> i64 {
-        sqlx::query_scalar(
-            "SELECT COALESCE(SUM(rc.value_micros * MAX(rc.max_uses - COALESCE(c.n, 0), 0)), 0) \
-               FROM wallet_redeem_codes rc \
-               LEFT JOIN (SELECT code_id, COUNT(*) AS n FROM wallet_redeem_code_claims \
-                          GROUP BY code_id) c ON c.code_id = rc.id \
-              WHERE rc.is_active = 1",
-        )
-        .fetch_one(pool)
-        .await
-        .unwrap()
     }
 
     /// 备付科目余额 = 复式账本唯一事实(平台无独立钱包)。
@@ -207,14 +157,6 @@ mod tests {
         tx.commit().await.unwrap();
     }
 
-    fn sealed(code: &str) -> SealedRedeemCode {
-        SealedRedeemCode {
-            code_hash: hermes_core_primitives::crypto::sha256_hex(code.as_bytes()),
-            code_cipher: vec![0, 1, 2],
-            code_hint: "hint".into(),
-        }
-    }
-
     fn req<'a>(
         consumer: &'a str,
         producer: &'a str,
@@ -237,68 +179,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mint_redeem_toggle_delete_conserve() {
+    async fn escrow_freeze_and_release_move_the_ledger() {
         let (pool, _dir) = test_pool().await;
-
-        let u = seed_user(&pool, "cons-u1").await;
-        let codes: Vec<SealedRedeemCode> = (0..2)
-            .map(|i| sealed(&format!("code-{i}-abcdefgh")))
-            .collect();
-        let n = wallet::create_codes(&pool, &codes, 1_000, "t", None, ts(10), 3)
-            .await
-            .unwrap();
-        assert_eq!(n, 2);
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        freeze_escrow_tx(&mut tx, 6_000, ts(10)).await.unwrap();
+        tx.commit().await.unwrap();
         assert_eq!(
             escrow_ledger_balance(&pool).await,
             6_000,
-            "铸造即备付:账本备付科目 2×1000×3"
+            "mint freezes escrow"
         );
-        assert_eq!(escrow_outstanding(&pool).await, 6_000);
 
-        // 核销一枚:备付兑付给用户,平台净头寸不再动(业主令①:由平台账户给用户)
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let out = wallet::redeem_tx(&mut tx, &u, "code-0-abcdefgh", ts(20))
-            .await
-            .unwrap();
+        release_escrow_tx(&mut tx, 1, 6_000, ts(20)).await.unwrap();
         tx.commit().await.unwrap();
-        assert!(matches!(
-            out,
-            wallet::RedeemOutcome::Success {
-                value_micros: 1_000,
-                ..
-            }
-        ));
-        assert_eq!(wallet::balance(&pool, &u).await.unwrap(), 1_000);
-        // WO-153 令③:核销流水独立成 `redeem` 域(与在线充值的真金白银分账)
-        let kind: String = sqlx::query_scalar(
-            "SELECT kind FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 1",
-        )
-        .bind(&u)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(kind, "redeem", "核销流水 kind 必须是 redeem 而非 topup");
-        assert_eq!(escrow_ledger_balance(&pool).await, 5_000);
-        assert_eq!(escrow_outstanding(&pool).await, 5_000);
-
-        // 停用另一枚:未核销备付回笼
-        let id2: i64 = sqlx::query_scalar("SELECT id FROM wallet_redeem_codes WHERE code_hash = ?")
-            .bind(&codes[1].code_hash)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        wallet::set_code_active(&pool, id2, false).await.unwrap();
-        assert_eq!(escrow_ledger_balance(&pool).await, 2_000);
-        assert_eq!(escrow_outstanding(&pool).await, 2_000);
-
-        // 重新启用:重新冻结
-        wallet::set_code_active(&pool, id2, true).await.unwrap();
-        assert_eq!(escrow_ledger_balance(&pool).await, 5_000);
-
-        // 删除:剩余备付回笼
-        wallet::delete_code(&pool, id2).await.unwrap();
-        assert_eq!(escrow_ledger_balance(&pool).await, 2_000);
-        assert_eq!(escrow_outstanding(&pool).await, 2_000);
+        assert_eq!(
+            escrow_ledger_balance(&pool).await,
+            0,
+            "release returns the escrow"
+        );
     }
 
     #[tokio::test]

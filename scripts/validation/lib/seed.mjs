@@ -56,9 +56,17 @@ export async function seed(ctx) {
   r = await admin('POST', `/api/v1/admin/users/${S.bob.id}/wallet/adjust`, { json: { amount: 25, memo: 'seed' } });
   status(r, 200, 'wallet adjust (bob)');
 
-  // ---- 5. 兑换码 5 × $10 ----
-  r = await admin('POST', '/api/v1/admin/redeem-codes', { json: { count: 5, value: 10, memo: 'seed' } });
-  status(r, 201, 'redeem create');
+  // ---- 5. 礼品码 5 × $10 ----
+  r = await admin('POST', '/api/v1/admin/marketing/gifts', {
+    json: { kind: 'balance', title: 'seed gift', amount_micros: 10_000_000, valid_days: 0 },
+  });
+  status(r, 200, 'seed gift create');
+  S.seedGiftId = r.json.id;
+  r = await admin('POST', '/api/v1/admin/marketing/codes', {
+    json: { gift_id: S.seedGiftId, title: 'seed batch', quantity: 5 },
+  });
+  status(r, 200, 'seed gift code batch');
+  S.seedBatchId = r.json.id;
   S.redeemCodes = r.json.codes;
   eq(S.redeemCodes.length, 5, 'redeem count');
 

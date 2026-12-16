@@ -9,7 +9,7 @@ import type {
   MarketingDriverManifestDto,
   MarketingFieldDto,
   RewardConditionWriteDto,
-  RewardFailedGateDto,
+  RewardFailedTaskDto,
 } from '@/api'
 
 /** 写接口错误信封的展示面(v25:后端 message 具体 + param 定位)。 */
@@ -36,18 +36,18 @@ export function rewardErrorDetail(err: unknown): RewardErrorDetail | null {
   return { message, param }
 }
 
-/** 领取 422 的 `failed_gates`(顶层;兼容 axios 原始错误)。 */
-export function rewardFailedGates(err: unknown): RewardFailedGateDto[] {
+/** Claim 422 `failed_tasks` (top level; also reads the raw axios error). */
+export function rewardFailedTasks(err: unknown): RewardFailedTaskDto[] {
   const raw = err as {
-    failed_gates?: unknown
-    response?: { data?: { failed_gates?: unknown } }
+    failed_tasks?: unknown
+    response?: { data?: { failed_tasks?: unknown } }
   }
-  const list = Array.isArray(raw?.failed_gates)
-    ? raw.failed_gates
-    : Array.isArray(raw?.response?.data?.failed_gates)
-      ? raw.response.data.failed_gates
+  const list = Array.isArray(raw?.failed_tasks)
+    ? raw.failed_tasks
+    : Array.isArray(raw?.response?.data?.failed_tasks)
+      ? raw.response.data.failed_tasks
       : []
-  return list.filter((g): g is RewardFailedGateDto =>
+  return list.filter((g): g is RewardFailedTaskDto =>
     !!g && typeof g === 'object' && typeof (g as { title?: unknown }).title === 'string')
 }
 

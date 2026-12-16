@@ -7,7 +7,7 @@
 **Um gateway de IA multi-fornecedor, compatível com OpenAI e auto-alojado — um único binário Rust.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.1-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -76,8 +76,8 @@ incorporada.
   diários e séries temporais, com fuso horário, atribuição por chave e contagem de
   tokens em cache.
 - **Economia de carteira** — saldo em micro-USD, carregamentos através de
-  fornecedores de pagamento, códigos de resgate, levantamentos, convites e
-  campanhas de recompensa.
+  fornecedores de pagamento, códigos de presente, levantamentos, convites e
+  atividades de recompensa.
 - **Autenticação sem estado** — tokens JWT de acesso + refresh; sem armazenamento
   de sessões no servidor; o logout forçado incrementa `token_version` (todas as
   sessões são revogadas).
@@ -155,7 +155,7 @@ funcionais; consulte `.env.example` apenas quando precisar de os substituir.
 
 Depois abra a consola e crie um **fornecedor** (driver + base URL + chave), um
 **modelo upstream**, um **modelo de plataforma** com preços, e credite a conta
-(ajuste de carteira ou código de resgate). Crie uma chave `sk-…` para o chamador e
+(ajuste de carteira ou código de presente). Crie uma chave `sk-…` para o chamador e
 execute:
 
 ```bash
@@ -191,7 +191,7 @@ referência completa.
 - [Arquitetura](docs/ARCHITECTURE.md) · [Fronteira do core](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [Configuração](docs/CONFIGURATION.md)
 - [Drivers](docs/DRIVERS.md) · [Encaminhamento](docs/ROUTING.md) · [Faturação](docs/BILLING.md)
-- [Recompensas](docs/REWARDS.md) · [Dados](docs/DATA.md)
+- [Marketing](docs/MARKETING.md) · [Dados](docs/DATA.md)
 - [Credenciais](docs/CREDENTIALS.md) · [Protocolos](docs/PROTOCOLS.md)
 - [Operações](docs/OPERATIONS.md) · [Desenvolvimento](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [Design](docs/DESIGN.md) · [Terminologia](docs/TERMS.md)

@@ -26,11 +26,8 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 /// 渠道凭据 AEAD(AAD 绑定 `hermes-router:channel:{channel_id}`,CHANNEL_V1 D1)。
 /// DUBNIUM D8(令⑪域单源):**写面原语退役于本域** —— 生产封域 =
-/// [`credential_secret`](hermes-router:credential:{id});本模块 `decrypt` 仅存量
-/// 重加密钩子([`cipher_domain`])只读消费,`encrypt` 仅负控夹具构造引用
-/// (旧域密文形态),禁新增调用点。
-pub mod cipher_domain;
-
+/// `credential_secret`(`hermes-router:credential:{id}`);本模块 `decrypt` 仅存量
+/// 重加密钩子只读消费,`encrypt` 仅负控夹具构造引用(旧域密文形态),禁新增调用点。
 pub mod channel_secret {
     use super::{crypto, CryptoError};
 

@@ -65,6 +65,7 @@ export const PRIVATE_PREFIXES: readonly string[] = [
   '/id',
   '/user',
   '/settings',
+  '/sessions',
 ] as const
 
 /**

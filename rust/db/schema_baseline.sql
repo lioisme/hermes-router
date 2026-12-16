@@ -1,4 +1,4 @@
--- Hermes Router schema baseline (generation 25).
+-- Hermes Router schema baseline (generation 32).
 -- Schema single source for brand-new installations; batch revisions edit
 -- this file directly (runtime migration system retired, UNQUADBIUM_V1 令③).
 -- Upgrading an existing database = one-time MANUAL migration, never auto:
@@ -2495,7 +2495,19 @@ CREATE TABLE archive_runs (
     status      TEXT NOT NULL DEFAULT 'exported'
                 CHECK (status IN ('exported','verified','done','failed')),
     created_at  INTEGER NOT NULL,
-    finished_at INTEGER
+    finished_at INTEGER,
+    -- T7(2026-12-15 令⑦):管理面文件元数据(迁移 32→33 同列尾序)
+    checksum        TEXT,
+    companion_path  TEXT
+);
+-- table schema_migrations
+-- MIGRATION_LEDGER_V1(2026-12-14 业主令⑫):迁移账本(代码派生行;
+-- baseline 指纹 + 逐级升级 SQL 校验和;启动守卫在场即校验,缺失 = 待收编)。
+CREATE TABLE schema_migrations (
+    version    INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    checksum   TEXT NOT NULL,
+    applied_at INTEGER NOT NULL
 );
 -- table system_settings
 CREATE TABLE "system_settings" (
@@ -2782,10 +2794,20 @@ CREATE TABLE "usage_call_rollup_dim_user_hourly" (
     total_tokens  INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (dim, dim_key, user_id, hour_ts)
 ) WITHOUT ROWID;
--- table used_refresh_jti
-CREATE TABLE used_refresh_jti (
-    jti        TEXT PRIMARY KEY,
-    expires_at INTEGER NOT NULL
+-- table user_sessions
+-- PROMOTION_V1(2026-12-13 业主令⑨):逐会话实体;access/refresh 均带 sid,
+-- refresh 轮换 jti,会话可单条/批量吊销或删除。
+CREATE TABLE user_sessions (
+    id             TEXT PRIMARY KEY,
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    refresh_jti    TEXT NOT NULL,
+    user_agent     TEXT NOT NULL DEFAULT '',
+    ip             TEXT NOT NULL DEFAULT '',
+    created_at     INTEGER NOT NULL,
+    last_seen_at   INTEGER NOT NULL,
+    expires_at     INTEGER NOT NULL,
+    revoked_at     INTEGER,
+    revoked_reason TEXT NOT NULL DEFAULT ''
 );
 -- table user_oauth_identities
 CREATE TABLE "user_oauth_identities" (
@@ -2880,30 +2902,6 @@ CREATE TABLE wallet_holds (
     created_at      INTEGER NOT NULL,
     expires_at      INTEGER NOT NULL
 );
--- table wallet_redeem_code_claims
-CREATE TABLE wallet_redeem_code_claims (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    code_id      INTEGER NOT NULL REFERENCES wallet_redeem_codes(id) ON DELETE CASCADE,
-    user_id      TEXT REFERENCES "users"(id) ON DELETE SET NULL,
-    value_micros INTEGER NOT NULL CHECK (value_micros > 0),
-    redeemed_at  INTEGER NOT NULL,
-    UNIQUE(code_id, user_id)
-);
--- table wallet_redeem_codes
-CREATE TABLE "wallet_redeem_codes" (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    code_hash    TEXT UNIQUE,
-    code_cipher  BLOB,
-    code_hint    TEXT NOT NULL DEFAULT '',
-    code         TEXT,
-    value_micros INTEGER NOT NULL CHECK (value_micros > 0),
-    memo         TEXT NOT NULL DEFAULT '',
-    is_active    INTEGER NOT NULL DEFAULT 1,
-    created_by   TEXT REFERENCES "users"(id) ON DELETE SET NULL,
-    redeemed_by  TEXT REFERENCES "users"(id) ON DELETE SET NULL,
-    redeemed_at  INTEGER,
-    created_at   INTEGER NOT NULL
-, max_uses INTEGER NOT NULL DEFAULT 1 CHECK (max_uses >= 1));
 -- table wallet_topups
 CREATE TABLE "wallet_topups" (
     id                    INTEGER PRIMARY KEY,
@@ -2973,124 +2971,150 @@ CREATE TABLE withdrawal_orders (
     decided_at     INTEGER,
     updated_at     INTEGER NOT NULL
 );
--- table reward_items
--- UNHEXPENTIUM_V1(WO-162 令①):奖励项与任务解耦 —— 任务经 reward_task_grants 关联奖励;
--- 额度卡 = 非资金服务权益(限模型、限 token、限时,不可提现/转让)。
-CREATE TABLE reward_items (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    code       TEXT NOT NULL COLLATE NOCASE,
-    item_kind  TEXT NOT NULL DEFAULT 'quota_card' CHECK (item_kind IN ('quota_card')),
-    title      TEXT NOT NULL DEFAULT '',
-    tokens     INTEGER NOT NULL CHECK (tokens > 0),
-    valid_days INTEGER NOT NULL DEFAULT 30 CHECK (valid_days >= 0),
-    -- WO-164(令⑨):库存 = 可发放份数;NULL = 不限。stock_used 由领取同事务原子递增。
-    stock_total INTEGER CHECK (stock_total IS NULL OR stock_total >= 0),
-    stock_used  INTEGER NOT NULL DEFAULT 0 CHECK (stock_used >= 0),
-    is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0,1)),
-    deleted_at INTEGER,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+-- table gifts
+-- PROMOTION_V1(2026-12-13 业主令①②③):礼品 = 可发放物,kind 与载荷解耦;
+-- balance/tokens/subscription 三形态,领取方经 gift_issues 统一发放。
+CREATE TABLE gifts (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    code          TEXT NOT NULL COLLATE NOCASE,
+    kind          TEXT NOT NULL CHECK (kind IN ('balance', 'tokens', 'subscription')),
+    title         TEXT NOT NULL DEFAULT '',
+    description   TEXT NOT NULL DEFAULT '',
+    amount_micros INTEGER CHECK (amount_micros IS NULL OR amount_micros > 0),
+    tokens        INTEGER CHECK (tokens IS NULL OR tokens > 0),
+    plan_code     TEXT,
+    valid_days    INTEGER NOT NULL DEFAULT 30 CHECK (valid_days >= 0),
+    is_enabled    INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+    deleted_at    INTEGER,
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    CHECK (
+        (kind = 'balance' AND amount_micros IS NOT NULL AND tokens IS NULL AND plan_code IS NULL)
+        OR (kind = 'tokens' AND tokens IS NOT NULL AND amount_micros IS NULL AND plan_code IS NULL)
+        OR (kind = 'subscription' AND plan_code IS NOT NULL AND amount_micros IS NULL AND tokens IS NULL)
+    )
 );
--- table reward_item_models
-CREATE TABLE reward_item_models (
-    item_id          INTEGER NOT NULL REFERENCES reward_items(id) ON DELETE CASCADE,
+-- table gift_models
+CREATE TABLE gift_models (
+    gift_id          INTEGER NOT NULL REFERENCES gifts(id) ON DELETE CASCADE,
     virtual_model_id INTEGER NOT NULL,
-    PRIMARY KEY (item_id, virtual_model_id)
+    PRIMARY KEY (gift_id, virtual_model_id)
 );
--- table reward_tasks
--- WO-166(令③):任务 = 发放通道(奖励 + 门槛集 + 时间窗 + 用量上限);
--- 条件只住 reward_gates,任务经 reward_task_gates 引用(禁内嵌 conditions)。
-CREATE TABLE reward_tasks (
+-- table tasks
+-- 原 reward_gates 归位:任务 = 可验证条件(kind + params),由活动引用。
+CREATE TABLE tasks (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     code        TEXT NOT NULL COLLATE NOCASE,
+    task_kind   TEXT NOT NULL,
+    params      TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(params)),
     title       TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
-    -- WO-165(令⑦):任务时间窗(UTC epoch;NULL = 不限)。
-    starts_at   INTEGER,
-    ends_at     INTEGER,
-    -- WO-164(令⑨):每人每 UTC 日限领份数;NULL/0 = 终身一次(既有语义)。
-    daily_limit INTEGER CHECK (daily_limit IS NULL OR daily_limit >= 0),
-    is_enabled  INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0,1)),
+    is_enabled  INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
     deleted_at  INTEGER,
     created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL, total_limit INTEGER CHECK (total_limit IS NULL OR total_limit >= 0), per_user_limit INTEGER CHECK (per_user_limit IS NULL OR per_user_limit >= 0),
+    updated_at  INTEGER NOT NULL
+);
+-- table activities
+-- 活动 = 多任务 + 一个礼品 + 时间窗 + 频次/弹窗。
+CREATE TABLE activities (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    code           TEXT NOT NULL COLLATE NOCASE,
+    title          TEXT NOT NULL,
+    description    TEXT NOT NULL DEFAULT '',
+    starts_at      INTEGER,
+    ends_at        INTEGER,
+    daily_limit    INTEGER CHECK (daily_limit IS NULL OR daily_limit >= 0),
+    per_user_limit INTEGER CHECK (per_user_limit IS NULL OR per_user_limit >= 0),
+    total_limit    INTEGER CHECK (total_limit IS NULL OR total_limit >= 0),
+    popup          INTEGER NOT NULL DEFAULT 0 CHECK (popup IN (0, 1)),
+    is_enabled     INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1)),
+    deleted_at     INTEGER,
+    created_at     INTEGER NOT NULL,
+    updated_at     INTEGER NOT NULL,
     CHECK (ends_at IS NULL OR starts_at IS NULL OR ends_at >= starts_at)
 );
--- table reward_gates
--- WO-165(令⑨⑩):独立可复用门槛;投放引用多条,全部满足才可领。
-CREATE TABLE reward_gates (
+-- table activity_tasks
+CREATE TABLE activity_tasks (
+    activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+    task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    PRIMARY KEY (activity_id, task_id)
+);
+-- table activity_gifts
+CREATE TABLE activity_gifts (
+    activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+    gift_id     INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
+    PRIMARY KEY (activity_id, gift_id)
+);
+-- table activity_claims
+CREATE TABLE activity_claims (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_uid   TEXT NOT NULL UNIQUE,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    activity_id INTEGER NOT NULL REFERENCES activities(id) ON DELETE RESTRICT,
+    evidence    TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(evidence)),
+    claimed_at  INTEGER NOT NULL
+);
+-- table gift_code_batches
+CREATE TABLE gift_code_batches (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    code       TEXT NOT NULL COLLATE NOCASE,
-    gate_kind  TEXT NOT NULL,
-    params     TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(params)),
+    batch_uid  TEXT NOT NULL UNIQUE,
     title      TEXT NOT NULL DEFAULT '',
-    is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0,1)),
-    deleted_at INTEGER,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-, description TEXT NOT NULL DEFAULT '');
--- table reward_drops
--- WO-165(令⑨):投放 = 奖励项 + 门槛集 + 时间窗 + 用量上限;用户直接领取。
-CREATE TABLE reward_drops (
+    memo       TEXT NOT NULL DEFAULT '',
+    quantity   INTEGER NOT NULL CHECK (quantity > 0),
+    expires_at INTEGER,
+    is_active  INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL
+);
+-- table gift_codes
+CREATE TABLE gift_codes (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    code        TEXT NOT NULL COLLATE NOCASE,
-    title       TEXT NOT NULL DEFAULT '',
-    description TEXT NOT NULL DEFAULT '',
-    starts_at   INTEGER,
-    ends_at     INTEGER,
-    daily_limit INTEGER CHECK (daily_limit IS NULL OR daily_limit >= 0),
-    is_enabled  INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0,1)),
-    deleted_at  INTEGER,
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL, total_limit INTEGER CHECK (total_limit IS NULL OR total_limit >= 0), per_user_limit INTEGER CHECK (per_user_limit IS NULL OR per_user_limit >= 0),
-    CHECK (ends_at IS NULL OR starts_at IS NULL OR ends_at >= starts_at)
+    batch_id    INTEGER NOT NULL REFERENCES gift_code_batches(id) ON DELETE CASCADE,
+    code_hash   TEXT NOT NULL UNIQUE,
+    code_cipher BLOB,
+    code_hint   TEXT NOT NULL DEFAULT '',
+    max_uses    INTEGER NOT NULL DEFAULT 1 CHECK (max_uses >= 1),
+    expires_at  INTEGER,
+    is_active   INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    created_at  INTEGER NOT NULL
 );
--- table reward_task_grants
-CREATE TABLE reward_task_grants (
-    task_id INTEGER NOT NULL REFERENCES reward_tasks(id) ON DELETE CASCADE,
-    item_id INTEGER NOT NULL REFERENCES reward_items(id) ON DELETE CASCADE,
-    PRIMARY KEY (task_id, item_id)
+-- table gift_code_batch_gifts
+CREATE TABLE gift_code_batch_gifts (
+    batch_id INTEGER NOT NULL REFERENCES gift_code_batches(id) ON DELETE CASCADE,
+    gift_id  INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
+    PRIMARY KEY (batch_id, gift_id)
 );
--- table reward_task_gates
--- WO-166(令③):任务引用门槛集(与投放同构);条件域单源 = reward_gates。
-CREATE TABLE reward_task_gates (
-    task_id INTEGER NOT NULL REFERENCES reward_tasks(id) ON DELETE CASCADE,
-    gate_id INTEGER NOT NULL REFERENCES reward_gates(id) ON DELETE CASCADE,
-    PRIMARY KEY (task_id, gate_id)
+-- table gift_code_claims
+CREATE TABLE gift_code_claims (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    code_id     INTEGER NOT NULL REFERENCES gift_codes(id) ON DELETE CASCADE,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    redeemed_at INTEGER NOT NULL,
+    UNIQUE (code_id, user_id)
 );
--- table reward_drop_grants
-CREATE TABLE reward_drop_grants (
-    drop_id INTEGER NOT NULL REFERENCES reward_drops(id) ON DELETE CASCADE,
-    item_id INTEGER NOT NULL REFERENCES reward_items(id) ON DELETE CASCADE,
-    PRIMARY KEY (drop_id, item_id)
-);
--- table reward_drop_gates
-CREATE TABLE reward_drop_gates (
-    drop_id INTEGER NOT NULL REFERENCES reward_drops(id) ON DELETE CASCADE,
-    gate_id INTEGER NOT NULL REFERENCES reward_gates(id) ON DELETE CASCADE,
-    PRIMARY KEY (drop_id, gate_id)
-);
--- table reward_claims
--- WO-165(令⑨⑩):领取来源双源 —— 任务领取或投放领取,恰好一个。
--- WO-164(令⑨):终身唯一键退役 —— 领取规则由 daily_limit 决定
--- (NULL/0 = 每人每任务/投放终身一次;>0 = 每人每 UTC 日最多 N 次)。索引保查询。
-CREATE TABLE reward_claims (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    claim_uid  TEXT NOT NULL UNIQUE,
-    user_id    TEXT NOT NULL,
-    task_id    INTEGER REFERENCES reward_tasks(id) ON DELETE RESTRICT,
-    drop_id    INTEGER REFERENCES reward_drops(id) ON DELETE RESTRICT,
-    evidence   TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(evidence)),
-    claimed_at INTEGER NOT NULL,
-    CHECK ((task_id IS NOT NULL) <> (drop_id IS NOT NULL))
+-- table gift_issues
+CREATE TABLE gift_issues (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    gift_id           INTEGER NOT NULL REFERENCES gifts(id) ON DELETE RESTRICT,
+    user_id           TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    activity_claim_id INTEGER REFERENCES activity_claims(id) ON DELETE CASCADE,
+    code_claim_id     INTEGER REFERENCES gift_code_claims(id) ON DELETE CASCADE,
+    status            TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'issued', 'failed')),
+    issued_ref        TEXT,
+    error             TEXT NOT NULL DEFAULT '',
+    created_at        INTEGER NOT NULL,
+    issued_at         INTEGER,
+    CHECK ((activity_claim_id IS NOT NULL) <> (code_claim_id IS NOT NULL)),
+    UNIQUE (activity_claim_id, gift_id),
+    UNIQUE (code_claim_id, gift_id)
 );
 -- table quota_cards
 CREATE TABLE quota_cards (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     card_uid      TEXT NOT NULL UNIQUE,
-    user_id       TEXT NOT NULL,
-    item_id       INTEGER REFERENCES reward_items(id) ON DELETE SET NULL,
-    claim_id      INTEGER REFERENCES reward_claims(id) ON DELETE SET NULL,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    gift_id       INTEGER REFERENCES gifts(id) ON DELETE SET NULL,
+    claim_id      INTEGER REFERENCES activity_claims(id) ON DELETE SET NULL,
     title         TEXT NOT NULL DEFAULT '',
     tokens_total  INTEGER NOT NULL CHECK (tokens_total > 0),
     tokens_used   INTEGER NOT NULL DEFAULT 0 CHECK (tokens_used >= 0 AND tokens_used <= tokens_total),
@@ -3165,36 +3189,41 @@ CREATE INDEX idx_quota_card_models_model ON quota_card_models(virtual_model_id, 
 CREATE INDEX idx_quota_card_usage_card ON quota_card_usage(card_id, created_at);
 -- index idx_quota_cards_user
 CREATE INDEX idx_quota_cards_user ON quota_cards(user_id, expires_at, id);
--- index idx_reward_claims_task
-CREATE INDEX idx_reward_claims_task ON reward_claims(task_id, claimed_at);
--- index idx_reward_claims_drop
-CREATE INDEX idx_reward_claims_drop ON reward_claims(drop_id, claimed_at);
--- index idx_reward_claims_user_task
--- WO-164(令⑨):每人每日限领计数(user_id, task_id, 当日 claimed_at 范围)。
-CREATE INDEX idx_reward_claims_user_task ON reward_claims(user_id, task_id, claimed_at);
--- index idx_reward_claims_user_drop
--- WO-165(令⑨):投放每人每日限领计数。
-CREATE INDEX idx_reward_claims_user_drop ON reward_claims(user_id, drop_id, claimed_at);
--- index idx_reward_gates_live
-CREATE INDEX idx_reward_gates_live ON reward_gates(is_enabled, deleted_at);
-CREATE UNIQUE INDEX ux_reward_gates_code ON reward_gates(code) WHERE deleted_at IS NULL;
--- index idx_reward_drops_live
-CREATE INDEX idx_reward_drops_live ON reward_drops(is_enabled, deleted_at);
-CREATE UNIQUE INDEX ux_reward_drops_code ON reward_drops(code) WHERE deleted_at IS NULL;
 -- index idx_debug_captures_created
 CREATE INDEX idx_debug_captures_created ON debug_captures(created_at DESC);
--- index idx_reward_task_gates_gate / idx_reward_drop_gates_gate / idx_reward_*_grants_item
--- WO-166(令③):门槛/物品删除占用检查按反向键点查(原 PK 只有正向)。
-CREATE INDEX idx_reward_task_gates_gate ON reward_task_gates(gate_id);
-CREATE INDEX idx_reward_drop_gates_gate ON reward_drop_gates(gate_id);
-CREATE INDEX idx_reward_task_grants_item ON reward_task_grants(item_id);
-CREATE INDEX idx_reward_drop_grants_item ON reward_drop_grants(item_id);
--- index idx_reward_items_live
-CREATE INDEX idx_reward_items_live ON reward_items(is_enabled, deleted_at);
--- index idx_reward_tasks_live
-CREATE INDEX idx_reward_tasks_live ON reward_tasks(is_enabled, deleted_at);
-CREATE UNIQUE INDEX ux_reward_tasks_code ON reward_tasks(code) WHERE deleted_at IS NULL;
-CREATE UNIQUE INDEX ux_reward_items_code ON reward_items(code) WHERE deleted_at IS NULL;
+-- index idx_gifts_live
+CREATE INDEX idx_gifts_live ON gifts(is_enabled, deleted_at);
+CREATE UNIQUE INDEX ux_gifts_code ON gifts(code) WHERE deleted_at IS NULL;
+-- index idx_gift_models_model
+CREATE INDEX idx_gift_models_model ON gift_models(virtual_model_id, gift_id);
+-- index idx_tasks_live
+CREATE INDEX idx_tasks_live ON tasks(is_enabled, deleted_at);
+CREATE UNIQUE INDEX ux_tasks_code ON tasks(code) WHERE deleted_at IS NULL;
+-- index idx_activities_live
+CREATE INDEX idx_activities_live ON activities(is_enabled, deleted_at, popup);
+CREATE UNIQUE INDEX ux_activities_code ON activities(code) WHERE deleted_at IS NULL;
+-- index idx_activity_gifts_gift
+CREATE INDEX idx_activity_gifts_gift ON activity_gifts(gift_id);
+-- index idx_activity_tasks_task
+CREATE INDEX idx_activity_tasks_task ON activity_tasks(task_id);
+-- index idx_activity_claims_activity
+CREATE INDEX idx_activity_claims_activity ON activity_claims(activity_id, claimed_at);
+CREATE INDEX idx_activity_claims_user_activity ON activity_claims(user_id, activity_id, claimed_at);
+CREATE INDEX idx_activity_claims_user ON activity_claims(user_id, claimed_at);
+-- index idx_gift_code_batch_gifts_gift
+CREATE INDEX idx_gift_code_batch_gifts_gift ON gift_code_batch_gifts(gift_id);
+-- index idx_gift_codes_batch
+CREATE INDEX idx_gift_codes_batch ON gift_codes(batch_id);
+CREATE INDEX idx_gift_codes_status ON gift_codes(is_active, expires_at);
+-- index idx_gift_code_claims_code
+CREATE INDEX idx_gift_code_claims_code ON gift_code_claims(code_id);
+CREATE INDEX idx_gift_code_claims_user ON gift_code_claims(user_id, redeemed_at);
+-- index idx_gift_issues_status
+CREATE INDEX idx_gift_issues_status ON gift_issues(status, created_at);
+CREATE INDEX idx_gift_issues_user ON gift_issues(user_id, created_at);
+-- index idx_user_sessions_user
+CREATE INDEX idx_user_sessions_user ON user_sessions(user_id, revoked_at, expires_at);
+CREATE INDEX idx_user_sessions_expiry ON user_sessions(expires_at);
 -- index idx_oauth_identities_user
 -- WO-162:奖励任务证据按用户查绑定平台(原表仅有 UNIQUE(provider,account_id))。
 CREATE INDEX idx_oauth_identities_user ON user_oauth_identities(user_id, provider);
@@ -3216,6 +3245,13 @@ INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_privacy_enab
 INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_terms_enabled', 'false', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_privacy_content', '{}', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_terms_content', '{}', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_call_logs_rows', '1000000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_wallet_tx_rows', '1000000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_ledger_rows', '2000000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_outbox_rows', '100000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_quota_usage_rows', '500000', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_low_water_pct', '50', 1795337122);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_batch_rows', '100000', 1795337122);
 -- index idx_admin_events_at
 CREATE INDEX idx_admin_events_at ON admin_events(at);
 -- index idx_announcement_reads_user
@@ -3367,11 +3403,6 @@ CREATE INDEX idx_provider_instances_visibility
 CREATE INDEX idx_receivables_ref ON platform_receivables (ref_kind, ref_id);
 -- index idx_receivables_user_open
 CREATE INDEX idx_receivables_user_open ON platform_receivables (user_id, status, id);
--- index idx_redeem_claims_code
-CREATE INDEX idx_redeem_claims_code ON wallet_redeem_code_claims(code_id);
--- index idx_redeem_codes_status
-CREATE INDEX idx_redeem_codes_status
-    ON wallet_redeem_codes(is_active, redeemed_by, created_at);
 -- index idx_rollup_channel
 CREATE INDEX idx_rollup_channel ON usage_rollup_hourly(channel_id, hour_ts);
 -- index idx_rollup_cred
@@ -3416,9 +3447,6 @@ CREATE UNIQUE INDEX idx_upstream_account_blocks_key
 CREATE INDEX idx_upstream_oauth_flows_exp ON upstream_oauth_flows(expires_at);
 -- index idx_upstream_oauth_flows_state
 CREATE INDEX idx_upstream_oauth_flows_state ON upstream_oauth_flows(state_hash);
--- index idx_used_refresh_jti_exp
-CREATE INDEX idx_used_refresh_jti_exp
-    ON used_refresh_jti(expires_at);
 -- index idx_virtual_models_publisher
 CREATE INDEX idx_virtual_models_publisher ON virtual_models(publisher_user_id);
 -- index idx_wallet_holds_open

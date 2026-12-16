@@ -9,6 +9,7 @@ import { MorphIcon } from 'morphicons/vue'
 import { hasMsg, t, type MessageKey } from '@/locales'
 import { clientLabelOf } from '@/lib/domain/clientName'
 import { usePublicConfigStore } from '@/stores/public-config'
+import TruncatedText from './TruncatedText.vue'
 import type { RewardProgressDto } from '@/api'
 
 type ConditionLike = {
@@ -96,17 +97,17 @@ const rows = computed(() => props.conditions.map(c => ({
           class="size-4 shrink-0"
           :class="row.passed ? 'text-primary' : 'text-muted-foreground'"
         />
-        <span class="shrink-0 text-muted-foreground">{{ row.label }}</span>
-        <span class="min-w-0 truncate">{{ row.values }}</span>
+        <span class="kv-label shrink-0 text-muted-foreground">{{ row.label }}</span>
+        <TruncatedText :text="row.values" class="min-w-0 flex-1" />
         <span
           v-if="row.progress.known"
-          class="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground"
+          class="ml-auto min-w-0 text-right text-xs break-words tabular-nums text-muted-foreground"
         >
           {{ row.progress.current }}/{{ row.progress.target ?? 0 }}
         </span>
         <span
           v-else
-          class="ml-auto shrink-0 text-xs text-muted-foreground"
+          class="ml-auto min-w-0 text-right text-xs break-words text-muted-foreground"
         >
           {{ t('rewards.progressUnknown') }}
         </span>

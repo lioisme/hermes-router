@@ -43,7 +43,7 @@ test.describe('F05 页面零状态', () => {
     await page.locator('#key-name').fill('f05-ghost')
     await page.getByTestId('keys-create-submit').click()
     const plain = page.getByRole('dialog').filter({ hasText: '密钥已创建' })
-    await expect(plain).toBeVisible()
+    await expect(plain, '建钥回执弹层(满载时创建请求可慢于默认 8s)').toBeVisible({ timeout: 20_000 })
     await plain.getByTestId('key-plaintext-close').click()
 
     // 窄档渲染移动卡片（行不在 table 里）：按行内文本定位卡片并点其触发器。

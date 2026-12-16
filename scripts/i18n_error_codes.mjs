@@ -70,6 +70,10 @@ const CODE_PATTERNS = [
   //   而「陈旧映射」那一侧反而把在用的码列成嫌疑名单(本次审计实测:31 条陈旧里
   //   大半是 iam 在发的码)。补臂按精准形态采,不做泛匹配(泛匹配会吞 settings 键)。
   ['err\\(\\s*StatusCode::[A-Z_]+,\\s*"([a-z0-9_]+)"', /StatusCode::[A-Z_]+,\s*"([a-z0-9_]+)"/, true],
+  // ④ T4(2026-12-15 令④):驱动框架 `DriverError::new("码", …)` 形态 —— 旧采集
+  //   只有 with_code/常量/iam 位置参三形,Star 任务的 409/502 码因此长期漏检
+  //   (`oauth_binding_reauth_required` 缺五语文案却全绿)。
+  ['DriverError::new\\(\\s*"([a-z0-9_]+)"', /DriverError::new\(\s*"([a-z0-9_]+)"/, true],
 ];
 
 /** ③ 形态外发射码:枚举臂/位置参构造,无法用字面量形态安全采集 ⇒ 显式登记(每条可 grep 核) */
@@ -125,7 +129,9 @@ const stale = [...mapped].filter(c => !codes.has(c)).sort();
 // WO-111 S10/G14 改判留痕:原钉 route/channel/physical-model 三面 —— channels.ts
 // 与 physical-models.ts API 客户端整文件零消费(幽灵),随 G14 清退 ⇒ 守卫写面
 // 收敛 route 面(上游模型删除);渠道/上游模型启停接线面(wired)不受影响。
-const INFORMED_CONSENT_CODES = ['last_routable_leg'];
+// 2026-12-11 删除自由化后 `last_routable_leg` 已从码源退役(force 守卫一并删除);
+// 只在码仍发射时要求前端放行通路,否则空转(陈旧映射一侧不作门禁,见文件头)。
+const INFORMED_CONSENT_CODES = ['last_routable_leg'].filter(c => codes.has(c));
 const legGuardFails = [];
 const readIfExists = (rel) => { const p = path.join(repo, rel); return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''; };
 /** 递归数命中文本的**文件数**(不经 shell ⇒ 无 PATH/引号噪声;调用位 = 文件含 `withLastLegForce`) */

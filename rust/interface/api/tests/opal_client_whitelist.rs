@@ -68,7 +68,7 @@ async fn admin_state() -> (AppState, SqlitePool, tempfile::TempDir, String) {
     channels::create(&pool, "openai-test", &user.id, "", true, "[]")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     (state, pool, dir, token)
 }
 
@@ -326,7 +326,7 @@ async fn opal_d11_client_whitelist_contract() {
     let user = users::register_auto(&pool, "someone", None, "hash")
         .await
         .unwrap();
-    let user_token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let user_token = access_token(&state, &user.id);
     let (status, body) = req(
         &state,
         "POST",

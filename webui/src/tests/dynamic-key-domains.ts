@@ -80,8 +80,7 @@ export const DYNAMIC_KEY_DOMAINS: Array<[prefix: string, values: readonly string
   ['wallet.kind', ['topup', 'adjust', 'usage', 'producer_income', 'withdraw', 'redeem']],
   // FERRUM_V1 D7:提现状态机(`api/types.ts::WithdrawalStatus`;用户面 / 管理面各一套词条)
   ['payment.withdrawalStatus', ['requested', 'paid', 'rejected']],
-  // `api/types.ts` 兑换码 status(`'unused' | 'used' | 'inactive'`)
-  ['redeemCodes.status', ['unused', 'used', 'inactive']],
+  // Gift-code status words now live under `marketing.*` (old `redeemCodes.status` retired).
   // `components/console/MailOutboxCard.vue::FILTERS`(= 仓储闭集 STATUSES + 「全部」档)
   ['mailHub.outboxFilter', ['all', 'queued', 'sent', 'dead']],
   // `api/types.ts::MailOutboxRow['status']`(TUNGSTEN outbox 三态,闭集)

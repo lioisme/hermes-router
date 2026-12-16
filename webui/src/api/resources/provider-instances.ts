@@ -97,6 +97,11 @@ export const providerInstancesApi = {
     const { data } = await http.get<ProviderDriversEnvelope>('/api/v1/admin/provider-drivers')
     return data.drivers
   },
+  /** T9:目录 + 未链接驱动(目录刷新与部署诊断的唯一入口) */
+  async driverCatalog(): Promise<ProviderDriversEnvelope> {
+    const { data } = await http.get<ProviderDriversEnvelope>('/api/v1/admin/provider-drivers')
+    return data
+  },
   async list(page = 1, pageSize = 50, driver?: string): Promise<ProviderInstancesEnvelope> {
     const { data } = await http.get<ProviderInstancesEnvelope>(
       `/api/v1/admin/provider-instances${qs({ page, page_size: pageSize, driver: driver || undefined })}`,

@@ -13,6 +13,10 @@ use hermes_router_account::settings;
 use hermes_router_account::store;
 use hermes_router_account::AccountError;
 use serde::Deserialize;
+
+/// 并发刷新宽限窗口:同一会话的旧 jti 在轮换后该时长内仍可换新对(多标签/多端)。
+const REFRESH_REUSE_GRACE_SECS: i64 = 30;
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct LoginRequest {
     /// 用户名或邮箱(两者皆唯一)
@@ -199,7 +203,7 @@ pub(crate) async fn login(
     )
     .await;
     store::touch_login_snapshot(&iam.pool, &user.id, &ip.0).await;
-    issue_tokens(&iam, &user).await.map(Json)
+    issue_tokens(&iam, &user, ua, &ip.0).await.map(Json)
 }
 
 /// POST /auth/refresh:验签 → 账户事实校验 → 签发新对。
@@ -223,8 +227,15 @@ pub(crate) async fn login(
 /// 暴力枚举不可行;真正需要限流的是登录(凭据猜测)面。
 pub(crate) async fn refresh(
     State(iam): State<IamState>,
+    ip: crate::client_ip::ClientIp,
+    headers: HeaderMap,
     Json(body): Json<RefreshRequest>,
 ) -> IamResult<Json<TokenPair>> {
+    let now = hermes_core_primitives::time::now_epoch();
+    let ua = headers
+        .get("user-agent")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     let verdict = iam.jwt.verify_refresh(&body.refresh_token)?;
     // IRIDIUM_V1 D1.3(IR-A03):DB 瞬态(锁等待超时/短故障)是**服务问题**,
     // 不是会话失效。旧形经 `?` 变 500 `internal_error`,前端无法与「令牌坏了」
@@ -261,8 +272,122 @@ pub(crate) async fn refresh(
             "account disabled; contact your administrator",
         ));
     }
-    // IRIDIUM_V1 D1(IR-A14):邮箱验证门只在登录/注册判定 —— 续签不再复查。
-    // 旧形在 refresh 复查邮箱门 ⇒ 管理员一开 `email_verification_enabled`,
-    // 全体已登录会话在下次刷新(≤access TTL)时被踢;续签不应引入新的登录前置条件。
-    issue_tokens(&iam, &user).await.map(Json)
+    // Session row + jti single-use. A replay (old jti, revoked row, expired
+    // row) revokes the session and forces a fresh login.
+    let session = hermes_router_identity_types::session_store::find(&iam.pool, &verdict.sid)
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, sid = %verdict.sid, "refresh session lookup failed");
+            err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "refresh_transient",
+                "temporary failure while refreshing session; retry shortly",
+            )
+        })?
+        .ok_or_else(|| {
+            err(
+                StatusCode::UNAUTHORIZED,
+                "session_revoked",
+                "session revoked; please login again",
+            )
+        })?;
+    if session.user_id != verdict.user_id
+        || session.revoked_at.is_some()
+        || session.expires_at <= now
+    {
+        let _ = hermes_router_identity_types::session_store::revoke(
+            &iam.pool,
+            &verdict.sid,
+            "refresh_replayed",
+            now,
+        )
+        .await;
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "session_revoked",
+            "session revoked; please login again",
+        ));
+    }
+    let refresh_ttl = hermes_router_account::settings::jwt_refresh_ttl_secs(&iam.pool)
+        .await
+        .unwrap_or(604_800);
+    let access_ttl = hermes_router_account::settings::jwt_access_ttl_secs(&iam.pool)
+        .await
+        .unwrap_or(900);
+    if session.refresh_jti != verdict.jti {
+        // 并发刷新宽限(多标签/多端):先到者已轮换 jti,30s 内后到的旧 jti 不是盗用
+        // 信号。按**当前** jti 补发一对令牌,避免合法并发把整会话吊销。
+        if now.saturating_sub(session.last_seen_at) <= REFRESH_REUSE_GRACE_SECS {
+            let access =
+                iam.jwt
+                    .issue_access(&user.id, user.token_version, &verdict.sid, access_ttl)?;
+            let refresh = iam.jwt.issue_refresh(
+                &user.id,
+                user.token_version,
+                &verdict.sid,
+                &session.refresh_jti,
+                refresh_ttl,
+            )?;
+            return Ok(Json(TokenPair {
+                access_token: access,
+                refresh_token: refresh,
+                token_type: "bearer",
+                expires_in: access_ttl,
+            }));
+        }
+        let _ = hermes_router_identity_types::session_store::revoke(
+            &iam.pool,
+            &verdict.sid,
+            "refresh_replayed",
+            now,
+        )
+        .await;
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "session_revoked",
+            "session revoked; please login again",
+        ));
+    }
+    let new_jti = hermes_router_identity_types::session_store::new_id();
+    let rotated = hermes_router_identity_types::session_store::rotate(
+        &iam.pool,
+        &verdict.sid,
+        &verdict.jti,
+        &new_jti,
+        ua,
+        &ip.0,
+        now,
+        now + refresh_ttl,
+    )
+    .await?;
+    if !rotated {
+        let _ = hermes_router_identity_types::session_store::revoke(
+            &iam.pool,
+            &verdict.sid,
+            "refresh_replayed",
+            now,
+        )
+        .await;
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "session_revoked",
+            "session revoked; please login again",
+        ));
+    }
+    let access = iam
+        .jwt
+        .issue_access(&user.id, user.token_version, &verdict.sid, access_ttl)?;
+    let refresh = iam.jwt.issue_refresh(
+        &user.id,
+        user.token_version,
+        &verdict.sid,
+        &new_jti,
+        refresh_ttl,
+    )?;
+    Ok(Json(TokenPair {
+        access_token: access,
+        refresh_token: refresh,
+        token_type: "bearer",
+        expires_in: access_ttl,
+    }))
 }

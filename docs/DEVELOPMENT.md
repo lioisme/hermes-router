@@ -50,6 +50,8 @@ node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/validation/db_write_discipline.mjs .
 node scripts/validation/section_toolbar.mjs .
+node scripts/validation/filter_row_budget.mjs .
+node scripts/validation/driver_genericity.mjs .
 node scripts/validation/seo_contract.mjs .
 node scripts/validation/chunk_budget.mjs .
 node scripts/lobe_assets.mjs --check
@@ -59,6 +61,24 @@ node tools/boundary/check_metadata.mjs
 
 `-j 2` is a memory budget. Parallel linking on a small machine can exhaust memory
 and produce misleading failures.
+
+## Database schema
+
+- The only schema source is `rust/db/schema_baseline.sql`; `SCHEMA_GENERATION`
+  in `rust/interface/api/src/db_init.rs` is `34`.
+- An empty database is created from the baseline. An existing database is
+  upgraded with `hermes-router migrate`, which applies generation upgrades in
+  order: 30→31 (promotion tables: gifts, tasks, activities, gift codes, gift
+  issues), 31→32 (`user_sessions`, replacing `used_refresh_jti`), 32→33
+  (archive run `checksum` / `companion_path` metadata) and 33→34 (activities and
+  code batches link many gifts; one issue per claim and gift).
+- `schema_migrations` is the migration ledger: one baseline fingerprint row plus
+  one checksum row per generation step (and its idempotent repair segment). The
+  startup guard verifies the recorded checksums when the ledger exists; a
+  database without a ledger is a pre-ledger install, adopted by the next
+  `hermes-router migrate`.
+- The server refuses to start when `PRAGMA user_version` differs from
+  `SCHEMA_GENERATION`. Runtime migrations do not exist.
 
 ## Test layers
 
@@ -107,9 +127,22 @@ Adding a workspace member or an internal dependency requires updating
 ## CI and release
 
 CI runs frontend checks, Rust checks, memory, library-kit build, e2e,
-functional matrix, smoke, public gates and Docker. Release tags `v*` build the
-eight binary targets, two Magisk modules and multi-arch images. A `kit-v*` tag
+functional matrix, smoke, public gates and Docker. It runs on pushes to `dev`
+and `main`, and on pull requests.
+
+`dev` is the integration branch; `main` is release-only. A pull request to
+`main` is guarded by `version-guard.yml`: the head
+`[workspace.package].version` must exceed the base version and `v<head>` must
+not already exist. After the `main` CI run succeeds, `tag-on-main.yml` tags that
+commit as `v<version>` (skipping when the tag already exists), which triggers the
+release workflow.
+
+Release tags `v*` build the eight binary targets (Linux, macOS, Windows and
+Android, x86_64/arm64), two Magisk modules and multi-arch images. A `kit-v*` tag
 builds a source bundle of the host and core repositories.
 
 The version has one source: `[workspace.package].version` in the root
-`Cargo.toml`. A release tag must match it.
+`Cargo.toml`. Run `node scripts/release/bump_version.mjs` (patch by default, or
+`--to x.y.z`) to update it together with the internal dependency pins,
+`Cargo.lock`, README release badges and `CHANGELOG.md`. `--check` verifies the
+carriers without writing. A release tag must match the version.

@@ -21,6 +21,9 @@ export const identityEndpoints = {
   emailOtpVerify: '/api/v1/auth/email-otp/verify',
   refresh: '/api/v1/auth/refresh',
   me: '/api/v1/auth/me',
+  logout: '/api/v1/auth/logout',
+  sessions: '/api/v1/auth/sessions',
+  sessionsBatch: '/api/v1/auth/sessions/batch',
   // RHODIUM_V1 D9(业主要求⑨):本人安全事件时间线(与 admin 面同投影同形状)
   meAuthEvents: '/api/v1/auth/me/auth-events',
   // PORTAL_V3 D4/D5:验证码三流程 + 自助资料(链接式 /auth/verify 已退役)
@@ -67,6 +70,13 @@ export const identityEndpoints = {
   adminRestore: '/api/v1/admin/restore',
   // PINNACLE_V1 D0:主密钥轮换(四密文域重密封;仅初始管理员)
   adminRotateSecret: '/api/v1/admin/rotate-secret',
+  // T13:归档状态/清单 + 立即归档(管理面数据管理)
+  adminArchive: '/api/v1/admin/archive',
+  adminArchiveRun: '/api/v1/admin/archive/run',
+  // T7:归档文件管理(分页清单 / 单文件下载 / 批量删除)
+  adminArchiveRuns: '/api/v1/admin/archive/runs',
+  adminArchiveRunDownload: (id: number) => `/api/v1/admin/archive/runs/${id}/download`,
+  adminArchiveBatch: '/api/v1/admin/archive/runs/batch',
 
   // PORTAL_V3 D9:发件邮箱池
   adminMailSenders: '/api/v1/admin/mail-senders',

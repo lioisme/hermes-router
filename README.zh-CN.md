@@ -7,7 +7,7 @@
 **自托管、OpenAI 兼容的多上游 AI 网关 —— 单个 Rust 二进制。**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.1-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -64,7 +64,7 @@
 - **按用户 API 密钥** —— `sk-…` 密钥支持启停/删除、自助 reveal 与可配置数量上限。
 - **用量与计费分析** —— 调用日志、汇总、按日与时间序列报表，时区感知，
   按密钥归因，缓存 token 计量。
-- **钱包经济** —— micro-USD 余额、支付提供商充值、兑换码、提现、邀请与奖励活动。
+- **钱包经济** —— micro-USD 余额、支付提供商充值、兑换码、提现、邀请与活动。
 - **无状态认证** —— JWT access + refresh token；无服务端会话存储；
   强制下线通过递增 `token_version` 使全部会话失效。
 - **Web 控制台** —— Vue 3 + shadcn-vue，亮/暗主题，五种语言，内嵌于二进制。
@@ -165,7 +165,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [架构](docs/ARCHITECTURE.md) · [核心边界](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [配置](docs/CONFIGURATION.md)
 - [驱动](docs/DRIVERS.md) · [路由](docs/ROUTING.md) · [计费](docs/BILLING.md)
-- [奖励](docs/REWARDS.md) · [数据](docs/DATA.md)
+- [营销](docs/MARKETING.md) · [数据](docs/DATA.md)
 - [凭证](docs/CREDENTIALS.md) · [协议](docs/PROTOCOLS.md)
 - [运维](docs/OPERATIONS.md) · [开发](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [设计](docs/DESIGN.md) · [术语](docs/TERMS.md)

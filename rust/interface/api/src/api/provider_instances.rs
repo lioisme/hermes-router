@@ -402,7 +402,31 @@ async fn list_drivers(
         v["oauth"] = oauth.get(&name).cloned().unwrap_or(Value::Null);
         out.push(v);
     }
-    Ok(Json(json!({ "drivers": out, "total": out.len() })))
+    // T9(2026-12-15 令⑨):目录 = 运行时 registry;DB 中已有实例引用了未链接的驱动
+    // (二进制未带该 bundle 或驱动已改名)时**显式上报**,不再静默消失。
+    let linked: std::collections::HashSet<&str> = out
+        .iter()
+        .filter_map(|v| v.get("name").and_then(Value::as_str))
+        .collect();
+    let unlinked: Vec<String> = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT driver_name FROM provider_instances ORDER BY driver_name",
+    )
+    .fetch_all(&app.pool)
+    .await?
+    .into_iter()
+    .filter(|name| !linked.contains(name.as_str()))
+    .collect();
+    if !unlinked.is_empty() {
+        tracing::warn!(
+            ?unlinked,
+            "provider instances reference drivers not linked in this binary"
+        );
+    }
+    Ok(Json(json!({
+        "drivers": out,
+        "total": out.len(),
+        "unlinked_drivers": unlinked,
+    })))
 }
 
 /// COPERNICIUM_V1 S02(G1-T2,令⑰;UNBIQUADIUM_V1 D5/WO-122 令④ 改判两源):

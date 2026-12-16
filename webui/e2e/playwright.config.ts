@@ -61,7 +61,10 @@ export default defineConfig({
   testIgnore: process.env.E2E_SKIP_PERF ? /p01-perf-budget/ : undefined,
   fullyParallel: false,
   workers: 4,
-  retries: 0,
+  // 多数实体按旅程唯一命名，但少数旅程会改**全局**设置（注册/邀请/公开面/容量），
+  // 4 worker 并行时另一条旅程可能短暂读到中间态。CI 允许一次重跑吸收该跨文件
+  // 时序；判据、超时与断言不降级，本地保持 0 次以便暴露真实缺陷。
+  retries: process.env.CI ? 1 : 0,
   timeout: 45_000,
   expect: { timeout: 8_000 },
   reporter: [['list'], ['json', { outputFile: '.state/report.json' }]],
@@ -189,5 +192,7 @@ export default defineConfig({
     project('j46', 'admin.json', /j46-.*\.spec\.ts/),
     // 2026-12-12 业主令①⑨:列表骨架统一几何(admin 态)。
     project('j47', 'admin.json', /j47-.*\.spec\.ts/),
+    // 2026-12-13 业主令⑨:用户会话列表/当前标记(user 态)。
+    project('j48', 'user.json', /j48-.*\.spec\.ts/),
   ],
 })

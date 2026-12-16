@@ -2,44 +2,106 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountInHost } from '@/tests/host'
 import { STORAGE_KEYS } from '@/lib/storage'
+import { t } from '@/locales'
 
 /**
- * dock 的「手动关闭」只记在本机 dismissed 集合;奖励中心 `/rewards` 仍按服务端
- * 投放数据正常展示与领取(组件级回归)。
+ * Activity center: activity cards / task progress / claim (balance + tokens) /
+ * popup badge / claim history / quota cards / gift-code redemption.
+ * Dock dismissal is local and must not hide the activity center.
  */
-const drop = {
+const giftBalance = {
   id: 1,
-  code: 'dr_ABC12345',
-  title: 'Welcome drop',
+  code: 'gift_balance',
+  kind: 'balance' as const,
+  title: 'Welcome gift',
   description: '',
-  starts_at: null,
-  ends_at: null,
-  claimed: false,
-  claimable: true,
-  daily_limit: null,
-  claimed_today: 0,
-  daily_remaining: null,
-  stock_ok: true,
-  gates: [],
-  rewards: [{ id: 1, code: 'rw_1', kind: 'quota_card', title: 'Starter', tokens: 1000, valid_days: 30, stock_total: null, stock_used: 0, stock_remaining: null, is_enabled: true, models: [], created_at: '', updated_at: '' }],
+  amount_micros: 10_000_000,
+  tokens: null,
+  plan_code: null,
+  valid_days: 30,
+  is_enabled: true,
+  models: [],
+  created_at: '',
+  updated_at: '',
+}
+const giftTokens = {
+  ...giftBalance,
+  id: 2,
+  code: 'gift_tokens',
+  kind: 'tokens' as const,
+  title: 'Token gift',
+  amount_micros: null,
+  tokens: 2000,
+  valid_days: 0,
+  models: [{ id: 10, name: 'gpt-x' }],
 }
 
 const task = {
-  id: 9,
-  code: 'task_alpha',
-  title: '',
+  id: 1,
+  code: 'task_1',
+  title: 'Star us',
+  description: 'Star the repository',
+  kind: 'github_star',
+  params: { repo: 'acme/app' },
+  progress: { known: true, current: 1, target: 1 },
+  passed: true,
+}
+
+const activityBalance = {
+  id: 1,
+  code: 'activity_welcome',
+  title: 'Welcome activity',
   description: '',
+  gift: giftBalance,
+  gift_models: null,
   starts_at: null,
   ends_at: null,
+  popup: true,
   claimed: false,
   claimable: true,
+  verification_required: false,
   daily_limit: null,
   claimed_today: 0,
   daily_remaining: null,
-  stock_ok: true,
-  gates: [{ id: 3, code: 'g1', title: 'Legacy gate', kind: 'token_usage', params: {}, progress: { known: true, current: 0, target: 1 }, passed: false }],
-  progress: { known: true, current: 0, target: 1 },
-  rewards: [],
+  per_user_limit: null,
+  per_user_claimed: 0,
+  per_user_remaining: null,
+  total_limit: null,
+  claimed_total: 0,
+  total_remaining: null,
+  claim_period: 'once' as const,
+  next_reset_at: '',
+  tasks: [task],
+  progress: { known: true, current: 1, target: 1 },
+}
+
+const activityTokens = {
+  ...activityBalance,
+  id: 2,
+  code: 'activity_tokens',
+  title: 'Token activity',
+  gift: giftTokens,
+}
+
+const activityUntitled = {
+  ...activityBalance,
+  id: 3,
+  code: 'activity_fallback',
+  title: '',
+  gift: { ...giftBalance, title: '' },
+}
+
+const card = {
+  id: 5,
+  card_uid: 'card_1',
+  title: 'Starter card',
+  tokens_total: 1000,
+  tokens_used: 100,
+  tokens_remaining: 900,
+  valid_from: '2026-12-01T00:00:00Z',
+  expires_at: null,
+  status: 'active' as const,
+  models: [{ id: 10, name: 'gpt-x' }],
 }
 
 vi.mock('@/api', async (importOriginal) => {
@@ -47,13 +109,20 @@ vi.mock('@/api', async (importOriginal) => {
   return {
     ...actual,
     rewardsApi: {
-      tasks: vi.fn(async () => [task]),
-      drops: vi.fn(async () => [drop]),
-      cards: vi.fn(async () => ({ data: [], total: 0 })),
+      activities: vi.fn(async () => [activityBalance, activityTokens, activityUntitled]),
+      cards: vi.fn(async () => ({ object: 'list', data: [card], total: 1, page: 1, page_size: 20 })),
+      issues: vi.fn(async () => ({
+        object: 'list',
+        data: [{ id: 1, gift_id: 1, source: 'activity', status: 'issued', issued_ref: 'ref', created_at: '2026-12-01T00:00:00Z', issued_at: '2026-12-01T00:00:00Z' }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      })),
       card: vi.fn(),
-      claim: vi.fn(),
-      claimDrop: vi.fn(),
-      revealBindingToken: vi.fn(),
+      claimActivity: vi.fn(async (id: number) => id === 1
+        ? { claim: { claim_uid: 'c1', activity_id: 1, claimed_at: '' }, gift: giftBalance, cards: [], balance_micros: 10_000_000 }
+        : { claim: { claim_uid: 'c2', activity_id: 2, claimed_at: '' }, gift: giftTokens, cards: [card], balance_micros: null }),
+      redeemCode: vi.fn(async () => ({ gift: giftBalance, cards: [], balance_micros: 5_000_000 })),
     },
   }
 })
@@ -61,55 +130,77 @@ vi.mock('@/api', async (importOriginal) => {
 vi.mock('@/stores/ui', () => ({ useUiStore: () => ({ listPageSize: 20 }) }))
 vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => ({ ask: vi.fn(async () => true) }) }))
 vi.mock('@/lib/notify', () => ({
+  notifyErrorText: vi.fn(),
   notifyFromApiError: vi.fn(),
   notifySuccess: vi.fn(),
 }))
 
-vi.mock('@/composables/useAsyncData', async () => {
-  const { ref, computed } = await import('vue')
-  let n = 0
-  return {
-    useAsyncData: () => {
-      const idx = n++ % 3
-      const data = idx === 0 ? [task] : idx === 1 ? [drop] : { data: [], total: 0 }
-      return {
-        data: ref(data),
-        loading: ref(false),
-        error: ref(null),
-        loadedOnce: ref(true),
-        phase: computed(() => 'ready' as const),
-        listLength: computed(() => Array.isArray(data) ? data.length : 0),
-        run: vi.fn(async () => {}),
-        patchItem: vi.fn(() => true),
-        applySnapshot: vi.fn(async () => {}),
-        removeItem: vi.fn(() => true),
-      }
-    },
-  }
-})
-
 import RewardsPortalPage from '@/pages/RewardsPortalPage.vue'
+import { rewardsApi } from '@/api'
 
-describe('奖励中心不受 dock 关闭影响 (WO-166 令①)', () => {
+async function mountPage() {
+  const w = mountInHost(RewardsPortalPage)
+  await flushPromises()
+  await flushPromises()
+  return w
+}
+
+describe('Activity center (RewardsPortalPage)', () => {
   beforeEach(() => {
-    localStorage.setItem(STORAGE_KEYS.dismissedDrops, JSON.stringify([drop.code]))
+    localStorage.clear()
   })
 
-  it('dismissed 集合中有该 code,奖励中心仍渲染投放卡', async () => {
-    const w = mountInHost(RewardsPortalPage, { global: { stubs: { Transition: false } } })
-    await flushPromises()
-    const cards = w.findAll('[data-testid="reward-drop-card"]')
+  it('dock dismissal does not hide activities on the center page', async () => {
+    localStorage.setItem(STORAGE_KEYS.dismissedActivities, JSON.stringify({ activity_welcome: 9999999999 }))
+    const w = await mountPage()
+    const cards = w.findAll('[data-testid="activity-card"]')
     expect(cards.length).toBeGreaterThan(0)
-    expect(cards[0]!.text()).toContain('Welcome drop')
+    expect(cards[0]!.text()).toContain('Welcome activity')
     w.unmount()
   })
 
-  it('任务无标题时回落到 task.code,不再借用 gates[0].title', async () => {
-    const w = mountInHost(RewardsPortalPage, { global: { stubs: { Transition: false } } })
+  it('claims a balance activity and a token activity', async () => {
+    const w = await mountPage()
+    const claims = w.findAll('[data-testid="activity-claim"]')
+    await claims[0]!.trigger('click')
     await flushPromises()
+    expect(rewardsApi.claimActivity).toHaveBeenCalledWith(1)
+
+    await claims[1]!.trigger('click')
+    await flushPromises()
+    expect(rewardsApi.claimActivity).toHaveBeenCalledWith(2)
+    w.unmount()
+  })
+
+  it('renders standard cards with progress; the task list opens from a dialog', async () => {
+    const w = await mountPage()
     const text = w.text()
-    expect(text).toContain('task_alpha')
-    expect(text).not.toContain('Legacy gate')
+    expect(text).not.toContain('弹窗')
+    // 2026-12-15 令⑥:任务清单不再内联。
+    expect(text).not.toContain(t('rewards.tasksTitle'))
+    await w.get('[data-testid="activity-tasks-open"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain(t('rewards.tasksDialogTitle'))
+    })
+    expect(document.body.textContent).toContain(t('marketing.driver.github_star'))
+    expect(text).toContain('#1')
+    expect(text).toContain('Starter card')
+    expect(rewardsApi.cards).toHaveBeenCalledWith(1, 20, expect.anything())
+    expect(rewardsApi.issues).toHaveBeenCalledWith(1, 20, expect.anything())
+    w.unmount()
+  })
+
+  it('activity without title falls back to its code', async () => {
+    const w = await mountPage()
+    expect(w.text()).toContain('activity_fallback')
+    w.unmount()
+  })
+
+  it('no longer carries the redemption form (T4: moved back to the wallet)', async () => {
+    const w = await mountPage()
+    expect(w.find('[data-testid="rewards-redeem-input"]').exists()).toBe(false)
+    expect(w.find('[data-testid="rewards-redeem-submit"]').exists()).toBe(false)
+    expect(w.find('[data-testid="rewards-redeem-result"]').exists()).toBe(false)
     w.unmount()
   })
 })

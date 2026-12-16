@@ -82,7 +82,9 @@ if (BASELINE || FORBIDDEN) {
     'cherry' + 'ai', 'deepai' + 'code', 'hig' + 'ress',
     'new' + '-api', 'one' + '-api', 'new' + '_api', 'one' + '_api',
   ]
-  const gatewayRe = new RegExp(gatewayWords.join('|'), 'i')
+  // `\b` keeps first-party driver names that merely end in the numeric
+  // gateway suffix out of the baseline-project scan.
+  const gatewayRe = new RegExp('\\b(?:' + gatewayWords.join('|') + ')\\b', 'i')
   // baseline source names:小写网关前缀独占一条大小写敏感规则,避免误伤 `NewApiKey`。
   // 名称按片段拼接,避免本脚本被自身扫描命中。
   const baselineWords = ['lit' + 'ellm', '9r' + 'outer', 'router' + 'rust', 'token' + 'rust', '供' + '体', 'do' + 'nor']

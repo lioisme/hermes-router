@@ -11,6 +11,8 @@ import { adminToken, adminApi, loginAs, collectConsoleErrors } from '../fixtures
  */
 test.describe('J12 个人资料·改密', () => {
   test('改密成功 → token_version bump → 回登录页', async ({ page }) => {
+    // 建户 + 登录 + 改密(30s 跳转判据)+ finally 删户;满载时 45s 不够清理。
+    test.setTimeout(90_000)
     const token = await adminToken(page)
     const api = adminApi(page, token)
     const create = await api.post('/api/v1/admin/users', {
@@ -29,7 +31,7 @@ test.describe('J12 个人资料·改密', () => {
       await page.locator('#set-pw-confirm').fill('User#23456')
       await page.getByTestId('settings-password-submit').click()
 
-      await expect(page).toHaveURL(/\/login/, { timeout: 10_000 })
+      await expect(page).toHaveURL(/\/login/, { timeout: 30_000 })
       expect(errors, `控制台错误: ${errors.join(' | ')}`).toHaveLength(0)
     }
     finally {

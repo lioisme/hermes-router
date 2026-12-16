@@ -172,19 +172,20 @@ export async function run(ctx) {
     await admin('PATCH', `/api/v1/admin/users/${uid}/status`, { json: { is_active: true } });
   });
 
-  await t.case('AUTH-13', '未验证邮箱:login 403 / 续签不复查邮箱门', async () => {
+  await t.case('AUTH-13', '邮箱门只在登录判定:撤销验证后 refresh 仍续签', async () => {
     await withSettings({ email_verification_enabled: true }, async () => {
-      const cr = await admin('POST', '/api/v1/admin/users', { json: { username: 'tnv01', password: P, email: 'tnv01@example.com', email_verified: false } });
-      let r = await login('tnv01');
-      status(r, 403); code(r, 'email_not_verified');
-      const crafted = signJwt({ sub: cr.json.user.id, ver: 0, jti: 't1-jti-nv', iss: 'hermes-router-refresh', aud: 'hermes-router', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 600 }, jwtSecret);
-      r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: crafted } });
-      // IRIDIUM_V1 D1(IR-A14):邮箱门只在登录/注册判定;续签不引入新的登录前置。
+      const uid = await mkUser('tnv01', 'tnv01@example.com');
+      const lg = await login('tnv01');
+      status(lg, 200, 'verified login 200');
+      const rt = lg.json.refresh_token;
+      // 会话已建立后再撤销验证(邮箱门只看登录时点,不复查存量会话)。
+      let r = await admin('PATCH', `/api/v1/admin/users/${uid}`, { json: { email_verified: false } });
+      status(r, 200, `revoke verification: ${r.text?.slice(0, 150)}`);
+      r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } });
       status(r, 200, `refresh 续签 200 (got ${r.status} ${r.text?.slice(0, 120)})`);
       ok(r.json.access_token, '续签出对');
-      await mkUser('tdm01', 'tdm01@example.com');
-      r = await login('tdm01');
-      status(r, 200, 'unverified login 200');
+      r = await login('tnv01');
+      status(r, 403); code(r, 'email_not_verified');
     });
   });
 
@@ -196,26 +197,37 @@ export async function run(ctx) {
     ok(r.json.access_token && r.json.refresh_token !== lg.json.refresh_token, 'new pair rotated');
   });
 
-  await t.case('AUTH-15', 'refresh 重放不烧毁会话(无状态多端;ADR-IR-01)', async () => {
+  await t.case('AUTH-15', 'refresh 并发宽限 30s;超出后重放吊销会话', async () => {
     const lg = await login('ta001');
     const rt = lg.json.refresh_token;
-    status(await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } }), 200);
-    // IRIDIUM_V1 D1:jti 单次消费已根除(多标签页并发刷新不互相踩踏)⇒ 重放仍 200。
-    const r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } });
-    status(r, 200); ok(r.json.access_token, '重放仍出对');
+    const first = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } });
+    status(first, 200);
+    const fresh = first.json.refresh_token;
+    // 多标签/多端同刷:轮换后 30s 内旧 jti 仍可换一对,不吊销会话。
+    let r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } });
+    status(r, 200, '宽限内并发刷新 200'); ok(r.json.access_token, '宽限内出对');
+    // 超出宽限的旧 jti = 盗用信号 ⇒ 整会话吊销(轮换出的新 token 同失效)。
+    await sleep(31_000);
+    r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: rt } });
+    status(r, 401); code(r, 'session_revoked');
+    r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: fresh } });
+    status(r, 401, '会话已吊销,轮换后的新 token 同样失效'); code(r, 'session_revoked');
   });
 
   await t.case('AUTH-16', 'refresh 过期(leeway 窗口内 expired / 深度过期 invalid 基线)', async () => {
     const now = Math.floor(Date.now() / 1000);
-    const me = await http.req(null, 'GET', '/api/v1/auth/me', { token: S.alice.token });
-    const uid = me.json.user.id;
+    const lg = await login('ta001');
+    status(lg, 200);
+    const p = JSON.parse(Buffer.from(lg.json.refresh_token.split('.')[1], 'base64url').toString('utf8'));
+    ok(p.sid && p.jti, 'refresh 携带 sid/jti');
+    const sign = (over) => signJwt({ sub: p.sub, ver: p.ver, sid: p.sid, jti: p.jti, iss: 'hermes-router-refresh', aud: 'hermes-router', ...over }, jwtSecret);
     // exp 在 60s leeway 窗口内(30s 前)→ decode 通过 → 显式检查 → refresh_expired
-    let r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: signJwt({ sub: uid, ver: 0, jti: 't1-exp1', iss: 'hermes-router-refresh', aud: 'hermes-router', iat: now - 120, exp: now - 30 }, jwtSecret) } });
+    let r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: sign({ iat: now - 120, exp: now - 30 }) } });
     status(r, 401); code(r, 'refresh_expired', `got ${r.text?.slice(0, 120)}`);
     // 深度过期(> leeway)→ decode 直接拒 → refresh_invalid(基线)
-    r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: signJwt({ sub: uid, ver: 0, jti: 't1-exp2', iss: 'hermes-router-refresh', aud: 'hermes-router', iat: now - 3600, exp: now - 1800 }, jwtSecret) } });
+    r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: sign({ iat: now - 3600, exp: now - 1800 }) } });
     status(r, 401); code(r, 'refresh_invalid', 'deep-expired baseline');
-    r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: signJwt({ sub: uid, ver: 0, jti: 't1-badiss', iss: 'evil', aud: 'hermes-router', iat: now, exp: now + 600 }, jwtSecret) } });
+    r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: sign({ iss: 'evil', iat: now, exp: now + 600 }) } });
     status(r, 401); code(r, 'refresh_invalid');
     r = await http.req(null, 'POST', '/api/v1/auth/refresh', { json: { refresh_token: 'garbage.token.here' } });
     status(r, 401); code(r, 'refresh_invalid');

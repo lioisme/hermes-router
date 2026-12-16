@@ -11,6 +11,7 @@ import { useRoute } from 'vue-router'
 import { providerInstancesApi } from '@/api'
 import type { ProviderDriver, ProviderInstance } from '@/api'
 import { useAsyncData } from '@/composables/useAsyncData'
+import { useProviderDrivers } from '@/composables/useProviderDrivers'
 import { t } from '@/locales'
 import { driverName, providerName } from '@/lib/domain/driverLabels'
 import { DriverIcon, PageHeader, ProviderCredentialsPanel, TablePanelSkeleton } from '@/lib/components'
@@ -20,8 +21,7 @@ import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 const route = useRoute()
 const id = computed(() => String(route.params.id))
 
-const driversHandle = useAsyncData(() => providerInstancesApi.drivers(), { staleTime: Infinity, gcTime: Infinity })
-const drivers = computed<ProviderDriver[]>(() => driversHandle.data.value ?? [])
+const { handle: driversHandle, drivers } = useProviderDrivers()
 
 const detailHandle = useAsyncData(() => providerInstancesApi.get(id.value))
 const instance = computed<ProviderInstance | null>(() => detailHandle.data.value ?? null)

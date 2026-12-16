@@ -91,6 +91,31 @@ export function check(dicts) {
       if (value.includes(word)) out.push({ rule: 'provider-synonym', key, message: `${key} 仍用同义词「${word}」: ${value}` })
     }
   }
+  // T4(2026-12-15 令④):营销对象词面 —— 投放/奖励项/门槛 不再作为对象名;
+  // 兑换码为 gift code 的规范显示名(礼品码退役)。
+  const MARKETING_KEY = /^(marketing\.|rewards\.|errCodes\.reward_|errCodes\.redeem_)/
+  for (const [key, value] of Object.entries(zh)) {
+    for (const word of ['礼品码']) {
+      if (value.includes(word)) out.push({ rule: 'gift-code-term', key, message: `${key} 仍用「${word}」(规范 = 兑换码): ${value}` })
+    }
+    if (!MARKETING_KEY.test(key)) continue
+    for (const word of ['投放', '奖励项', '门槛']) {
+      if (value.includes(word)) out.push({ rule: 'marketing-object-term', key, message: `${key} 仍用退役对象名「${word}」: ${value}` })
+    }
+  }
+  // T4:提供商域不得用「厂商」(模型厂商 = 另一个对象,经键名豁免)。
+  const MODEL_VENDOR_KEY = /(modelVendor|ModelVendor|filterVendor|VendorRule|vendorRule|vendor_rule|model_vendor)/i
+  for (const [key, value] of Object.entries(zh)) {
+    if (!(key.startsWith('provider.') || key.startsWith('errCodes.'))) continue
+    if (MODEL_VENDOR_KEY.test(key)) continue
+    if (value.includes('厂商')) out.push({ rule: 'provider-vendor-synonym', key, message: `${key} 以「厂商」指提供商: ${value}` })
+  }
+  // T4:用户面 provider_instance 显示名 = 提供商;「提供商实例」「实例 ID」退役。
+  for (const [key, value] of Object.entries(zh)) {
+    for (const word of ['提供商实例', '实例 ID']) {
+      if (value.includes(word)) out.push({ rule: 'provider-instance-term', key, message: `${key} 仍用「${word}」: ${value}` })
+    }
+  }
   // 上游凭证五语同词:除 methodApiKey(认证方式名)外不得称 API key/APIキー/API 키。
   const credentialBanned = {
     zh: /API Key/,
@@ -152,6 +177,10 @@ function selfTest() {
   expectRule('退役词回潮(凭据)', { ...T0, zh: { ...T0.zh, foo: { bar: '用户凭据' } } }, 'retired-term')
   expectRule('提供商域旧词回潮', { ...T0, zh: { ...T0.zh, provider: { title: '平台实例' } } }, 'retired-provider-term')
   expectRule('提供商同义词', { ...T0, zh: { ...T0.zh, foo: { bar: '供应商' } } }, 'provider-synonym')
+  expectRule('营销对象退役词', { ...T0, zh: { ...T0.zh, marketing: { title: '限时投放' } } }, 'marketing-object-term')
+  expectRule('兑换码写成礼品码', { ...T0, zh: { ...T0.zh, rewards: { title: '礼品码' } } }, 'gift-code-term')
+  expectRule('提供商称厂商', { ...T0, zh: { ...T0.zh, errCodes: { vendor_required: '缺少厂商' } } }, 'provider-vendor-synonym')
+  expectRule('提供商实例词面', { ...T0, zh: { ...T0.zh, provider: { instanceId: '实例 ID' } } }, 'provider-instance-term')
   expectRule('上游凭证称 API Key', { ...T0, zh: { ...T0.zh, errCredentialNotSet: '尚未配置 API Key' } }, 'credential-upstream-key')
   expectRule('支付域称通道', { ...T0, zh: { ...T0.zh, payment: { providerLabel: '支付通道' } } }, 'payment-provider-term')
   if (failures.length) {

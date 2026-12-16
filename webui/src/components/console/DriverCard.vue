@@ -50,7 +50,7 @@ const to = computed(() => ({
       :class="selected ? 'border-primary' : undefined"
     >
       <CardHeader>
-        <CardTitle class="flex min-w-0 items-center gap-2 text-base">
+        <CardTitle class="flex min-w-0 items-center gap-2">
           <DriverIcon :icon-key="driver.icon_key ?? null" :label="name" size="size-5" />
           <span class="truncate">{{ name }}</span>
         </CardTitle>

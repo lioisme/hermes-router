@@ -7,7 +7,7 @@
 **セルフホスト型・OpenAI 互換のマルチプロバイダー AI ゲートウェイ —— 単一の Rust バイナリ。**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.1-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -69,8 +69,8 @@ AI プロバイダーの API、クォータ、課金モデルは互換性があ�
   キー数上限の設定。
 - **使用量と課金分析** —— 呼び出しログ、集計、日次・時系列レポート、タイムゾーン対応、
   キー別帰属、キャッシュトークン計量。
-- **ウォレット経済** —— micro-USD 残高、決済プロバイダー経由のチャージ、引き換えコード、
-  出金、招待、報酬キャンペーン。
+- **ウォレット経済** —— micro-USD 残高、決済プロバイダー経由のチャージ、ギフトコード、
+  出金、招待、報酬アクティビティ。
 - **ステートレス認証** —— JWT access + refresh トークン。サーバー側セッションストアなし。
   強制ログアウトは `token_version` を進めて全セッションを無効化。
 - **Web コンソール** —— Vue 3 + shadcn-vue、ライト/ダーク、5 言語、バイナリに組み込み。
@@ -144,7 +144,7 @@ cargo build --release -p hermes-router-server
 
 次にコンソールで**プロバイダー**（ドライバー + Base URL + キー）、**上流モデル**、
 価格付きの**プラットフォームモデル**を作成し、アカウントに残高を付与します
-（ウォレット調整または引き換えコード）。呼び出し用の `sk-…` キーを作成して実行:
+（ウォレット調整またはギフトコード）。呼び出し用の `sk-…` キーを作成して実行:
 
 ```bash
 curl http://127.0.0.1:2017/v1/chat/completions \
@@ -178,7 +178,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [アーキテクチャ](docs/ARCHITECTURE.md) · [コア境界](docs/CORE_BOUNDARY.md)
 - [API](docs/API.md) · [設定](docs/CONFIGURATION.md)
 - [ドライバー](docs/DRIVERS.md) · [ルーティング](docs/ROUTING.md) · [課金](docs/BILLING.md)
-- [報酬](docs/REWARDS.md) · [データ](docs/DATA.md)
+- [マーケティング](docs/MARKETING.md) · [データ](docs/DATA.md)
 - [クレデンシャル](docs/CREDENTIALS.md) · [プロトコル](docs/PROTOCOLS.md)
 - [運用](docs/OPERATIONS.md) · [開発](docs/DEVELOPMENT.md)
 - [WebUI](docs/WEBUI.md) · [デザイン](docs/DESIGN.md) · [用語](docs/TERMS.md)

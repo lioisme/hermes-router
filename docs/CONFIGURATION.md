@@ -66,8 +66,16 @@ Unknown keys are ignored. Environment variables take precedence over the file.
 | `HERMES_ROUTER_ARCHIVE_ENABLED` | `true` | Cold-archive settled call logs |
 | `HERMES_ROUTER_ARCHIVE_DIR` | `<db dir>/archive` | Cold archive directory |
 | `HERMES_ROUTER_ARCHIVE_CALL_LOGS_ROWS` | `1000000` | Hot call-log row budget (100000–20000000) |
-| `HERMES_ROUTER_ARCHIVE_LOW_WATER_PCT` | `50` | Release until this percentage remains (10–90) |
-| `HERMES_ROUTER_ARCHIVE_BATCH_ROWS` | `100000` | Rows exported per pass |
+| `HERMES_ROUTER_ARCHIVE_OUTBOX_ROWS` | `100000` | Hot terminal settlement-outbox budget (10000–20000000) |
+| `HERMES_ROUTER_ARCHIVE_QUOTA_USAGE_ROWS` | `500000` | Hot quota-card usage budget (10000–20000000) |
+| `HERMES_ROUTER_ARCHIVE_WALLET_TX_ROWS` | `1000000` | Wallet-transaction cold-backup trigger (10000–20000000; never deleted) |
+| `HERMES_ROUTER_ARCHIVE_LEDGER_ROWS` | `2000000` | Ledger-entry cold-backup trigger (10000–20000000; never deleted) |
+| `HERMES_ROUTER_ARCHIVE_LOW_WATER_PCT` | `50` | Release until this percentage remains (10–90; the settings row wins) |
+| `HERMES_ROUTER_ARCHIVE_BATCH_ROWS` | `100000` | Rows exported per pass (10000–500000; the settings row wins) |
+
+All archive budgets also exist as `system_settings` keys (same names with
+underscores, e.g. `archive_call_logs_rows`) and can be changed at runtime via
+`PATCH /admin/settings`; env values seed the defaults.
 | `HERMES_ROUTER_GITHUB_API_BASE` | `https://api.github.com` | GitHub API base for Star gate checks (mock/Enterprise) |
 | `HERMES_ROUTER_RETENTION_*_DAYS` | per table | TTL for marketing/audit/operational rows |
 | `RUST_LOG` | `info` | Tracing filter |

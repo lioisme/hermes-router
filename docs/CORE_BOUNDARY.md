@@ -26,7 +26,7 @@ through relative path dependencies pinned by
 | `protocol-openai-completions` | Chat Completions codecs, SSE translation and egress scaffolding |
 | `protocol-openai-responses` | Responses codecs and stream translation |
 | `protocol-anthropic-messages` | Anthropic Messages codecs, stream translation and `count_tokens` |
-| `protocol-gemini` | Gemini `generateContent` contract and internal wire; does not register a vendor |
+| `protocol-gemini` | Gemini `generateContent` contract and internal wire; does not register a provider |
 | `driver-support` | Shared vendor driver base (`VendorDriver`/`VendorSpec`); does not submit a driver registration |
 | `kit` | Single import facade re-exporting the other core crates |
 
@@ -40,11 +40,12 @@ The host owns:
 
 - All HTTP presentation: protocol ingress, `/api/v1` self-service, `/admin`,
   SPA hosting and public endpoints.
-- All business domains: identity, accounts, economy, ledger, invites, rewards,
+- All business domains: identity, sessions, accounts, economy, ledger, invites,
+  promotion (gifts, tasks, activities, gift codes, claims and quota cards),
   OAuth, mail and payment adapters.
 - All persistence: the schema baseline, migrations, SQL execution, usage
   rollups and the archived call-log lifecycle.
-- The 12 first-party vendor drivers and the bundle wiring point.
+- The 12 first-party drivers and the bundle wiring point.
 - Process assembly: lease, startup sequence, maintenance scheduler and
   background workers.
 
@@ -55,14 +56,14 @@ The host owns:
 | `Driver` trait, `DriverManifest`, `Protocol`, credential and outbound types | core `drivers` | host drivers and invoker |
 | `UnifiedRequest` / `UnifiedResponse` / `StreamHandle` | core `drivers` | protocol handlers and invoker |
 | Four protocol codecs and SSE translators | core `protocol-*` | host gateway handlers |
-| `VendorDriver` / `VendorSpec` base | core `driver-support` | 12 host vendor crates |
+| `VendorDriver` / `VendorSpec` base | core `driver-support` | 12 host driver crates |
 | Routing policies, circuit breaking, capacity and retries | core `routing` | host invoker and route planning |
 | Pricing arithmetic | core `pricing` | host commerce and invoker |
 | Money/time/crypto/pagination primitives | core `primitives` / `data` | host crates |
 | Schemaless usage statistics | core `usage` | host reporters and dashboards |
 
-Business vocabulary stays out of the core. A driver manifest names a vendor and
-its endpoints; the core only defines the field types and mechanical behavior.
+Business vocabulary stays out of the core. A driver manifest names its provider
+and endpoints; the core only defines the field types and mechanical behavior.
 
 ## Dependency direction
 

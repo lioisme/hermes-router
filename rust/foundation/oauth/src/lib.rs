@@ -265,6 +265,10 @@ pub trait OAuthProvider: Send + Sync {
     fn config_fields(&self) -> &'static [OAuthConfigField] {
         &[]
     }
+    /// T8(2026-12-15 令⑧):access token 是否加密持久化(声明位;缺省 false)。
+    fn persists_access_token(&self) -> bool {
+        false
+    }
     /// UNPENTENNIUM D1(业主令①):平台「创建 OAuth 应用」官方页(管理台
     /// 编辑面直达外链;None = 平台未声明/自建平台无权威页)
     fn setup_url(&self) -> Option<&str> {
@@ -330,6 +334,14 @@ pub struct OAuthProviderRegistration {
     pub build: fn() -> Box<dyn OAuthProvider>,
 }
 inventory::collect!(OAuthProviderRegistration);
+
+/// T8(2026-12-15 令⑧):access token 持久化由**提供方声明**决定 —— 宿主不再维护
+/// 「哪些平台需要绑定令牌」的硬编码名单(`PERSIST_PROVIDERS`)。
+pub fn persists_access_token(provider_id: &str) -> bool {
+    inventory::iter::<OAuthProviderRegistration>()
+        .map(|r| (r.build)())
+        .any(|p| p.id() == provider_id && p.persists_access_token())
+}
 
 // ─── 错误 ────────────────────────────────────────────────────────────────────
 

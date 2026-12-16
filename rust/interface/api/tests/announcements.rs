@@ -61,7 +61,7 @@ async fn bearer_pair(state: &AppState, pool: &sqlx::SqlitePool) -> (String, Stri
     let root = users::register_auto(pool, "anc-admin", Some("anc-admin@x.com"), "h")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(state, &root.id);
     let user = users::register_auto(pool, "anc-user", Some("anc@x.com"), "h")
         .await
         .unwrap();

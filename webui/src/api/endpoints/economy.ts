@@ -16,8 +16,6 @@ export const economyEndpoints = {
   walletTransactions: '/api/v1/wallet/transactions',
   // FERRUM_V1 D7:提现(申请/本人单列表/详情;单活动单 + 余额校验在服务端)
   walletWithdrawals: '/api/v1/wallet/withdrawals',
-  // PRISM_V1 D6:兑换码核销(仅 JWT;per-user 节流)
-  walletRedeem: '/api/v1/wallet/redeem',
 
   // BISMUTH_V1:支付域(通道目录 / 充值单创建与查询,仅 JWT;
   // 回调腿 /payments/notify 免鉴权,不走前端)
@@ -26,16 +24,9 @@ export const economyEndpoints = {
   paymentOrder: (topupNo: string) => `/api/v1/payment/orders/${topupNo}`,
   paymentOrderCancel: (topupNo: string) => `/api/v1/payment/orders/${topupNo}/cancel`,
 
-  // admin · 钱包与兑换码治理(AURUM D3 / PRISM D6 / SPECTRUM D4;自 identity.ts 归位)
+  // admin · 钱包治理(AURUM D3;兑换码已并入营销管理)
   adminUserWallet: (id: number | string) => `/api/v1/admin/users/${id}/wallet`,
   adminUserWalletAdjust: (id: number | string) => `/api/v1/admin/users/${id}/wallet/adjust`,
-  adminRedeemCodes: '/api/v1/admin/redeem-codes',
-  adminRedeemCodesStats: '/api/v1/admin/redeem-codes/stats',
-  adminRedeemCode: (id: number) => `/api/v1/admin/redeem-codes/${id}`,
-  adminRedeemCodesBatch: '/api/v1/admin/redeem-codes/batch',
-  adminRedeemCodeReveal: (id: number) => `/api/v1/admin/redeem-codes/${id}/reveal`,
-  // WO-127 批4 U4-3(令⑯):单码全部核销记录
-  adminRedeemCodeClaims: (id: number) => `/api/v1/admin/redeem-codes/${id}/claims`,
 
   // FERRUM_V1 D7:提现处理队列(人工打款/驳回)
   adminWithdrawals: '/api/v1/admin/withdrawals',

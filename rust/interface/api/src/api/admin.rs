@@ -13,8 +13,9 @@
 //! CHANNEL_V1(§3.4/§3.5):驱动降级为只读协议目录(写路径一律 405);
 //! 渠道(crud + 连通性测试 + 模型自动同步)是服务商接入实例的管辖端点。
 
+use axum::body::Body;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
@@ -266,8 +267,18 @@ pub fn routes() -> Router<BusinessState> {
             "/admin/settlement/{event_id}/replay",
             post(admin_settlement_replay),
         )
-        // COLD_ARCHIVE_V1: archive watermarks + recent cold files.
+        // COLD_ARCHIVE_V1 + T13: archive watermarks, thresholds, hot counts,
+        // recent cold files; run-now triggers one bounded pass immediately.
         .route("/admin/archive", get(admin_archive_status))
+        .route("/admin/archive/run", post(admin_archive_run_now))
+        // T7(2026-12-15 令⑦):专业归档管理 —— 全量清单(分页/筛选)、
+        // 单文件下载、批量删除(文件+行;水位不动)。
+        .route("/admin/archive/runs", get(admin_archive_runs))
+        .route(
+            "/admin/archive/runs/{id}/download",
+            get(admin_archive_download),
+        )
+        .route("/admin/archive/runs/batch", post(admin_archive_batch))
 }
 
 // ─── Channels(物理渠道 = 服务商接入实例;CHANNEL_V1 §3.5)──────────────────
@@ -5076,7 +5087,42 @@ async fn admin_archive_status(
     .fetch_all(&app.pool)
     .await
     .map_err(GatewayError::from)?;
+    // T13:每表阈值(settings 热层)/可删标记/当前热行数一次读齐。
+    let (thresholds, low_water, batch) = crate::db::settings::archive_thresholds(&app.pool)
+        .await
+        .map_err(GatewayError::from)?;
+    // T13:热行数 = 存档表清单的 live COUNT(管理面即时事实,非缓存)。
+    let mut hot_counts: Vec<(String, i64)> = Vec::new();
+    for spec in crate::db::archive::ARCHIVE_TABLES {
+        let n: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {}", spec.table))
+            .fetch_one(&app.pool)
+            .await
+            .map_err(GatewayError::from)?;
+        hot_counts.push((spec.table.to_string(), n));
+    }
+    let call_logs_hot: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM call_logs")
+        .fetch_one(&app.pool)
+        .await
+        .map_err(GatewayError::from)?;
+    let call_logs_threshold = crate::db::archive::call_logs_threshold(&app.pool)
+        .await
+        .map_err(GatewayError::from)?;
+    let specs: Vec<Value> = crate::db::archive::ARCHIVE_TABLES
+        .iter()
+        .map(|spec| json!({
+            "table": spec.table,
+            "settings_key": spec.settings_key,
+            "threshold": thresholds.get(spec.settings_key).copied().unwrap_or(spec.default_rows),
+            "hot_rows": hot_counts.iter().find(|(t, _)| t == spec.table).map(|(_, n)| *n).unwrap_or(0),
+            "deletable": spec.deletable,
+        }))
+        .collect();
     Ok(Json(json!({
+        "low_water_pct": low_water,
+        "batch_rows": batch,
+        "call_logs_hot_rows": call_logs_hot,
+        "call_logs_threshold": call_logs_threshold,
+        "tables": specs,
         "states": states.into_iter().map(|(table, watermark_id, watermark_created_at, archived_rows, updated_at)| json!({
             "table": table,
             "watermark_id": watermark_id,
@@ -5096,6 +5142,313 @@ async fn admin_archive_status(
             "created_at": created_at,
         })).collect::<Vec<_>>(),
     })))
+}
+
+/// `POST /admin/archive/run`(T13):管理面立即触发一趟有界归档(不等待小时闸)。
+/// 返回逐表结果(未超阈值表 = skipped);失败表逐项报告不阻断其它表。
+async fn admin_archive_run_now(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+) -> Result<Json<Value>, GatewayError> {
+    let now = hermes_core_primitives::time::now_epoch();
+    let (_, low_water, batch) = crate::db::settings::archive_thresholds(&app.pool)
+        .await
+        .map_err(GatewayError::from)?;
+    let database_url = app.config.database_url.clone();
+    let mut results: Vec<Value> = Vec::new();
+    // call_logs 沿用既有一趟(含 call_matches 配对)。
+    match crate::db::archive::run_with(
+        &app.pool,
+        &database_url,
+        now,
+        crate::db::archive::call_logs_threshold(&app.pool)
+            .await
+            .map_err(GatewayError::from)?,
+        low_water,
+        batch,
+    )
+    .await
+    {
+        Ok(Some(r)) => results.push(json!({
+            "table": "call_logs", "rows": r.rows, "max_id": r.max_id,
+            "file": r.path.to_string_lossy(),
+        })),
+        Ok(None) => results.push(json!({ "table": "call_logs", "skipped": true })),
+        Err(e) => results.push(json!({ "table": "call_logs", "error": e.to_string() })),
+    }
+    for spec in crate::db::archive::ARCHIVE_TABLES {
+        let threshold = crate::db::settings::archive_thresholds(&app.pool)
+            .await
+            .map_err(GatewayError::from)?
+            .0
+            .get(spec.settings_key)
+            .copied()
+            .unwrap_or(spec.default_rows);
+        match crate::db::archive::run_one_table(
+            &app.pool,
+            &database_url,
+            now,
+            spec,
+            threshold,
+            low_water,
+            batch,
+        )
+        .await
+        {
+            Ok(Some(r)) => results.push(json!({
+                "table": spec.table, "rows": r.rows, "max_id": r.max_id,
+                "file": r.path.to_string_lossy(), "deletable": spec.deletable,
+            })),
+            Ok(None) => results.push(json!({ "table": spec.table, "skipped": true })),
+            Err(e) => results.push(json!({ "table": spec.table, "error": e.to_string() })),
+        }
+    }
+    Ok(Json(json!({ "ran_at": now, "results": results })))
+}
+
+// ─── T7:归档文件管理 ────────────────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+struct ArchiveRunsQuery {
+    #[serde(default)]
+    page: Option<i64>,
+    #[serde(default)]
+    page_size: Option<i64>,
+    #[serde(default)]
+    table: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ArchiveDownloadQuery {
+    /// primary(缺省)= 主文件;companion = call_matches 伴生文件。
+    #[serde(default)]
+    part: Option<String>,
+}
+
+fn archive_filters(q: &ArchiveRunsQuery) -> (Option<String>, Option<String>) {
+    let norm = |v: &Option<String>| {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "all")
+            .map(str::to_string)
+    };
+    (norm(&q.table), norm(&q.status))
+}
+
+/// 路径边界:冷文件 canonical 后必须位于归档根内(禁穿越/软链逃逸)。
+fn archive_path_in_root(root: &std::path::Path, raw: &str) -> Option<std::path::PathBuf> {
+    let root = std::fs::canonicalize(root).ok()?;
+    let path = std::fs::canonicalize(raw).ok()?;
+    path.starts_with(&root).then_some(path)
+}
+
+/// T7:归档清单行(id, table, file, min, max, rows, bytes, status, created,
+/// finished, checksum, companion)。
+type ArchiveRunListRow = (
+    i64,
+    String,
+    String,
+    i64,
+    i64,
+    i64,
+    i64,
+    String,
+    i64,
+    Option<i64>,
+    Option<String>,
+    Option<String>,
+);
+
+/// `GET /admin/archive/runs`:全量归档清单(分页 + 表/状态筛选;文件在场性)。
+async fn admin_archive_runs(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+    Query(q): Query<ArchiveRunsQuery>,
+) -> Result<Json<Value>, GatewayError> {
+    let list_q = ListPageQuery {
+        page: q.page,
+        page_size: q.page_size,
+        ..ListPageQuery::default()
+    };
+    let (limit, offset, page, page_size) = page_window(&app.pool, &list_q).await?;
+    let (table, status) = archive_filters(&q);
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM archive_runs \
+         WHERE (? IS NULL OR table_name = ?) AND (? IS NULL OR status = ?)",
+    )
+    .bind(&table)
+    .bind(&table)
+    .bind(&status)
+    .bind(&status)
+    .fetch_one(&app.pool)
+    .await?;
+    let rows: Vec<ArchiveRunListRow> = sqlx::query_as(
+        "SELECT id, table_name, file_path, min_id, max_id, rows, bytes, status, \
+         created_at, finished_at, checksum, companion_path \
+         FROM archive_runs \
+         WHERE (? IS NULL OR table_name = ?) AND (? IS NULL OR status = ?) \
+         ORDER BY id DESC LIMIT ? OFFSET ?",
+    )
+    .bind(&table)
+    .bind(&table)
+    .bind(&status)
+    .bind(&status)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&app.pool)
+    .await?;
+    let data: Vec<Value> = rows
+        .into_iter()
+        .map(
+            |(
+                id,
+                table_name,
+                file,
+                min_id,
+                max_id,
+                rows,
+                bytes,
+                status,
+                created_at,
+                finished_at,
+                checksum,
+                companion_path,
+            )| {
+                json!({
+                    "id": id,
+                    "table": table_name,
+                    "file": file,
+                    "filename": std::path::Path::new(&file)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                    "file_exists": std::path::Path::new(&file).exists(),
+                    "companion_path": companion_path,
+                    "companion_exists": companion_path
+                        .as_deref()
+                        .is_some_and(|p| std::path::Path::new(p).exists()),
+                    "min_id": min_id,
+                    "max_id": max_id,
+                    "rows": rows,
+                    "bytes": bytes,
+                    "checksum": checksum,
+                    "status": status,
+                    "created_at": created_at,
+                    "finished_at": finished_at,
+                })
+            },
+        )
+        .collect();
+    Ok(Json(json!({
+        "object": "list",
+        "data": data,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    })))
+}
+
+/// `GET /admin/archive/runs/{id}/download`:单文件下载(attachment;根内校验)。
+async fn admin_archive_download(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+    Path(id): Path<i64>,
+    Query(q): Query<ArchiveDownloadQuery>,
+) -> Result<Response, GatewayError> {
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT file_path, companion_path FROM archive_runs WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&app.pool)
+            .await?;
+    let Some((primary, companion)) = row else {
+        return Err(GatewayError::admin_not_found());
+    };
+    let raw = if q.part.as_deref() == Some("companion") {
+        companion.ok_or_else(GatewayError::admin_not_found)?
+    } else {
+        primary
+    };
+    let root = crate::db::archive::archive_root(&app.config.database_url);
+    let path = archive_path_in_root(&root, &raw).ok_or_else(GatewayError::admin_not_found)?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| GatewayError::admin_not_found())?;
+    let filename = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| format!("archive-{id}.ndjson.gz"));
+    let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+        .map_err(|_| GatewayError::server())?;
+    Ok((
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/gzip")],
+        [("content-disposition", disposition)],
+        Body::from(bytes),
+    )
+        .into_response())
+}
+
+/// `POST /admin/archive/runs/batch` `{ids, op:"delete"}`:删文件(主+伴生)+ 行;
+/// 不动 `archive_state` 水位(已归档事实保留)。逐项部分成功契约。
+async fn admin_archive_batch(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+    Json(body): Json<BatchRequest>,
+) -> Result<Json<Value>, GatewayError> {
+    let (ids, op) = validate_batch(&body, db::settings::batch_limit(&app.pool).await?)?;
+    if op != BatchOp::Delete {
+        return Err(
+            GatewayError::bad_request("archive batch supports op=delete only")
+                .with_code("batch_op_rejected"),
+        );
+    }
+    let ids = parse_numeric_ids(ids)?;
+    let root = crate::db::archive::archive_root(&app.config.database_url);
+    let mut results: Vec<BatchItem> = Vec::with_capacity(ids.len());
+    for id in ids {
+        let row: Option<(String, Option<String>)> =
+            sqlx::query_as("SELECT file_path, companion_path FROM archive_runs WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&app.pool)
+                .await?;
+        let Some((primary, companion)) = row else {
+            results.push(BatchItem {
+                id: id.to_string(),
+                ok: false,
+                error: Some("archive run not found".into()),
+            });
+            continue;
+        };
+        for raw in std::iter::once(Some(primary))
+            .chain(std::iter::once(companion))
+            .flatten()
+        {
+            if let Some(path) = archive_path_in_root(&root, &raw) {
+                if let Err(e) = tokio::fs::remove_file(&path).await {
+                    tracing::warn!(id, path = %path.display(), error = %e, "archive file delete failed");
+                }
+            }
+        }
+        match sqlx::query("DELETE FROM archive_runs WHERE id = ?")
+            .bind(id)
+            .execute(&app.pool)
+            .await
+        {
+            Ok(_) => results.push(BatchItem {
+                id: id.to_string(),
+                ok: true,
+                error: None,
+            }),
+            Err(e) => results.push(BatchItem {
+                id: id.to_string(),
+                ok: false,
+                error: Some(e.to_string()),
+            }),
+        }
+    }
+    Ok(batch_response(results))
 }
 
 // ═══ PRASEODYMIUM_V1:路由策略体系管理面(D1/D2/D5/D6/D7;ADR-P1/P3/P4/P6)════

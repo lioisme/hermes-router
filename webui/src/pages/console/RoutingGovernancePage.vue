@@ -411,7 +411,7 @@ watch([policiesHandle.error, rulesHandle.error, healthHandle.error, blocksHandle
 
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger
+        <TabsTrigger class="h-9!"
           v-for="tb in TABS"
           :key="tb"
           :value="tb"

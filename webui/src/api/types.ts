@@ -81,6 +81,30 @@ export interface AuthEventsPage {
   page_size: number
 }
 
+/** 2026-12-13 业主令⑨:逐会话实体(UA/IP/时间/当前标记)。 */
+export interface SessionDto {
+  id: string
+  user_agent: string
+  ip: string
+  created_at: number
+  last_seen_at: number
+  expires_at: number
+  revoked_at: number | null
+  revoked_reason: string
+  current: boolean
+  active: boolean
+}
+export interface SessionListDto {
+  object: 'list'
+  data: SessionDto[]
+  total: number
+}
+export interface SessionBatchResult {
+  results: Array<{ id: string, ok: boolean }>
+  succeeded: number
+  failed: number
+}
+
 /**
  * STACK_V1 TY-02:管理端事件行的**归因增量**(本人面按定义不含这两枚)。
  * 曾是一份内联字面量写在调用点,现与本人面共享 `AuthEventDto` 作基座。
@@ -870,33 +894,6 @@ export interface GroupSummaryDto {
   /** INDIUM_V1 D10(V219):占比 = 后端 share 窗口式直出(分母 = 全部分组),前端零自算 */
   share: number
 }
-
-/** PRISM_V1 D6:兑换码(列表展示形态:遮蔽码) */
-export interface RedeemCodeDto {
-  id: number
-  code: string
-  status: 'unused' | 'used' | 'inactive'
-  is_active: boolean
-  value: number
-  memo: string
-  created_by: string | null
-  redeemed_by: string | null
-  redeemed_by_username: string | null
-  redeemed_at: string | null
-  /** UNBIQUADIUM D7(WO-122 令⑦):已兑换次数 / 可兑换次数上限;uses >= max_uses = 已核销 */
-  uses: number
-  max_uses: number
-  created_at: string
-}
-
-export interface RedeemCodeStatsDto {
-  total: number
-  used: number
-  unused: number
-  inactive: number
-}
-
-export interface RedeemCodeStatsEnvelope { stats: RedeemCodeStatsDto }
 
 /** PRISM_V1 D7:内置主题槽样例(查看面;subject 品牌已替换,html = 完整文档) */
 export interface MailThemeSlotDto {
@@ -2300,7 +2297,6 @@ export interface PaymentSettleEnvelope { settled: boolean; outcome?: string }
 /** 通道探测:`probe_code` = PSP 对未知单的业务码(「服务在、单不在」= 通道可用) */
 export interface PaymentProbeEnvelope { ok: boolean; probe_code?: number }
 export interface WalletBalanceDto { balance: number }
-export interface WalletRedeemDto { balance: number; value: number }
 export interface WalletPageDto {
   balance: number
   transactions: WalletTransactionDto[]
@@ -2342,20 +2338,6 @@ export interface OAuthProvidersAdminEnvelope { providers: OAuthProviderAdminDto[
 export interface OAuthProviderAdminEnvelope { provider: OAuthProviderAdminDto }
 export interface ClientSecretDto { client_secret: string }
 // UNTRISEPTIUM_V1 令③:OAuthBindingsPageDto 随绑定列表页退役
-export interface RedeemCodesCreateDto { created: number; codes: string[]; max_uses?: number }
-export interface RedeemCodePageDto { redeem_codes: RedeemCodeDto[]; total: number; page: number; page_size: number }
-export interface RedeemCodeEnvelope { redeem_code: RedeemCodeDto }
-export interface RedeemCodeRevealDto { code: string }
-/** WO-127 批4 U4-3(令⑯):单码核销记录行(已删除用户 = user_id/username 双 null) */
-export interface RedeemCodeClaimDto {
-  id: number
-  code_id: number
-  user_id: string | null
-  username: string | null
-  value: number
-  redeemed_at: string
-}
-export interface RedeemCodeClaimsPageDto { claims: RedeemCodeClaimDto[]; total: number; page: number; page_size: number }
 export interface ReservedGroupsEnvelope { groups: ReservedGroupDto[] }
 export interface ReservedGroupEnvelope { group: ReservedGroupDto }
 export interface ReservedGroupSeedDto { added: number }
@@ -2428,9 +2410,73 @@ export interface EmailDomainRuleRestoreDto { created: number }
 /** 再归因出参(ops 面 `reclassify_model_vendors` 直出 `{updated}`) */
 export interface SettingsEnvelope { settings: SystemSettings }
 export interface SettingsUpdateDto { settings: SystemSettings; restart_required?: boolean }
+// ── T13:归档管理面(状态/阈值/热行数/清单)──
+export interface ArchiveTableStatusDto {
+  table: string
+  settings_key: string
+  threshold: number
+  hot_rows: number
+  deletable: boolean
+}
+export interface ArchiveStateDto {
+  table: string
+  watermark_id: number
+  watermark_created_at: number
+  archived_rows: number
+  updated_at: number
+}
+export interface ArchiveRunDto {
+  id: number
+  table: string
+  file: string
+  min_id: number
+  max_id: number
+  rows: number
+  bytes: number
+  status: string
+  created_at: number
+  // T7:管理清单补充字段(status.runs 最近 20 条不带 ⇒ 可选)
+  filename?: string
+  file_exists?: boolean
+  companion_path?: string | null
+  companion_exists?: boolean
+  checksum?: string | null
+  finished_at?: number | null
+}
+export interface ArchiveStatusDto {
+  low_water_pct: number
+  batch_rows: number
+  call_logs_hot_rows: number
+  call_logs_threshold: number
+  tables: ArchiveTableStatusDto[]
+  states: ArchiveStateDto[]
+  runs: ArchiveRunDto[]
+}
+export interface ArchiveRunNowDto {
+  ran_at: number
+  results: Array<{
+    table: string
+    rows?: number
+    max_id?: number
+    file?: string
+    deletable?: boolean
+    skipped?: boolean
+    error?: string
+  }>
+}
+
 export interface RestoreDto { status: string; note?: string }
 /** 备份下载是**客户端聚合**(blob + 随头文件名)，非后端 JSON 契约 */
 export interface BackupFileDto { blob: Blob; filename: string | null }
+/** T7:归档文件分页清单 */
+export interface ArchiveRunsDto {
+  object: string
+  data: ArchiveRunDto[]
+  total: number
+  page: number
+  page_size: number
+}
+export interface ArchiveFileDto { blob: Blob; filename: string | null }
 export interface SecretRotationCountsDto {
   channel_credentials: number
   api_keys: number
@@ -2948,7 +2994,12 @@ export interface CredentialMetrics {
   last_error_code: string | null
 }
 
-export interface ProviderDriversEnvelope { drivers: ProviderDriver[]; total: number }
+export interface ProviderDriversEnvelope {
+  drivers: ProviderDriver[]
+  total: number
+  /** T9:DB 中已有实例引用、但本二进制未链接的驱动名(部署/改名诊断)。 */
+  unlinked_drivers?: string[]
+}
 export interface ProviderInstancesEnvelope { provider_instances: ProviderInstance[]; total: number }
 export interface ProviderEndpointsEnvelope {
   /** DUBNIUM_V1 D4:实例引用 = 专业 ID。 */
@@ -3062,11 +3113,9 @@ export interface AnnouncementUpsertBody {
   expires_at?: number | null
 }
 
-// ─── 奖励中心(WO-162 第一百六十二次业主令)────────────────────────────────
+// ─── Promotion domain (2026-12-13): gifts / tasks / activities / gift codes ──
 
-// ─── 营销/奖励(WO-162 建域;WO-165 原子条件/门槛/投放)────────────────────
-
-/** 驱动字段声明(后端 manifest 下发;前端泛化渲染,零具体类型分支)。 */
+/** Condition-driver field declared by the backend manifest. */
 export interface MarketingFieldDto {
   key: string
   label_key: string
@@ -3081,190 +3130,53 @@ export interface MarketingFieldDto {
   default_bool: boolean | null
 }
 
-/** 任务/门槛驱动清单。 */
+/** Task condition-driver list. */
 export interface MarketingDriverManifestDto {
   kind: string
   label_key: string
   fields: MarketingFieldDto[]
 }
 
-/** 落库条件(原子:一个驱动 + 参数;集合参数 = 同一谓词内的合取)。 */
+export interface MarketingDriverListDto {
+  object: 'list'
+  data: MarketingDriverManifestDto[]
+  total: number
+}
+
+/** Stored condition (one driver + params). */
 export interface RewardConditionWriteDto {
   driver: string
   params: Record<string, unknown>
 }
 
-/** 任务条件(带进度与实体标签)。 */
-export interface RewardConditionDto extends RewardConditionWriteDto {
-  labels?: Record<string, string>
-  /** 驱动声明的条件动作位(如 `binding_token`) */
-  action?: string | null
-  progress: RewardProgressDto
-  passed: boolean
-  error?: string | null
-}
-
-/** 额度卡状态(派生;零状态列)。 */
-export type QuotaCardStatus = 'active' | 'exhausted' | 'expired' | 'revoked'
-
-export interface RewardModelRefDto {
-  id: number
-  name: string
-}
-
 export interface RewardProgressDto {
   current: number
-  /** null = 未知(Star 任务只在领取时实查) */
   target: number | null
   known: boolean
 }
 
-/** 奖励项(当前唯一形态 = 额度卡)。 */
-export interface RewardItemDto {
-  id: number
-  code: string
-  kind: 'quota_card'
-  title: string
-  tokens: number
-  valid_days: number
-  stock_total: number | null
-  stock_used: number
-  stock_remaining: number | null
-  is_enabled: boolean
-  models: RewardModelRefDto[]
-  created_at: string
-  updated_at: string
-}
-
-/** 用户面任务(门槛集 + 进度 + 领取状态)。 */
-export interface RewardTaskDto {
-  id: number
-  code: string
-  title: string
-  description: string
-  starts_at: string | null
-  ends_at: string | null
-  claimed: boolean
-  claimable: boolean
-  /** true = 仅剩“领取时校验”的外部门槛（如 GitHub Star），可点击并由 claim 终判。 */
-  verification_required: boolean
-  daily_limit: number | null
-  claimed_today: number
-  daily_remaining: number | null
-  /** v25:NULL = 不限;total/per_user 的已领与剩余由服务端派生。 */
-  total_limit: number | null
-  per_user_limit: number | null
-  claimed_total: number
-  per_user_claimed: number
-  total_remaining: number | null
-  per_user_remaining: number | null
-  /** once = 终身一次;daily = 每业务日可领(业主令②)。 */
-  claim_period: 'once' | 'daily'
-  /** 下一业务日界(服务端 UTC+8 单源);投放卡“仅当天关闭”以此为过期点。 */
-  next_reset_at: string
-  stock_ok: boolean
-  gates: RewardGateProgressDto[]
-  progress: RewardProgressDto
-  rewards: RewardItemDto[]
-}
-
-/** 管理面任务(门槛引用 + 关联奖励;gates/items = 完整内嵌数组)。 */
-export interface RewardTaskAdminDto {
-  id: number
-  code: string
-  gate_ids: number[]
-  gates: RewardGateDto[]
-  title: string
-  description: string
-  starts_at: string | null
-  ends_at: string | null
-  daily_limit: number | null
-  total_limit: number | null
-  per_user_limit: number | null
-  claimed_total: number
-  is_enabled: boolean
-  item_ids: number[]
-  items: RewardItemDto[]
-  created_at: string
-  updated_at: string
-}
-
-export interface RewardTaskPageDto {
-  object: 'list'
-  data: RewardTaskAdminDto[]
-  total: number
-  page: number
-  page_size: number
-}
-
-export interface RewardItemPageDto {
-  object: 'list'
-  data: RewardItemDto[]
-  total: number
-  page: number
-  page_size: number
-}
-
-export interface RewardTaskWriteBody {
-  /** 编号由服务端派生，请求体不含 code。 */
-  gate_ids: number[]
-  title?: string
-  description?: string
-  is_enabled?: boolean
-  daily_limit?: number | null
-  /** NULL = 不限;0 由服务端拒绝。 */
-  total_limit?: number | null
-  per_user_limit?: number | null
-  starts_at?: number | null
-  ends_at?: number | null
-  item_ids: number[]
-}
-
-export interface RewardGateDto {
+/** Structurally shared by admin tasks and user task progress rows. */
+export interface RewardConditionDto {
   id: number
   code: string
   title: string
   description: string
   kind: string
   params: Record<string, unknown>
-  is_enabled: boolean
-  created_at: string
-  updated_at: string
-}
-
-export interface RewardGateWriteBody {
-  title: string
-  /** 必填:说明如何达成该门槛。 */
-  description: string
-  kind: string
-  params: Record<string, unknown>
-  is_enabled?: boolean
-}
-
-export interface RewardGateProgressDto {
-  id: number
-  code: string
-  title: string
-  description: string
-  kind: string
-  params: Record<string, unknown>
-  /** 驱动声明的动作位(如 binding_token) */
+  labels?: Record<string, string>
   action?: string | null
   progress: RewardProgressDto
   passed: boolean
-  /** 已知未通过/配置错误 → 阻塞领取；领取时校验门槛为 false。 */
   blocked?: boolean
-  /** 该门槛只在 claim 端点做权威校验（如 GitHub Star）。 */
   verification_required?: boolean
   error?: string | null
 }
 
-/** 领取 422 信封顶层的未达成门槛行(服务端结构化回执)。 */
-export interface RewardFailedGateDto {
+/** 422 claim rejection row (top-level `failed_tasks`). */
+export interface RewardFailedTaskDto {
   id: number
   code: string
   title: string
-  /** 服务端若内嵌门槛说明则展示(旧回执可能缺省)。 */
   description?: string
   kind: string
   params: Record<string, unknown>
@@ -3273,81 +3185,326 @@ export interface RewardFailedGateDto {
   passed?: boolean
 }
 
-/** 用户面投放(门槛全过才可领)。 */
-export interface RewardDropDto {
+export interface RewardModelRefDto {
   id: number
-  code: string
-  title: string
-  description: string
-  starts_at: string | null
-  ends_at: string | null
-  claimed: boolean
-  claimable: boolean
-  /** true = 仅剩“领取时校验”的外部门槛（如 GitHub Star），可点击并由 claim 终判。 */
-  verification_required: boolean
-  daily_limit: number | null
-  claimed_today: number
-  daily_remaining: number | null
-  /** v25:NULL = 不限;total/per_user 的已领与剩余由服务端派生。 */
-  total_limit: number | null
-  per_user_limit: number | null
-  claimed_total: number
-  per_user_claimed: number
-  total_remaining: number | null
-  per_user_remaining: number | null
-  claim_period: 'once' | 'daily'
-  next_reset_at: string
-  stock_ok: boolean
-  gates: RewardGateProgressDto[]
-  rewards: RewardItemDto[]
+  name: string
 }
 
-/** 管理面投放(奖励 + 门槛 + 时间窗 + 日限/累计限)。 */
-export interface RewardDropAdminDto {
+export type GiftKind = 'balance' | 'tokens' | 'subscription'
+
+/** Gift (a deliverable attached to one or more activities / code batches). */
+export interface GiftDto {
   id: number
   code: string
+  kind: GiftKind
   title: string
   description: string
-  starts_at: string | null
-  ends_at: string | null
-  daily_limit: number | null
-  total_limit: number | null
-  per_user_limit: number | null
-  claimed_total: number
+  amount_micros: number | null
+  tokens: number | null
+  plan_code: string | null
+  valid_days: number
   is_enabled: boolean
-  item_ids: number[]
-  gate_ids: number[]
-  items: RewardItemDto[]
-  gates: RewardGateDto[]
+  models: RewardModelRefDto[]
   created_at: string
   updated_at: string
 }
 
-export interface RewardDropWriteBody {
+export interface GiftWriteBody {
+  kind: GiftKind
   title: string
-  description?: string
-  starts_at?: number | null
-  ends_at?: number | null
-  daily_limit?: number | null
-  /** NULL = 不限;0 由服务端拒绝。 */
-  total_limit?: number | null
-  per_user_limit?: number | null
-  is_enabled?: boolean
-  item_ids: number[]
-  gate_ids: number[]
-}
-
-export interface RewardItemWriteBody {
-  /** 编号由服务端派生（UNHEXHEXIUM_V1 W3），请求体不含 code。 */
-  title?: string
-  tokens: number
+  description: string
+  amount_micros?: number | null
+  tokens?: number | null
   valid_days: number
-  is_enabled?: boolean
-  stock_total?: number | null
+  is_enabled: boolean
   model_ids: number[]
 }
 
-/** 用户额度卡(列表/详情同一投影)。 */
+export interface GiftPageDto {
+  object: 'list'
+  data: GiftDto[]
+  total: number
+  page: number
+  page_size: number
+}
+
+/** Admin task. */
+export interface MarketingTaskDto {
+  id: number
+  code: string
+  kind: string
+  params: Record<string, unknown>
+  title: string
+  description: string
+  is_enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface MarketingTaskWriteBody {
+  kind: string
+  params: Record<string, unknown>
+  title: string
+  description: string
+  is_enabled: boolean
+}
+
+export interface MarketingTaskPageDto {
+  object: 'list'
+  data: MarketingTaskDto[]
+  total: number
+  page: number
+  page_size: number
+}
+
+/** User activity = N gifts + N tasks + limits/window. */
+export interface RewardActivityDto {
+  id: number
+  code: string
+  title: string
+  description: string
+  /** First gift (compatibility field); prefer `gifts`. */
+  gift: GiftDto | null
+  gift_id?: number | null
+  gift_ids: number[]
+  gifts: GiftDto[]
+  gift_models: number[] | null
+  starts_at: string | null
+  ends_at: string | null
+  popup: boolean
+  claimed: boolean
+  claimable: boolean
+  verification_required: boolean
+  daily_limit: number | null
+  claimed_today: number
+  daily_remaining: number | null
+  per_user_limit: number | null
+  per_user_claimed: number
+  per_user_remaining: number | null
+  total_limit: number | null
+  claimed_total: number
+  total_remaining: number | null
+  claim_period: 'once' | 'daily'
+  next_reset_at: string
+  tasks: RewardConditionDto[]
+  progress: RewardProgressDto
+}
+
+export interface RewardActivityListDto {
+  object: 'list'
+  data: RewardActivityDto[]
+  total: number
+}
+
+/** Admin activity. */
+export interface MarketingActivityAdminDto {
+  id: number
+  code: string
+  title: string
+  description: string
+  /** First gift (compatibility field); prefer `gifts`. */
+  gift_id: number | null
+  gift_ids: number[]
+  gift: GiftDto | null
+  gifts: GiftDto[]
+  task_ids: number[]
+  starts_at: string | null
+  ends_at: string | null
+  daily_limit: number | null
+  per_user_limit: number | null
+  total_limit: number | null
+  popup: boolean
+  is_enabled: boolean
+  claimed_delivery: number
+  created_at: string
+  updated_at: string
+}
+
+export interface MarketingActivityWriteBody {
+  title: string
+  description: string
+  gift_ids: number[]
+  /** Legacy single-gift alias; ignored when `gift_ids` is present. */
+  gift_id?: number
+  task_ids: number[]
+  starts_at: number | null
+  ends_at: number | null
+  daily_limit: number | null
+  per_user_limit: number | null
+  total_limit: number | null
+  popup: boolean
+  is_enabled: boolean
+}
+
+export interface MarketingActivityPageDto {
+  object: 'list'
+  data: MarketingActivityAdminDto[]
+  total: number
+  page: number
+  page_size: number
+}
+
+/** One gift delivery inside a claim/redeem response. */
+export interface RewardDeliveryDto {
+  gift: GiftDto
+  cards: QuotaCardDto[]
+  balance_micros: number | null
+}
+
+/** Claim receipt: balance credits and/or quota-card issuances. */
+export interface RewardActivityClaimDto {
+  claim: {
+    claim_uid: string
+    activity_id: number
+    claimed_at: string
+  }
+  /** First gift (compatibility field); prefer `gifts`. */
+  gift: GiftDto
+  gifts: GiftDto[]
+  deliveries: RewardDeliveryDto[]
+  cards: QuotaCardDto[]
+  balance_micros: number | null
+}
+
+export interface RewardCodeRedeemResultDto {
+  gift: GiftDto
+  gifts: GiftDto[]
+  deliveries: RewardDeliveryDto[]
+  cards: QuotaCardDto[]
+  balance_micros: number | null
+}
+
+/** Gift issue (activity claim or code redemption) as seen by its owner. */
+export interface RewardIssueDto {
+  id: number
+  gift_id: number
+  source: 'activity' | 'code'
+  status: string
+  issued_ref: string | null
+  created_at: string
+  issued_at: string | null
+}
+
+export interface RewardIssuePageDto {
+  object: 'list'
+  data: RewardIssueDto[]
+  total: number
+  page: number
+  page_size: number
+}
+
+/** Gift-code batch list row. */
+export interface GiftCodeBatchDto {
+  id: number
+  batch_uid: string
+  /** First gift (compatibility field); prefer `gifts`. */
+  gift_id: number | null
+  gift_ids: number[]
+  gift: GiftDto | null
+  gifts: GiftDto[]
+  title: string
+  memo: string
+  quantity: number
+  redeemed: number
+  expires_at: string | null
+  is_active: boolean
+  created_at: string
+}
+
+export interface GiftCodeBatchPageDto {
+  object: 'list'
+  data: GiftCodeBatchDto[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface GiftCodeBatchCreateBody {
+  gift_ids: number[]
+  /** Legacy single-gift alias; ignored when `gift_ids` is present. */
+  gift_id?: number
+  title: string
+  memo: string
+  quantity: number
+  expires_at: number | null
+}
+
+/** Plaintext codes are present only in the create response. */
+export interface GiftCodeBatchCreateDto {
+  id: number
+  codes: string[]
+}
+
+export interface GiftCodeItemDto {
+  id: number
+  code_hint: string
+  max_uses: number
+  redeemed: number
+  expires_at: string | null
+  is_active: boolean
+  created_at: string
+}
+
+export interface GiftCodeItemPageDto {
+  object: 'list'
+  data: GiftCodeItemDto[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface GiftCodeRevealDto {
+  code: string
+  hint: string
+}
+
+export interface GiftCodeClaimDto {
+  id: number
+  user_id: string
+  redeemed_at: string
+}
+
+export interface GiftCodeClaimPageDto {
+  object: 'list'
+  data: GiftCodeClaimDto[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface MarketingClaimDto {
+  id: number
+  claim_uid: string
+  user_id: string
+  activity_id: number
+  evidence: Record<string, unknown> | null
+  claimed_at: string
+}
+
+export interface MarketingClaimPageDto {
+  object: 'list'
+  data: MarketingClaimDto[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface RewardBatchItemDto {
+  id: string
+  ok: boolean
+  error?: string
+}
+
+export interface RewardBatchResultDto {
+  results: RewardBatchItemDto[]
+  succeeded: number
+  failed: number
+}
+
+/** Quota card status (derived; no state column). */
+export type QuotaCardStatus = 'active' | 'exhausted' | 'expired' | 'revoked'
+
+/** User quota card (list/detail share the same projection). */
 export interface QuotaCardDto {
   id: number
   card_uid: string
@@ -3385,105 +3542,13 @@ export interface RewardCardDetailDto {
   usage_total: number
 }
 
-export interface RewardTaskClaimDto {
-  claim: {
-    claim_uid: string
-    task_id: number
-    claimed_at: string
-  }
-  cards: QuotaCardDto[]
-}
-
-export interface RewardDropClaimDto {
-  claim: {
-    claim_uid: string
-    drop_id: number
-    claimed_at: string
-  }
-  cards: QuotaCardDto[]
-}
-
-export interface RewardClaimDto {
-  claim_uid: string
-  user_id: string
-  username: string | null
-  source_kind: 'task' | 'drop' | 'unknown'
-  task_id: number | null
-  drop_id: number | null
-  source_code: string | null
-  source_title: string | null
-  evidence: Record<string, unknown> | null
-  claimed_at: string
-}
-
-export interface RewardClaimPageDto {
-  object: 'list'
-  data: RewardClaimDto[]
-  total: number
-  page: number
-  page_size: number
-}
-
 export interface RewardModelOptionDto {
   id: number
   name: string
-  model_tier: 'normal' | 'test' | 'free'
-}
-/** WO-162:奖励域具名信封(TY-02:SDK 调用点禁内联响应形状)。 */
-export interface RewardTaskListDto {
-  object: 'list'
-  data: RewardTaskDto[]
-  total: number
-}
-
-export interface RewardDropListDto {
-  object: 'list'
-  data: RewardDropDto[]
-  total: number
-}
-
-export interface RewardGatePageDto {
-  object: 'list'
-  data: RewardGateDto[]
-  total: number
-  page: number
-  page_size: number
-}
-
-export interface RewardDropPageDto {
-  object: 'list'
-  data: RewardDropAdminDto[]
-  total: number
-  page: number
-  page_size: number
-}
-
-export interface MarketingDriverListDto {
-  object: 'list'
-  data: MarketingDriverManifestDto[]
-  total: number
-}
-
-export interface RewardGateIdDto {
-  gate: { id: number }
-}
-
-export interface RewardDropIdDto {
-  drop: { id: number }
 }
 
 export interface RewardModelOptionListDto {
-  object: 'list'
   data: RewardModelOptionDto[]
-  total: number
-}
-
-export interface RewardTaskIdDto {
-  task: { id: number }
-}
-
-export interface RewardItemIdDto {
-  item: { id: number }
 }
 
 export interface RewardBindingTokenDto {

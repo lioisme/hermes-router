@@ -87,6 +87,7 @@ const hasValue = computed(() => Boolean(model.value))
           invalid && 'border-destructive focus-visible:ring-destructive',
         )"
         :aria-label="label"
+        :title="label"
       >
         <MorphIcon :icon="CalendarGlyph" reducedMotion="user" class="size-4 shrink-0 text-muted-foreground" />
         <span class="truncate">{{ label }}</span>

@@ -17,19 +17,6 @@ export type EffortValue = (typeof EFFORT_VALUES)[number]
 /** custom 数值档的缺省(页面 NumberInput 预填;数值思考强度方言常用档位) */
 export const EFFORT_CUSTOM_DEFAULT = 2048
 
-/**
- * OPAL_V1 D3(第四十三次业主后令③):调试台卡片帧几何单源(DP-01)。
- * **UNQUADUNIUM_V1 令⑨改判**:卡片由「min/max 高度包内容」改为**确定视口高度** ——
- * 旧形没有 height ⇒ 内容少时卡片只有 24rem,页脚大片留白;消息区也不贴底。
- * 现高度 = 视口差(Appbar + 页头 + 底部留白),消息区 flex-1 滚动并贴底。
- */
-export const CARD_FRAME = {
-  /** 卡片高度下限(移动档不再固定 520px):384px */
-  minHeight: '24rem',
-  /** 视口自适应(确定高度,不是 max):Appbar + 页头 + 底部留白让出的差 */
-  height: 'calc(100dvh - 14rem)',
-} as const
-
 import type { ChatContentPart, ChatMessageInput } from '@/api'
 
 export const PLAYGROUND_ATTACHMENT_MAX_BYTES = 4 * 1024 * 1024

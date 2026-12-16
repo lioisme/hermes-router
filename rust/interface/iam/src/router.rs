@@ -36,8 +36,10 @@ where
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
         .route("/auth/refresh", post(refresh))
-        // IRIDIUM_V1 D1.5(令③):会话生命周期(无状态;吊销 = token_version 全域)
+        // IRIDIUM_V1 D1.5(令③):会话生命周期;2026-12-13 起为逐会话实体
         .route("/auth/logout", post(session::logout))
+        .route("/auth/sessions", get(session::list_sessions))
+        .route("/auth/sessions/batch", post(session::batch_sessions))
         .route("/auth/sessions/revoke-all", post(session::revoke_all))
         // RECTIFY_V3 遗迹:链接式验证零兼容退役,哨兵 404 显式拒绝
         .route("/auth/verify", get(verify_link_retired))

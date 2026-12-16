@@ -283,7 +283,7 @@ async fn apogee_vendor_group_no_longer_500() {
     let admin = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
+    let token = access_token(&state, &admin.id);
 
     // E5 原缺陷:`SELECT v.display_name` 命中不存在的列 → 500。
     // FERRUM_V1 D3 改判:供给厂商维随 vendors 命名表退役 ⇒ 该维是**闭集拒绝**
@@ -363,18 +363,10 @@ async fn apogee_envelope_single_shape() {
     let cfg = test_config(&pool_path(&dir));
     let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
-    let user_token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let user_token = access_token(&state, &seed.user_id);
     // seed_full 的首用户 = 初始管理员(register_auto 首行成管),同一身份兼负
     // 普通用户(明细分页)与管理员(管理态四处)两侧断言。
-    let admin_token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let admin_token = access_token(&state, &seed.user_id);
 
     // 明细信封:/v1 与 /admin 同为 `{object,data,total,page,page_size}`(E3b 分叉退役)
     for (uri, token) in [
@@ -564,7 +556,7 @@ async fn indium_grouped_detail_and_rollup_tracks_agree() {
     let admin = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
+    let token = access_token(&state, &admin.id);
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
 
     // 三行明细:同一 UA 两行成功 + 另一 UA 一行失败(成功行归因列 NULL = 生产形态)
@@ -692,11 +684,7 @@ async fn indium_user_grouped_allowlist_enforced() {
     let cfg = test_config(&pool_path(&dir));
     let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
-    let token = state
-        .platform
-        .jwt
-        .issue_access(&seed.user_id, 0, 900)
-        .unwrap();
+    let token = access_token(&state, &seed.user_id);
 
     let (status, body) = get_json(&state, "/api/v1/usage/summary?group_by=client", &token).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -724,7 +712,7 @@ async fn indium_grouped_summary_accepts_the_browser_query_shape() {
     let admin = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&admin.id, 0, 900).unwrap();
+    let token = access_token(&state, &admin.id);
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let now = hermes_router_gateway::db::now_epoch();
     sqlx::query(

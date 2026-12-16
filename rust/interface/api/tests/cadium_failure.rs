@@ -214,7 +214,7 @@ async fn cadium_cooled_leg_yields_and_the_switch_restores_legacy() {
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let seed = seed_full(&pool, &broken.base_url, "priority_weight", 1).await;
     // 坏渠道配两把可解密凭据 ⇒ 「换 Key」与「换候选」两半区可分
     // (DUBNIUM D8:密文域单源收口 —— 夹具改新域 AAD `hermes-router:credential:{id}`,
@@ -369,7 +369,7 @@ async fn cadium_observation_columns_stay_off_the_user_face() {
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
     let (_, body) = chat(&state, &user).await;
@@ -522,7 +522,7 @@ async fn cadium_upstream_identity_body_header_and_ledger() {
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
     // 上游锚点 = `gpt-4o-0`(seed_full 首枚);客户端请求名 = `my-gpt`
@@ -599,7 +599,7 @@ async fn cadium_last_routable_leg_guard_retired() {
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let admin = state.platform.jwt.issue_access(&root.id, 0, 900).unwrap();
+    let admin = access_token(&state, &root.id);
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
     let route_id: i64 = sqlx::query_scalar("SELECT id FROM virtual_model_routes LIMIT 1")

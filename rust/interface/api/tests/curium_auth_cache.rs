@@ -48,7 +48,7 @@ async fn cache_hit_then_instant_revocation() {
     let row = users::register_auto(&pool, "curium-auth", Some("curium-auth@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&row.id, 0, 900).unwrap();
+    let token = access_token(&state, &row.id);
 
     // ① 冷(miss)→ 热(hit):同 token 第二次请求走缓存
     let (s1, _) = get_me(&state, &token).await;

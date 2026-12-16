@@ -235,6 +235,17 @@ pub async fn record_success(
     credential_id: i64,
     now: i64,
 ) -> Result<(), sqlx::Error> {
+    // Every successful upstream response is a validation pass: the credential's
+    // "last validated" time is the last successful call. Second granularity
+    // collapses concurrent successes without a write per request.
+    sqlx::query(
+        "UPDATE provider_credentials SET validated_at = ?2, updated_at = ?2 \
+         WHERE channel_credential_id = ?1 AND (validated_at IS NULL OR validated_at < ?2)",
+    )
+    .bind(credential_id)
+    .bind(now)
+    .execute(pool)
+    .await?;
     // 稳态成功是热路径:先用只读查询判定是否需要落事实。旧形态即使 0 行变更也
     // 会开启写事务并争抢 SQLite 单写锁。
     let due: i64 = sqlx::query_scalar(
@@ -614,6 +625,43 @@ mod tests {
         assert_eq!(
             snap[&1].state, "retired",
             "retired 只能由 reset/校验成功恢复"
+        );
+    }
+    /// 2026-12-13 owner brief §7: a successful call is a validation pass.
+    /// `validated_at` advances on every success (second granularity), not only
+    /// on manual validation and not behind the 60s health throttle.
+    #[tokio::test]
+    async fn success_advances_validated_at_every_second() {
+        let pool = pool().await;
+        sqlx::query(
+            "INSERT INTO provider_instances (id, slug, display_name, driver_name, channel_id, created_at, updated_at)              VALUES (1, 'i', 'i', 'custom', 1, 100, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO provider_credentials (id, instance_id, channel_credential_id, auth_method, created_at, updated_at)              VALUES (1, 1, 1, 'api_key', 100, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        record_success(&pool, 1, 100).await.unwrap();
+        let first: Option<i64> =
+            sqlx::query_scalar("SELECT validated_at FROM provider_credentials WHERE id = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(first, Some(100));
+        record_success(&pool, 1, 101).await.unwrap();
+        let second: Option<i64> =
+            sqlx::query_scalar("SELECT validated_at FROM provider_credentials WHERE id = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            second,
+            Some(101),
+            "success must advance past the 60s health throttle"
         );
     }
 }

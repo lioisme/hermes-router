@@ -58,7 +58,7 @@ async fn setup() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String) {
     let user = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     (state, pool, dir, token)
 }
 
@@ -228,7 +228,7 @@ async fn non_tester_gets_403_on_test_tier_and_tester_passes() {
     let alice = db::users::register_auto(&pool, "alice", None, "hash")
         .await
         .unwrap();
-    let alice_token = state.platform.jwt.issue_access(&alice.id, 0, 900).unwrap();
+    let alice_token = access_token(&state, &alice.id);
 
     let (status, body) = admin_req(
         &state,

@@ -240,6 +240,11 @@ afterEach(() => {
 
 async function mountSavePage(mode: 'create' | 'edit') {
   vi.spyOn(providerInstancesApi, 'drivers').mockResolvedValue([DRIVER])
+  vi.spyOn(providerInstancesApi, 'driverCatalog').mockResolvedValue({
+    drivers: [DRIVER],
+    total: 1,
+    unlinked_drivers: [],
+  })
   vi.spyOn(providerInstancesApi, 'get').mockResolvedValue(INSTANCE)
   const create = vi.spyOn(providerInstancesApi, 'create').mockResolvedValue(INSTANCE)
   const update = vi.spyOn(providerInstancesApi, 'update').mockResolvedValue(INSTANCE)

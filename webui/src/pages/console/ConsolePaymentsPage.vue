@@ -19,7 +19,7 @@ import { COL } from '@/lib/columns'
 import { DIALOG_WIDTH } from '@/lib/dialog'
 import { Activity, Ban, Banknote, CreditCard, EllipsisVertical, Eye, FileText, Pencil, RefreshCw, Trash2, TriangleAlert, X } from 'lucide'
 import { MorphIcon } from 'morphicons/vue'
-import { AppTooltip, FilterBar, LoadingButton, LoadingOverlay, PageHeader, PasswordInput, SecretTextarea, TablePanelSkeleton, WalletLedgerPanel } from '@/lib/components'
+import { AppTooltip, FilterBar, FilterSelect, LoadingButton, LoadingOverlay, PageHeader, PasswordInput, SecretTextarea, TablePanelSkeleton, WalletLedgerPanel } from '@/lib/components'
 import { PagerBar } from '@/lib/components'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -363,6 +363,12 @@ const attemptsRows = computed(() => attemptsHandle.data.value?.attempts ?? [])
 // ── 提现处理队列(FERRUM_V1 D7;Q-2 人工打款 MVP)─────────────────────────
 // 缺省只看待处理(requested);状态筛选三值闭集,与后端 `invalid_withdrawal_status` 同域。
 const wdStatus = ref<'requested' | 'paid' | 'rejected' | 'all'>('requested')
+const wdStatusOptions = [
+  { value: 'requested', label: t('payment.withdrawalStatus.requested') },
+  { value: 'paid', label: t('payment.withdrawalStatus.paid') },
+  { value: 'rejected', label: t('payment.withdrawalStatus.rejected') },
+  { value: 'all', label: t('common.all') },
+]
 const wdPage = ref(1)
 const wdHandle = useAsyncData(signal =>
   paymentAdminApi.listWithdrawals(
@@ -446,7 +452,7 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
     <PageHeader :title="t('nav.payments')" />
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap">
-        <TabsTrigger
+        <TabsTrigger class="h-9!"
           v-for="tabKey in TABS"
           :key="tabKey"
           :value="tabKey"
@@ -752,32 +758,14 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
       </CardHeader>
       <CardContent>
         <FilterBar class="mb-3">
-          <Select
+          <FilterSelect
+            width="w-full justify-between font-normal sm:w-40"
             :model-value="wdStatus"
-            @update:model-value="(v: unknown) => (wdStatus = String(v) as typeof wdStatus)"
-          >
-            <SelectTrigger
-              class="w-full sm:w-44"
-              data-testid="withdraw-status-filter"
-              :aria-label="t('payment.withdrawFilterStatus')"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="requested" class="text-xs">
-                {{ t('payment.withdrawalStatus.requested') }}
-              </SelectItem>
-              <SelectItem value="paid" class="text-xs">
-                {{ t('payment.withdrawalStatus.paid') }}
-              </SelectItem>
-              <SelectItem value="rejected" class="text-xs">
-                {{ t('payment.withdrawalStatus.rejected') }}
-              </SelectItem>
-              <SelectItem value="all" class="text-xs">
-                {{ t('common.all') }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+            :options="wdStatusOptions"
+            :label="t('payment.withdrawFilterStatus')"
+            testid="withdraw-status-filter"
+            @update:model-value="(v) => { wdStatus = v as typeof wdStatus }"
+          />
         </FilterBar>
         <div class="relative">
           <TablePanelSkeleton

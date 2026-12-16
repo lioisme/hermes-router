@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   # QG-01 / Q6 拍板:PR 只跑关键 journey + axe,全矩阵走 nightly(18:00 UTC)与手动能见。
   schedule:
@@ -444,7 +444,10 @@ jobs:
       - name: frontend contract gates
         run: |
           node scripts/validation/ui_discipline.mjs --self-test
+          node scripts/validation/filter_uniformity.mjs --self-test
           node scripts/validation/skeleton_standard.mjs --self-test
+          node scripts/validation/filter_row_budget.mjs --self-test
+          node scripts/validation/driver_genericity.mjs --self-test
           node scripts/validation/http_responsibility_single_source.mjs --self-test
           node scripts/validation/seo_contract.mjs --self-test
           node scripts/validation/theme_contract.mjs .
@@ -455,9 +458,16 @@ jobs:
           node scripts/i18n_error_codes.mjs .
           node scripts/validation/project_version.mjs .
           node scripts/validation/ui_discipline.mjs .
+          node scripts/validation/filter_uniformity.mjs .
           node scripts/validation/skeleton_standard.mjs .
+          node scripts/validation/filter_row_budget.mjs .
+          node scripts/validation/driver_genericity.mjs .
           node scripts/validation/http_responsibility_single_source.mjs .
           node scripts/validation/seo_contract.mjs .
+
+      # 版本单源:根 Cargo.toml ⇄ 内部依赖 pin ⇄ Cargo.lock ⇄ 5 份 README badge。
+      - name: version carriers single-source check
+        run: node scripts/release/bump_version.mjs --check
 
       # OPAL_V1 D1(OP-02):黄金语料 parity 双实现对账 —— TS 镜像与 Rust golden 测试
       # 对同一份 modelvendor_corpus.json 断言全等(语料 = 契约;本步骤真跑,非文件在位)。
@@ -631,8 +641,38 @@ jobs:
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:2017/ready && break || sleep 2
           done
+          if ! curl -sf http://127.0.0.1:2017/ready >/dev/null; then
+            docker compose logs --no-color || true
+          fi
           curl -sf http://127.0.0.1:2017/health | grep -q '"status":"ok"' || exit 1
           curl -sf http://127.0.0.1:2017/health | grep -q '"webui":"embedded"' || exit 1
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/)" = "200" ] || exit 1
           echo COMPOSE_OK
           docker compose down
+
+  # Fan-in check for branch protection: every job above must be successful.
+  # A skipped job (e.g. due to a failed upstream) also fails the gate.
+  gate:
+    name: gate
+    if: always()
+    runs-on: ubuntu-latest
+    needs: [webui, rust, memory, library-kit, e2e-perf, e2e, audit, functional, smoke, docker]
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Require every CI job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          node -e '
+          const needs = JSON.parse(process.env.NEEDS);
+          const bad = Object.entries(needs)
+            .filter(([, job]) => job.result !== "success")
+            .map(([id, job]) => `${id}=${job.result}`);
+          if (bad.length > 0) {
+            console.error(`::error::CI gate failed: ${bad.join(", ")}`);
+            process.exit(1);
+          }
+          console.log("All CI jobs succeeded.");
+          '

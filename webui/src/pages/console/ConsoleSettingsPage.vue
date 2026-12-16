@@ -1172,7 +1172,7 @@ onMounted(async () => {
          TabsContent 页(用户管理/邮件/识别管理)天然承载,本项不放松 CHROMIUM 判据 -->
     <Tabs v-model="section" class="max-w-full">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger
+        <TabsTrigger class="h-9!"
           v-for="s in SETTINGS_SECTIONS"
           :key="s"
           :value="s"
@@ -1191,7 +1191,7 @@ onMounted(async () => {
       <!-- CRAFT_V1 D11:品牌名(展示层全站生效;缺省 = 出厂品牌) -->
       <Card :class="CARD_W.settings">
         <CardHeader>
-          <CardTitle class="flex items-center gap-2 text-base">
+          <CardTitle class="flex items-center gap-2">
             <MorphIcon :icon="KeyRound" reducedMotion="user" class="size-4" />
             {{ t('consoleSettings.brandTitle') }}
           </CardTitle>
@@ -1378,7 +1378,7 @@ onMounted(async () => {
       <!-- PORTAL_V3 D10:API 密钥前缀(仅影响此后生成的密钥) -->
       <Card :class="CARD_W.settings">
         <CardHeader>
-          <CardTitle class="flex items-center gap-2 text-base">
+          <CardTitle class="flex items-center gap-2">
             <MorphIcon :icon="KeyRound" reducedMotion="user" class="size-4" />
             {{ t('consoleSettings.prefixTitle') }}
           </CardTitle>

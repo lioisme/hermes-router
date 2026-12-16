@@ -29,8 +29,23 @@ override it at runtime.
 ### Signed-in workspace
 
 `/usage`, `/billing`, `/checkout`, `/wallet`, `/credentials`,
-`/credentials/:id`, `/invites`, `/rewards`, `/playground`, `/keys`,
-`/user/:id`, `/id/:username`, `/settings`.
+`/credentials/new`, `/credentials/:id`, `/invites`, `/rewards`, `/playground`,
+`/keys`, `/user/:id`, `/id/:username`, `/settings`, `/sessions`.
+
+`/credentials/new` is the standalone add-credential page: provider, note,
+visibility and credential material (authorization flow or pasted secret), with
+the same validation-on-submit behavior as before.
+
+`/rewards` is the activity center: activities with their gifts, task progress,
+limits and popup flag, the caller's quota cards with a detail/usage dialog, and
+the caller's gift issues. Gift-code redemption lives on `/wallet`. Activity
+cards show task progress inline and open the full task list from a "view tasks"
+dialog, so cards keep a constant height. `/wallet`
+covers balance, transactions, top-ups and withdrawals only; it has no code-
+redemption form. `/sessions` lists the caller's sessions in the same card/list
+grammar as the other tables (user agent, IP, created/last-seen/expires, current
+badge) and supports batch revoke/delete plus row actions; it is reachable from
+the Appbar user menu rather than the sidebar.
 
 Legacy bookmarks (`/dashboard`, `/logs`, `/payments/:topupNo`, `/producer`,
 `/upstream`, `/platform`, `/connections`) redirect to their current homes.
@@ -40,9 +55,13 @@ Legacy bookmarks (`/dashboard`, `/logs`, `/payments/:topupNo`, `/producer`,
 `/console/usage`, `/console/models` (platform and upstream views plus create and
 detail pages), `/console/announcements`, `/console/providers` (create, config,
 models, credentials), `/console/payments`, `/console/routing`,
-`/console/redeem-codes`, `/console/mail`,
-`/console/users`, `/console/identification`, `/console/marketing`,
-`/console/oauth`, `/console/settings`.
+`/console/mail`, `/console/users`, `/console/identification`,
+`/console/marketing`, `/console/oauth`, `/console/settings`.
+
+`/console/marketing` has four tabs: gifts, tasks, activities and gift codes.
+Gift code batches are created and managed there; `/console/redeem-codes`
+redirects to the codes tab. `/console/rewards` redirects to
+`/console/marketing`.
 
 The admin sidebar has one registry, `webui/src/lib/adminNav.ts`. Old console
 paths redirect to the current route.
@@ -50,16 +69,25 @@ paths redirect to the current route.
 ## Admin console conventions
 
 - **Status is a control, not a label.** Row-level enable/disable uses the shared
-  `StatusSwitchCell`; marketing rows call the batch endpoint with a single id.
-  Read-only state is reserved for immutable facts.
+  `StatusSwitchCell`; marketing rows call the batch endpoint for gifts, tasks or
+  activities with a single id. Read-only state is reserved for immutable facts.
 - **Health is explicit.** Credential and route rows show the effective
   `active/cooling/open/retired` state with a reason/cooldown tooltip. Cooling or
   open entities expose a reset action for administrators; retired requires a
   validated re-enable.
 - **Lists expose the identity first.** Marketing tables show the human title
-  first and the generated code second; gate and reward chips render every
-  linked entry, with an expandable/detail view for descriptions, progress and
-  stock.
+  first and the generated code second; task and gift chips render every linked
+  entry, with a detail dialog for descriptions, progress and expiry.
+- **Dropdown filters share one menu.** Every dropdown-style list filter uses
+  `FilterSelect` (searchable single-select,
+  `webui/src/components/app/FilterSelect.vue`) with the same visual and keyboard
+  behavior as the provider management driver filter; do not use a bare `Select`
+  for filtering. This menu swap is the only filter change: everything else keeps
+  its original form. Time ranges stay `RangeToggle`; chart view/metric and
+  category switches stay `ToggleGroup`. Closed-set menus that were always
+  dropdowns (model window/type/modality/tag, billing direction, admin usage
+  source/tier/direction, status filters) stay menus, never ToggleGroup (owner
+  correction 2026-12-13, reaffirmed 2026-12-14).
 - **Sorting is server-side and typed.** The user list accepts
   `sort=username|balance&order=asc|desc`; the header button exposes `aria-sort`.
 - **Settings are domain-split.** `console/settings` is organized into site,
@@ -100,7 +128,8 @@ filters inside that table's card.
 - User-facing copy avoids infrastructure narration; hints explain what a field
   does, not how the database stores it.
 - `i18n.spec` enforces key parity, non-empty string leaves, no copied source
-  language, dynamic-key domains, placeholder parity and message compilation.
+  language, duplicate-key detection in the locale sources, dynamic-key domains,
+  placeholder parity and message compilation.
   `scripts/lib/locales.mjs` derives the language list from the dictionary files;
   CI runs the marketing driver label gate and `npm run test:i18n`.
 

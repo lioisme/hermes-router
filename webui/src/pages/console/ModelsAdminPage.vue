@@ -34,7 +34,7 @@ const TAB_KEYS: Record<(typeof TABS)[number], 'nav.adminVirtualModels' | 'nav.ad
 
     <Tabs v-model="tab">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger
+        <TabsTrigger class="h-9!"
           v-for="item in TABS"
           :key="item"
           :value="item"

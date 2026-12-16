@@ -29,6 +29,8 @@ pub static PRESET: crate::preset::GenericPreset = crate::preset::GenericPreset {
     config_fields: &[],
     // UNPENTENNIUM D1(业主令①):OAuth App 创建页直达
     setup_url: "https://github.com/settings/applications/new",
+    // T8:GitHub Star 任务的绑定证据面需要持久化 access token(声明位,非宿主名单)。
+    persist_access_token: true,
 };
 
 pub type GitHubProvider = PresetProvider;

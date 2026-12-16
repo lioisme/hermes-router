@@ -13,7 +13,6 @@
  *  * default —— 卡体(CardContent)。
  */
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { cn } from '@/lib/utils'
 
 const props = withDefaults(defineProps<{
   /** 卡题(纯文本;需要控件同行时改用 `title` 槽) */
@@ -31,7 +30,7 @@ const props = withDefaults(defineProps<{
 <template>
   <Card :class="props.class" :data-testid="props.testId">
     <CardHeader>
-      <CardTitle :class="cn('text-base', props.titleClass)">
+      <CardTitle :class="props.titleClass">
         <slot name="title">{{ props.title }}</slot>
       </CardTitle>
       <CardAction v-if="$slots.action">

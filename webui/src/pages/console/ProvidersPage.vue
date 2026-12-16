@@ -16,7 +16,8 @@ import { MorphIcon } from 'morphicons/vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { providerInstancesApi, batchApi } from '@/api'
-import type { BatchOp, BatchResult, ProviderDriver, ProviderInstance } from '@/api'
+import type { BatchOp, BatchResult, ProviderInstance } from '@/api'
+import { useProviderDrivers } from '@/composables/useProviderDrivers'
 import { useAsyncData } from '@/composables/useAsyncData'
 import { useBatchSelection } from '@/composables/useBatchSelection'
 import { useConfirm } from '@/composables/useConfirm'
@@ -26,19 +27,18 @@ import { driverName } from '@/lib/domain/driverLabels'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { t } from '@/locales'
 import { protocolLabel } from '@/lib/domain/protocolLabels'
-import { LoadingOverlay, MobileCard, MobileCardField, MobileCardList, PageHeader, PagerBar, RowActions, BatchToolbar, FilterBar, TablePanelSkeleton } from '@/lib/components'
+import { LoadingOverlay, MobileCard, MobileCardField, MobileCardList, PageHeader, PagerBar, RowActions, BatchToolbar, FilterBar, FilterSelect, TablePanelSkeleton } from '@/lib/components'
 import { DriverIcon } from '@/lib/components'
 import { StatusSwitchCell, VisibilityCell } from '@/lib/components'
 import { COL } from '@/lib/columns'
 import { useUiStore } from '@/stores/ui'
 import { batchErrorLabel } from '@/lib/batchErrorLabel'
 import { notifyBatchResult, notifyError, notifyErrorText, notifySuccess } from '@/lib/notify'
-import { Boxes, Check, ChevronsUpDown, KeyRound, Pencil, Trash2 } from 'lucide'
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Boxes, KeyRound, Pencil, Trash2 } from 'lucide'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -69,22 +69,18 @@ const pageSize = computed({
   set: (v: number) => { ui.listPageSize = v; page.value = 1 },
 })
 
-const driversHandle = useAsyncData(() => providerInstancesApi.drivers(), { staleTime: Infinity, gcTime: Infinity })
-const drivers = computed<ProviderDriver[]>(() => driversHandle.data.value ?? [])
+const { handle: driversHandle, drivers, unlinked: unlinkedDrivers } = useProviderDrivers()
 const driverOf = (name: string) => drivers.value.find(d => d.name === name)
 
 // WO-118 令⑦:实例列表按驱动筛选(服务端 driver 参数;变更重置页码并立即重取)。
 // UNHEXTRIUM W7：`all` 是前端哨兵，不得直传后端（旧形态 `driver=all` ⇒ 空列表）。
 const driverFilter = ref('all')
-const driverSearchOpen = ref(false)
 watch(driverFilter, () => { page.value = 1; void listHandle.run() })
-const driverFilterLabel = computed(() => driverFilter.value === 'all'
-  ? t('provider.allDrivers')
-  : (driverName(driverOf(driverFilter.value)) || driverFilter.value))
-function pickDriver(name: string) {
-  driverFilter.value = name
-  driverSearchOpen.value = false
-}
+// T1:手写 Popover+Command 收编为 FilterSelect searchable(白名单四类之一)
+const driverFilterOptions = computed(() => [
+  { value: 'all', label: t('provider.allDrivers') },
+  ...drivers.value.map(d => ({ value: d.name, label: driverName(d) || d.name })),
+])
 
 const listHandle = useAsyncData(
   () => providerInstancesApi.list(
@@ -218,6 +214,12 @@ function actionsOf(row: ProviderInstance) {
   <div class="flex flex-col gap-6">
     <PageHeader :title="t('provider.title')" :subtitle="t('provider.subtitle')" />
 
+    <Alert v-if="unlinkedDrivers.length" variant="destructive" data-testid="driver-unlinked-warning">
+      <AlertDescription>
+        {{ t('provider.unlinkedDriversNotice', { names: unlinkedDrivers.join(', ') }) }}
+      </AlertDescription>
+    </Alert>
+
     <!-- LANTHANUM_V1 D9(WO-110 TG12,Q-2 业主拍板「列表页双 Tab」):页顶 Tab
          「提供商实例 | 凭证」—— 实例 Tab 维持 DUBNIUM D5 表格台账;凭证 Tab =
          `ProviderCredentialsPanel` 全平台审核态(instanceId 缺省 = 跨实例筛选 +
@@ -225,8 +227,8 @@ function actionsOf(row: ProviderInstance) {
          镜像,TC-06/TC-08 合规);实例详情三面独立页不回退(PROTACTINIUM D3)。 -->
     <Tabs v-model="tab" class="gap-6">
       <TabsList class="h-auto! flex-wrap gap-1">
-        <TabsTrigger value="instances">{{ t('provider.tabProviders') }}</TabsTrigger>
-        <TabsTrigger value="credentials">{{ t('provider.tabCredentials') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="instances">{{ t('provider.tabProviders') }}</TabsTrigger>
+        <TabsTrigger class="h-9!" value="credentials">{{ t('provider.tabCredentials') }}</TabsTrigger>
       </TabsList>
       <TabsContent value="instances">
     <!-- MENDELEVIUM_V1 D4(令⑦):板块就绪 = 列表 ∧ 驱动元数据双源合取。 -->
@@ -258,50 +260,20 @@ function actionsOf(row: ProviderInstance) {
         <!-- WO-118 令⑦:按驱动筛选(单源 = 驱动注册表;变更重置页码,服务端过滤) -->
         <!-- 驱动筛选 = 可搜索单选(Popover+Command;驱动数增长时按名/标识过滤) -->
         <FilterBar>
-          <Popover v-model:open="driverSearchOpen">
-            <PopoverTrigger as-child>
-              <!-- eslint-disable-next-line vuejs-accessibility/role-has-required-aria-props -- aria-controls/expanded 由 reka Popover 在运行期接线 -->
-              <Button
-                variant="outline"
-                role="combobox"
-                :aria-label="t('provider.driverFilter')"
-                :disabled="!driversHandle.loadedOnce.value"
-                class="w-full justify-between font-normal sm:w-56"
-                data-testid="provider-driver-filter"
-              >
-                <span class="flex min-w-0 items-center gap-2">
-                  <DriverIcon v-if="driverFilter !== 'all'" :icon-key="driverOf(driverFilter)?.icon_key ?? null" :label="driverFilterLabel" size="size-4" />
-                  <span class="truncate">{{ driverFilterLabel }}</span>
-                </span>
-                <MorphIcon :icon="ChevronsUpDown" reducedMotion="user" class="size-4 shrink-0 opacity-50" />
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent class="w-(--reka-popover-trigger-width) p-0" align="start">
-              <Command>
-                <CommandInput :placeholder="t('provider.driverSearch')" :aria-label="t('provider.driverFilter')" />
-                <CommandList>
-                  <CommandEmpty>{{ t('provider.driverFilterEmpty') }}</CommandEmpty>
-                  <CommandGroup>
-                    <CommandItem value="all" class="gap-2" @select="() => pickDriver('all')">
-                      <MorphIcon :icon="Check" reducedMotion="user" class="size-4" :class="driverFilter === 'all' ? 'opacity-100' : 'opacity-0'" />
-                      {{ t('provider.allDrivers') }}
-                    </CommandItem>
-                    <CommandItem
-                      v-for="d in drivers"
-                      :key="d.name"
-                      :value="`${d.name} ${driverName(d) || d.name}`"
-                      class="gap-2"
-                      @select="() => pickDriver(d.name)"
-                    >
-                      <MorphIcon :icon="Check" reducedMotion="user" class="size-4" :class="driverFilter === d.name ? 'opacity-100' : 'opacity-0'" />
-                      <DriverIcon :icon-key="d.icon_key ?? null" :label="driverName(d) || d.name" size="size-4" />
-                      <span class="truncate">{{ driverName(d) || d.name }}</span>
-                    </CommandItem>
-                  </CommandGroup>
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
+          <FilterSelect
+            v-model="driverFilter"
+            searchable
+            :options="driverFilterOptions"
+            :label="t('provider.driverFilter')"
+            :search-placeholder="t('provider.driverSearch')"
+            :empty-text="t('provider.driverFilterEmpty')"
+            :disabled="!driversHandle.loadedOnce.value"
+            testid="provider-driver-filter"
+          >
+            <template #icon="{ option }">
+              <DriverIcon v-if="option && option.value !== 'all'" :icon-key="driverOf(option.value)?.icon_key ?? null" :label="option.label" size="size-4" />
+            </template>
+          </FilterSelect>
           <template #actions>
             <!-- 新建入口归「提供商」板块(实例 Tab)内,凭证 Tab 不显示。 -->
             <Button data-testid="provider-create" @click="router.push('/console/providers/new')">

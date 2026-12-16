@@ -94,15 +94,16 @@ the `?key=` query parameter. Unknown `/v1/*` paths return an OpenAI-shaped
 
 The host owns every business domain and every table:
 
-- Identity: users, JWT, API keys, login throttling, OAuth identities, audit
-  events.
+- Identity: users, per-user sessions (`user_sessions`), JWT, API keys, login
+  throttling, OAuth identities, audit events.
 - Commercial: user wallet, wallet transactions, holds, top-ups, payment
-  providers, redeem codes, withdrawals, receivables, double-entry ledger.
+  providers, gift-code escrow, withdrawals, receivables, double-entry ledger.
 - Supply: provider instances, provider credentials, credential health, upstream
   OAuth flows, channels, endpoints, upstream models, platform models, routes,
   routing policies, model catalog, price versions.
 - Messaging: mail senders, mail outbox, templates, announcements.
-- Growth: invites, reward tasks/items/gates/drops/claims, quota cards.
+- Promotion: gifts, tasks, activities, gift codes, claims, gift issues and
+  quota cards. Invites live in their own domain.
 - Analytics: call logs, matches, hourly and dimension rollups (maintained in the
   same transaction as each fact row), plus the hourly cold-archive worker.
 
@@ -113,23 +114,27 @@ policy. See [CORE_BOUNDARY.md](CORE_BOUNDARY.md).
 ## Persistence
 
 The schema baseline is `rust/db/schema_baseline.sql`; the generation constant is
-`SCHEMA_GENERATION = 30` in `rust/interface/api/src/db_init.rs`. An empty
+`SCHEMA_GENERATION = 33` in `rust/interface/api/src/db_init.rs`. An empty
 database is initialized from the baseline and seeds. An existing database must
 match the generation exactly; upgrade SQL is applied only through the migration
-command.
+command. Generations 30→31 (promotion tables: gifts, tasks, activities, gift
+codes, gift issues), 31→32 (per-session `user_sessions`) and 32→33 (archive file
+metadata) are applied in order.
 
 Important table groups:
 
-- `users`, `api_keys`, `auth_events`, `login_throttle`, `oauth_*`
+- `users`, `user_sessions`, `api_keys`, `auth_events`, `login_throttle`, `oauth_*`
 - `channels`, `channel_endpoints`, `channel_credentials`
 - `provider_instances`, `provider_credentials`, `provider_credential_health`
 - `physical_models`, `virtual_models`, `virtual_model_routes`,
   `virtual_model_route_health`, `routing_policies`
 - `wallets`, `wallet_transactions`, `wallet_holds`, `wallet_topups`,
-  `wallet_redeem_codes`, `withdrawal_orders`
+  `withdrawal_orders`
 - `ledger_accounts`, `ledger_balances`, `ledger_entries`, `ledger_transactions`
   (system accounting categories only; no platform wallet)
-- `invite_codes`, `invite_relations`, `reward_*`, `quota_cards`
+- `invite_codes`, `invite_relations`, `gifts`, `gift_models`, `tasks`,
+  `activities`, `activity_tasks`, `activity_claims`, `gift_code_batches`,
+  `gift_codes`, `gift_code_claims`, `gift_issues`, `quota_cards`
 - `mail_senders`, `mail_outbox`, `mail_templates`, `announcements`
 - `call_logs`, `call_matches`, `usage_rollup_*`, `archive_state`, `archive_runs`
 - `system_settings`, `error_registry`, `error_rules`, `debug_captures`

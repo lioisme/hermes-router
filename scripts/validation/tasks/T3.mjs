@@ -364,13 +364,14 @@ async function cases(ctx) {
   // 模型调用零速率/并发限制,钱包足额即放行。
 
   // ───────────────────────── 容错与路由 ─────────────────────────
-  await t.case('INF-24', '接入点 failover(5xx 转移)+ 4xx 原样透传(不转移)', async () => {
+  await t.case('INF-24', '接入点 failover(5xx 转移)+ 通用 4xx 不转移(网关自有 503)', async () => {
     let r = await chat(A, 'vm-fo'); // 腿1 = /fail-a 502 → 腿2 = mock 200
     status(r, 200, 'failover to leg-b');
-    // 400 = 非凭证类 4xx ⇒ 原样透传(不转移)。
+    // VENIA/core 91c4581:通用 400(无客户端可自修细信号)= UpstreamRejected,
+    // 由网关按自有类重建 503(上游状态只进管理台账),不再原样透传。
     const { vm } = await chain('r400', { path: '/r400', anchor: 'mock-400' });
     r = await chat(A, vm.name);
-    status(r, 400, '4xx 归 client 域');
+    status(r, 503, '通用 4xx 归网关自有状态');
     code(r, 'upstream_error', '上游 4xx 由网关重建为自有码(原文只进管理台账)');
     // 403 = 凭证失效类 ⇒ 进入 failover;单腿耗尽后网关自有 503 upstream_error。
     const { vm: vm403 } = await chain('r403', { path: '/r403', anchor: 'mock-403' });

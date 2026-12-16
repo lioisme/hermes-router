@@ -69,6 +69,10 @@ function bucket(route: string, violations: AxeImpact[], blocking: string[], noti
 
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState('load')
+  // List pages fetch after the shell mounts; scanning before the first data
+  // frame sees an empty scroll region (no focusable content). Wait for the
+  // network to go quiet, bounded so polling pages cannot stall the matrix.
+  await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => {})
   // 图表/表格首帧渲染后几何与可访问性树才稳定(与 m01 同一等待纪律)
   await page.waitForTimeout(400)
 }

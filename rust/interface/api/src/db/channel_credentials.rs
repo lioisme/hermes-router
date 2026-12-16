@@ -94,24 +94,6 @@ pub async fn list_active(
     .await
 }
 
-/// 待续期 OAuth 行(OBSIDIAN_V2 D5):活跃 ∧ OAuth ∧ 持 refresh 密文 ∧ `before` 之前到期。
-/// 自动续期调度据此逐条刷新(实现在 `api::upstream_oauth::sweep_expiring_oauth`)。
-pub async fn list_expiring_oauth(
-    pool: &sqlx::SqlitePool,
-    before: i64,
-) -> Result<Vec<ChannelCredentialRow>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT * FROM channel_credentials \
-         WHERE is_active = 1 AND kind = 'oauth' \
-           AND refresh_token_cipher IS NOT NULL \
-           AND expires_at IS NOT NULL AND expires_at <= ? \
-         ORDER BY channel_id ASC, id ASC",
-    )
-    .bind(before)
-    .fetch_all(pool)
-    .await
-}
-
 pub async fn count_active(pool: &sqlx::SqlitePool, channel_id: i64) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM channel_credentials WHERE channel_id = ? AND is_active = 1",

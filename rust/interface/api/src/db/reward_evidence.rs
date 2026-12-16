@@ -34,20 +34,58 @@ pub struct RewardFacts {
     pub invited: bool,
 }
 
+/// 单域降级辅助(MIGRATION_LEDGER_V1 附带,2026-12-14 营销 500 根因):
+/// 证据子查询按域隔离——任一域失败记 ERROR 后回落中性值,整页不再 500;
+/// 用户本体行(find_by_id)仍走 `?`(账号不存在≠存储故障,但该行查询
+/// 失败意味着身份面故障,500 可接受)。
+macro_rules! fact_or {
+    ($expr:expr, $fallback:expr, $label:literal) => {
+        match $expr.await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::error!(error = %e, fact = $label, "reward fact query failed; degraded");
+                $fallback
+            }
+        }
+    };
+}
+
 pub async fn load_facts(
     pool: &SqlitePool,
     user_id: &str,
     now: i64,
 ) -> Result<RewardFacts, sqlx::Error> {
-    let bindings = hermes_router_oauth::providers_for_user(pool, user_id).await?;
-    let clients = hermes_router_usage_sqlite::clients_called_of_user(pool, user_id).await?;
-    let verified =
-        crate::db::provider_credentials::verified_instance_pairs_of(pool, user_id).await?;
-    let total_tokens = hermes_router_usage_sqlite::total_tokens(pool, user_id).await?;
-    let invite_total = hermes_router_invite::count_invitees_with_all(pool, user_id, &[]).await?;
-    let invited = hermes_router_invite::relation_for_invitee(pool, user_id)
-        .await?
-        .is_some();
+    let bindings = fact_or!(
+        hermes_router_oauth::providers_for_user(pool, user_id),
+        Vec::new(),
+        "oauth_bindings"
+    );
+    let clients = fact_or!(
+        hermes_router_usage_sqlite::clients_called_of_user(pool, user_id),
+        Vec::new(),
+        "clients_called"
+    );
+    let verified = fact_or!(
+        crate::db::provider_credentials::verified_instance_pairs_of(pool, user_id),
+        Vec::new(),
+        "verified_credentials"
+    );
+    let total_tokens = fact_or!(
+        hermes_router_usage_sqlite::total_tokens(pool, user_id),
+        0,
+        "total_tokens"
+    );
+    let invite_total = fact_or!(
+        hermes_router_invite::count_invitees_with_all(pool, user_id, &[]),
+        0,
+        "invite_count"
+    );
+    let invited_rel = fact_or!(
+        hermes_router_invite::relation_for_invitee(pool, user_id),
+        None,
+        "invite_relation"
+    );
+    let invited = invited_rel.is_some();
     let user = hermes_router_account::store::find_by_id(pool, user_id).await?;
     let (has_email, email_verified, account_age_days) = match user {
         Some(u) => {

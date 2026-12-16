@@ -562,7 +562,7 @@ export async function run(ctx) {
     ok(!/"name":"t4-pm01-anchor"/.test(pr.text), '出参零 name 写面(身份 = wire 锚)');
   });
 
-  await t.case('PM-02', '渠道缺失 / 停用 → 400', async () => {
+  await t.case('PM-02', '渠道缺失 → 400;停用渠道建模型 201(删除自由化)', async () => {
     let r = await admin('POST', '/api/v1/admin/physical-models', { json: { vendor_model_id: 'x' } });
     status(r, 400, `缺渠道: ${r.text?.slice(0, 150)}`);
     code(r, 'channel_id_required');
@@ -572,7 +572,9 @@ export async function run(ctx) {
     eq(ch.is_active, true, '创建态恒 true(基线)');
     status(await admin('PATCH', `/api/v1/admin/channels/${ch.id}`, { json: { is_active: false } }), 200, 'disable channel');
     r = await mkPm(ch.id, 't4-pm02-anchor');
-    status(r, 400, `渠道停用: ${r.text?.slice(0, 150)}`);
+    // 删除自由化(2026-12-11):停用渠道仍可挂模型;目录/路由按 is_active 如实过滤。
+    status(r, 201, `停用渠道建模型 201: ${r.text?.slice(0, 150)}`);
+    eq(ent(r, 'physical_model').channel_is_active, false, '停用渠道面回读');
   });
 
   await t.case('PM-03', '携带 name/protocol/价格 → 400 *_readonly', async () => {
@@ -910,7 +912,7 @@ export async function run(ctx) {
     }
   });
 
-  await t.case('VM-11', '目标缺失 / 停用 → 400', async () => {
+  await t.case('VM-11', '目标缺失 → 400;停用目标建路由 201(删除自由化)', async () => {
     const vr = await mkVm('t4-vm11-vm');
     const vm = ent(vr, 'virtual_model');
     let r = await admin('POST', `/api/v1/admin/virtual-models/${vm.id}/routes`, { json: { physical_model_uid: 'mdl_missing' } });
@@ -921,7 +923,9 @@ export async function run(ctx) {
     const pm = ent(pr, 'physical_model');
     await admin('PATCH', `/api/v1/admin/physical-models/${pm.id}`, { json: { is_active: false } });
     r = await admin('POST', `/api/v1/admin/virtual-models/${vm.id}/routes`, { json: { physical_model_uid: pm.id } });
-    status(r, 400, `目标停用: ${r.text?.slice(0, 150)}`);
+    // 删除自由化(2026-12-11):停用目标仍可挂路由;可服务面按 is_active 如实过滤。
+    status(r, 201, `停用目标建路由 201: ${r.text?.slice(0, 150)}`);
+    eq(ent(r, 'route').physical_model_is_active, false, '停用目标面回读');
   });
 
   await t.case('VM-12', '重复路由 → 409 route_duplicate', async () => {

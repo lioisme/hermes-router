@@ -51,7 +51,7 @@ async fn setup_admin() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&user.id, 0, 900).unwrap();
+    let token = access_token(&state, &user.id);
     (state, pool, dir, token)
 }
 
@@ -61,7 +61,7 @@ async fn admin_requires_admin_role() {
     let plain = users::register_auto(&pool, "mallory", Some("m@x.com"), "hash")
         .await
         .unwrap();
-    let token = state.platform.jwt.issue_access(&plain.id, 0, 900).unwrap();
+    let token = access_token(&state, &plain.id);
     let (status, _) = admin_req(&state, "GET", "/api/v1/admin/users", &token, None).await;
     assert_eq!(status, 403);
     // 无 token
@@ -320,11 +320,7 @@ async fn reset_password_revokes_sessions() {
     let user = users::register_auto(&pool, "eve", Some("eve@x.com"), "hash")
         .await
         .unwrap();
-    let refresh = state
-        .platform
-        .jwt
-        .issue_refresh(&user.id, user.token_version, 604_800)
-        .unwrap();
+    let (_, refresh) = session_tokens(&state, &user.id, user.token_version).await;
     let (status, _) = admin_req(
         &state,
         "PATCH",

@@ -57,11 +57,7 @@ async fn setup() -> (AppState, SqlitePool, tempfile::TempDir, String) {
         hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
             .await
             .unwrap();
-    let admin = state
-        .platform
-        .jwt
-        .issue_access(&admin_row.id, 0, 900)
-        .unwrap();
+    let admin = access_token(&state, &admin_row.id);
     // 与生产 bootstrap 同形:登记簿启动装载(测试直连 build_state 不走 bootstrap)
     (state, pool, dir, admin)
 }
