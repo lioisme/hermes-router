@@ -653,7 +653,14 @@ jobs:
         with:
           driver: docker
       - name: Build image (source multi-stage)
-        run: docker buildx build --load --build-context hermes-core=../hermes-core --build-context hermes-driver=../hermes-driver -t hermes-router-gateway:ci .
+        run: |
+          # Docker Hub rate-limits anonymous tokens per runner IP; back off and retry.
+          for attempt in 1 2 3 4 5; do
+            docker buildx build --load               --build-context hermes-core=../hermes-core               --build-context hermes-driver=../hermes-driver               -t hermes-router-gateway:ci . && exit 0
+            echo "docker build failed (attempt $attempt); backing off"
+            sleep $((attempt * 30))
+          done
+          exit 1
       - name: Smoke (compose up + health)
         run: |
           # 开箱验证:无 .env、无手工密钥;首启自动建库/生成密钥。
