@@ -243,7 +243,6 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
       .filter((name) => !known.has(name))
     const CONCURRENCY = 8
     let cursor = 0
-    let createdCount = 0
     let seededCount = 0
     const worker = async () => {
       for (;;) {
@@ -263,7 +262,6 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
           continue
         }
         expect(created.status(), `建户 ${name} 失败:${body}`).toBe(201)
-        createdCount += 1
         seededCount += 1
       }
     }
