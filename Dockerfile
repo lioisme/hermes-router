@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # hermes-router 多阶段构建:前端构建产物经 rust-embed 内嵌进后端二进制
 # (生产=单二进制内嵌 SPA;STATIC_DIR 仍可在运行时覆盖)
 # 发布镜像(ghcr.io/lioisme/hermes-router)由 release.yml 以预编译二进制组装,
