@@ -244,6 +244,7 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
     const CONCURRENCY = 8
     let cursor = 0
     let createdCount = 0
+    let seededCount = 0
     const worker = async () => {
       for (;;) {
         const name = names[cursor]
@@ -254,12 +255,20 @@ test.describe('帧预算：表格多选与侧栏折叠 (OSMIUM D1)', () => {
           data: { username: name, password: 'Perf#12345' },
           timeout: 60_000,
         })
-        expect(created.status(), `建户 ${name} 失败:${await created.text()}`).toBe(201)
+        const body = await created.text()
+        // Retry-safe: a previous attempt may have created the row before it
+        // timed out, and the first 100-user page may not include it.
+        if (created.status() === 409 && body.includes('username_taken')) {
+          seededCount += 1
+          continue
+        }
+        expect(created.status(), `建户 ${name} 失败:${body}`).toBe(201)
         createdCount += 1
+        seededCount += 1
       }
     }
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, names.length) }, worker))
-    if (names.length > 0) expect(createdCount, '并行建户必须全部落账').toBe(names.length)
+    if (names.length > 0) expect(seededCount, '并行建户必须全部落账').toBe(names.length)
   })
 
   test.beforeEach(async ({ page }) => {

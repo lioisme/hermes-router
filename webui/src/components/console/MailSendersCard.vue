@@ -357,8 +357,8 @@ async function runBatchDelete(): Promise<void> {
             </TableHead>
             <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('consoleSettings.mailLabel') }}</TableHead>
             <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('consoleSettings.mailHost') }}</TableHead>
-            <TableHead :class="COL.state.cls">{{ t('metrics.status') }}</TableHead>
             <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('consoleSettings.mailUpdated') }}</TableHead>
+            <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('metrics.status') }}</TableHead>
             <TableHead :class="COL.action.cls" />
           </TableRow>
         </TableHeader><TableBody>
@@ -392,6 +392,9 @@ async function runBatchDelete(): Promise<void> {
                 <TruncatedText :text="s.from_address" />
               </KvRow>
             </TableCell>
+            <TableCell :class="[COL.datetime.cls, 'text-muted-foreground']">
+              {{ formatDateTime(s.updated_at) }}
+            </TableCell>
             <TableCell :class="COL.state.cls">
               <Switch
                 :model-value="s.is_enabled"
@@ -399,9 +402,6 @@ async function runBatchDelete(): Promise<void> {
                 :aria-label="s.from_address"
                 @update:model-value="(v: boolean) => toggleEnabled(s, v)"
               />
-            </TableCell>
-            <TableCell :class="[COL.datetime.cls, 'text-muted-foreground']">
-              {{ formatDateTime(s.updated_at) }}
             </TableCell>
             <TableCell :class="COL.action.cls">
               <!-- WO-120 令⑤:行内动作 = 图标菜单(RowActions),覆盖 WO-118 令② 文本风 -->

@@ -210,7 +210,7 @@ async function rowAction(session: SessionDto, op: 'revoke' | 'delete'): Promise<
                     </div>
                   </TableCell>
                   <TableCell :class="COL.text.cls">
-                    <span class="font-mono break-all" data-testid="sessions-ip">{{ session.ip || '—' }}</span>
+                    <TruncatedText class="font-mono" :text="session.ip || '—'" data-testid="sessions-ip" />
                   </TableCell>
                   <TableCell :class="COL.datetime.cls">{{ formatEpochSeconds(session.created_at) }}</TableCell>
                   <TableCell :class="COL.datetime.cls">{{ formatEpochSeconds(session.last_seen_at) }}</TableCell>

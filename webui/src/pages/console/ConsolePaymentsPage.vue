@@ -524,7 +524,7 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
                   {{ t('payment.colBaseUrl') }}
                 </TableHead>
                 <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">
-                  {{ t('payment.colEnabled') }}
+                  {{ t('payment.colStatus') }}
                 </TableHead>
                 <TableHead :class="COL.action.cls" data-col-display="action" />
               </TableRow>
@@ -825,7 +825,7 @@ function withdrawalStatusLabel(status: AdminWithdrawalDto['status']): string {
                     <TruncatedText class="font-mono text-xs" :text="w.withdrawal_no" />
                   </TableCell>
                   <TableCell :class="COL.name.cls">
-                    <TruncatedText class="font-mono text-xs" :text="w.user_id" />
+                    <TruncatedText :text="w.username || EMPTY_VALUE" />
                   </TableCell>
                   <TableCell :class="COL.badge.cls">
                     <Badge

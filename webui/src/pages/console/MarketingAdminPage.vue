@@ -974,7 +974,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
                     <TableHead :class="COL.badge.cls">{{ t('marketing.colKind') }}</TableHead>
                     <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colContent') }}</TableHead>
-                    <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
+                    <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('marketing.colStatus') }}</TableHead>
                     <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1003,7 +1003,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell :class="COL.badge.cls">
+                    <TableCell :class="COL.state.cls">
                       <StatusSwitchCell
                         :active="row.is_enabled"
                         :disabled="isRowBusy('gifts', row.id)"
@@ -1093,7 +1093,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colTitle') }}</TableHead>
                     <TableHead :class="COL.badge.cls">{{ t('marketing.colKind') }}</TableHead>
                     <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colCondition') }}</TableHead>
-                    <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
+                    <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('marketing.colStatus') }}</TableHead>
                     <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1120,7 +1120,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                         <TruncatedText v-if="row.description" :text="row.description" class="text-xs text-muted-foreground" />
                       </div>
                     </TableCell>
-                    <TableCell :class="COL.badge.cls">
+                    <TableCell :class="COL.state.cls">
                       <StatusSwitchCell
                         :active="row.is_enabled"
                         :disabled="isRowBusy('tasks', row.id)"
@@ -1215,7 +1215,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     <TableHead :class="COL.datetime.cls" data-col-priority="secondary">{{ t('marketing.colWindow') }}</TableHead>
                     <TableHead :class="COL.text.cls" data-col-display="multi" data-col-priority="secondary">{{ t('marketing.colLimits') }}</TableHead>
                     <TableHead :class="COL.badge.cls">{{ t('marketing.colPopup') }}</TableHead>
-                    <TableHead :class="COL.badge.cls">{{ t('marketing.colEnabled') }}</TableHead>
+                    <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('marketing.colStatus') }}</TableHead>
                     <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1263,7 +1263,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     <TableCell :class="COL.badge.cls">
                       <Badge variant="outline" class="text-2xs">{{ row.popup ? t('marketing.popupOn') : t('marketing.popupOff') }}</Badge>
                     </TableCell>
-                    <TableCell :class="COL.badge.cls">
+                    <TableCell :class="COL.state.cls">
                       <StatusSwitchCell
                         :active="row.is_enabled"
                         :disabled="isRowBusy('activities', row.id)"
@@ -1355,7 +1355,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                     <TableHead :class="COL.text.cls" data-col-priority="secondary">{{ t('marketing.colGift') }}</TableHead>
                     <TableHead :class="COL.num.cls" data-col-priority="secondary">{{ t('marketing.colProgress') }}</TableHead>
                     <TableHead :class="COL.date.cls" data-col-priority="secondary">{{ t('marketing.colExpires') }}</TableHead>
-                    <TableHead :class="COL.badge.cls">{{ t('marketing.colActive') }}</TableHead>
+                    <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('marketing.colStatus') }}</TableHead>
                     <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1385,7 +1385,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                       <span class="tabular-nums">{{ formatNumber(row.redeemed) }} / {{ formatNumber(row.quantity) }}</span>
                     </TableCell>
                     <TableCell :class="COL.date.cls">{{ row.expires_at ? formatDateOnly(row.expires_at) : t('marketing.noExpiry') }}</TableCell>
-                    <TableCell :class="COL.badge.cls">
+                    <TableCell :class="COL.state.cls">
                       <StatusSwitchCell
                         :active="row.is_active"
                         :disabled="isRowBusy('codes', row.id)"
@@ -1674,7 +1674,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
                 <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('marketing.colCode') }}</TableHead>
                 <TableHead :class="COL.num.cls">{{ t('marketing.colRedeemed') }}</TableHead>
                 <TableHead :class="COL.date.cls">{{ t('marketing.colExpires') }}</TableHead>
-                <TableHead :class="COL.badge.cls">{{ t('marketing.colActive') }}</TableHead>
+                <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('marketing.colStatus') }}</TableHead>
                 <TableHead :class="COL.action.cls"><span class="sr-only">{{ t('marketing.colActions') }}</span></TableHead>
               </TableRow>
             </TableHeader>
@@ -1731,7 +1731,7 @@ const codeBatchAction = (op: 'enable' | 'disable' | 'delete') =>
             </TableHeader>
             <TableBody>
               <TableRow v-for="row in claims" :key="row.id">
-                <TableCell :class="COL.name.cls"><TruncatedText :text="row.user_id" /></TableCell>
+                <TableCell :class="COL.name.cls"><TruncatedText :text="row.username || EMPTY_VALUE" /></TableCell>
                 <TableCell :class="COL.datetime.cls">{{ formatDateTime(row.redeemed_at) }}</TableCell>
               </TableRow>
             </TableBody>

@@ -3378,6 +3378,8 @@ export interface RewardCodeRedeemResultDto {
 export interface RewardIssueDto {
   id: number
   gift_id: number
+  gift_title: string | null
+  gift_code: string | null
   source: 'activity' | 'code'
   status: string
   issued_ref: string | null
@@ -3461,6 +3463,7 @@ export interface GiftCodeRevealDto {
 export interface GiftCodeClaimDto {
   id: number
   user_id: string
+  username: string | null
   redeemed_at: string
 }
 
@@ -3476,6 +3479,7 @@ export interface MarketingClaimDto {
   id: number
   claim_uid: string
   user_id: string
+  username: string | null
   activity_id: number
   evidence: Record<string, unknown> | null
   claimed_at: string

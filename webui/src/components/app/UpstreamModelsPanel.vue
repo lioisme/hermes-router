@@ -700,13 +700,12 @@ function instanceLabel(id: string): string {
           </div>
           <div v-else-if="references.length > 0" class="flex flex-col gap-1 text-sm">
             <!-- V28:名值行走 KvRow 单源(禁手写 justify-between 名值行) -->
-            <KvRow
+            <TruncatedText
               v-for="r in references"
               :key="r.virtual_model_id"
-              :label="r.virtual_model_name"
-            >
-              <span class="font-mono text-xs text-muted-foreground">#{{ r.virtual_model_id }}</span>
-            </KvRow>
+              class="text-sm"
+              :text="r.virtual_model_name"
+            />
           </div>
           <p v-else class="py-6 text-center text-sm text-muted-foreground">
             {{ t('provider.referencesEmpty') }}
