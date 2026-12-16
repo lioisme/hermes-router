@@ -1651,7 +1651,6 @@ version = "0.0.3"
 dependencies = [
  "argon2",
  "async-trait",
- "axum",
  "chrono",
  "email-address-parser",
  "hermes-core-data",

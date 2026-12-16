@@ -70,6 +70,9 @@ expect_check_red() { # $1 = scenario
 }
 
 expect_green() {
+  # A check run with an injected dependency rewrites Cargo.lock; restoring the
+  # manifest must also restore the resolved graph.
+  cargo metadata --format-version 1 >/dev/null 2>&1
   if node tools/boundary/check.mjs >/dev/null 2>&1; then
     echo "PASS  boundary_negative: restored tree is green"
   else
