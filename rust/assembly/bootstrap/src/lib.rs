@@ -668,27 +668,36 @@ mod fleet_consistency {
         }
     }
 
-    /// 标准驱动 fleet 金丝:12 个驱动 crate,注册行 14(agnes/opencode 门面另计);
-    /// 本仓只注册 `OpenApi` 驱动。
+    /// 驱动 fleet 金丝:本仓 5 个 first-party 驱动必须是 `OpenApi`;
+    /// 公开 bundle 的其余厂商(含 agentrouter 等 reverse 类型)按自身声明在册。
     #[test]
     fn fleet_wide_driver_type_closed_set() {
         let registrations: Vec<_> = hermes_core_drivers::registrations().collect();
-        // 14 = 12 crate 闭集 + 两枚派生门面(agnes-intl/cn、opencode-zen/go 各计)。
         let names: std::collections::BTreeSet<_> =
             registrations.iter().map(|r| r.manifest.name).collect();
         assert!(
-            registrations.len() >= 14 && names.len() >= 14,
-            "驱动注册面下限 14(实测 {} 行 / {} 名)",
-            registrations.len(),
+            names.len() >= 23,
+            "驱动注册面下限 23(实测 {} 名;5 本仓 + 公开 bundle)",
             names.len()
         );
-        for reg in &registrations {
-            assert_eq!(
-                reg.manifest.driver_type,
-                hermes_core_drivers::DriverType::OpenApi,
-                "`{}` 只允许标准开放协议驱动",
-                reg.manifest.name
+        for name in ["openai", "anthropic", "gemini", "deepseek", "custom"] {
+            assert!(
+                names.contains(name),
+                "本仓 first-party 驱动 `{name}` 未注册"
             );
+        }
+        for reg in &registrations {
+            if matches!(
+                reg.manifest.name,
+                "openai" | "anthropic" | "gemini" | "deepseek" | "custom"
+            ) {
+                assert_eq!(
+                    reg.manifest.driver_type,
+                    hermes_core_drivers::DriverType::OpenApi,
+                    "`{}` 只允许标准开放协议驱动",
+                    reg.manifest.name
+                );
+            }
         }
     }
 
