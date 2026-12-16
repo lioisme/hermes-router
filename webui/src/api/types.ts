@@ -2603,6 +2603,7 @@ export interface WithdrawalDto {
 /** 管理面提现单:在用户面形状上追加归属与裁决人(处理队列行). */
 export interface AdminWithdrawalDto extends WithdrawalDto {
   user_id: string
+  username: string | null
   decided_by: string | null
 }
 

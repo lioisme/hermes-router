@@ -94,8 +94,8 @@ describe('SessionsPage standard table', () => {
 
   it('renders an overlong IP through the truncation component', async () => {
     const longIp = '2001:db8:abcd:0012:0000:0000:0000:0001'
-    const original = sessions[0].ip
-    sessions[0].ip = longIp
+    const original = sessions[0]!.ip
+    sessions[0]!.ip = longIp
     try {
       const wrapper = mountPage()
       await flushPromises()
@@ -103,7 +103,7 @@ describe('SessionsPage standard table', () => {
       expect(cell.text()).toBe(longIp)
       expect(cell.classes()).toContain('truncate')
     } finally {
-      sessions[0].ip = original
+      sessions[0]!.ip = original
     }
   })
 
