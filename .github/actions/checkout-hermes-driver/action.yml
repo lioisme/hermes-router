@@ -1,0 +1,27 @@
+name: Checkout paired Hermes Driver
+description: Fetch the pinned public driver source beside the host checkout
+runs:
+  using: composite
+  steps:
+    - name: Read driver revision
+      id: revision
+      working-directory: hermes-router
+      shell: bash
+      run: |
+        revision="$(tr -d '\r\n' < .github/hermes-driver-revision)"
+        [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { printf 'Invalid Hermes Driver revision\n' >&2; exit 1; }
+        test ! -e ../hermes-driver
+        printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
+      with:
+        repository: lioisme/hermes-driver
+        ref: ${{ steps.revision.outputs.sha }}
+        token: ${{ github.token }}
+        path: hermes-driver
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify sibling source
+      shell: bash
+      env:
+        DRIVER_REVISION: ${{ steps.revision.outputs.sha }}
+      run: test "$(git -C hermes-driver rev-parse HEAD)" = "$DRIVER_REVISION"

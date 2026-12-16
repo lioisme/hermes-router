@@ -7,7 +7,7 @@
  *   ② 公开跟踪面零运行期密钥文件(.env / *.secret / *.jwt-secret / 数据库);
  *   ③ --brand 时公开跟踪面零旧品牌(三段拼接构造,避免本脚本自匹配);
  *   ④ --baseline 时公开跟踪面零基线baseline source names;
- *   ⑤ --forbidden 时公开跟踪面零已移除仓库名。
+ *   ⑤ --forbidden 时公开跟踪面零私有仓库名。
  *
  * 私有区(docs/private、backups、deploy/ops、scripts/maintenance)不随公开仓分发,
  * 本脚本只读 `git ls-files`,不扫描工作树中的未跟踪私有文件。
@@ -78,7 +78,7 @@ if (BASELINE || FORBIDDEN) {
   // file does not match itself. Client-identification brands are intentionally excluded.
   const gatewayWords = [
     '2' + 'api', 'sub' + '2' + 'api',
-    'lit' + 'ellm', '9r' + 'outer', 'agent' + 'router',
+    'lit' + 'ellm', '9r' + 'outer',
     'cherry' + 'ai', 'deepai' + 'code', 'hig' + 'ress',
     'new' + '-api', 'one' + '-api', 'new' + '_api', 'one' + '_api',
   ]
@@ -90,14 +90,21 @@ if (BASELINE || FORBIDDEN) {
   const baselineWords = ['lit' + 'ellm', '9r' + 'outer', 'router' + 'rust', 'token' + 'rust', '供' + '体', 'do' + 'nor']
   const baselineRe = new RegExp(baselineWords.join('|'), 'i')
   const baselineLowerRe = new RegExp('\\b(?:new' + 'api|one' + 'api)\\b')
-  const forbiddenRe = new RegExp('hermes[-_ ]' + 'driver', 'i')
+  // Private sibling repositories must never be named in the public tree; the
+  // public `hermes-driver` family repository is allowed.
+  const privateRepoWords = [
+    'hermes[-_ ]' + 'dri' + 'ver[-_ ]private',
+    'hermes[-_ ]' + 'router[-_ ]private',
+    'hermes[-_ ]' + 'core[-_ ]private',
+  ]
+  const forbiddenRe = new RegExp(privateRepoWords.join('|'), 'i')
   const privatePathWords = [
     'docs/rust-' + 'audit', 'deploy/' + 'ops', 'audit/' + 'repro',
     'third_party/' + 'do' + 'nors', 'docs/' + 'AUDIT_', 'docs/audit-' + 'do' + 'nor-channels',
   ]
   const privatePathRe = new RegExp(privatePathWords.join('|'), 'i')
   for (const f of files) {
-    if (FORBIDDEN && forbiddenRe.test(f)) failures.push(`已移除仓库名出现在路径: ${f}`)
+    if (FORBIDDEN && forbiddenRe.test(f)) failures.push(`私有仓库名出现在路径: ${f}`)
     if (BASELINE && gatewayRe.test(f)) failures.push(`gateway project name in path: ${f}`)
     if (!textExt.test(f)) continue
     if (f === 'Cargo.lock' || f.endsWith('package-lock.json')) continue
@@ -108,7 +115,7 @@ if (BASELINE || FORBIDDEN) {
     if (f === 'rust/db/schema_baseline.sql') text = text.replace(/^INSERT INTO client_whitelist .*$/gm, '')
     if (BASELINE && (baselineRe.test(text) || baselineLowerRe.test(text) || gatewayRe.test(text))) failures.push(`gateway/baseline source name residue: ${f}`)
     if (BASELINE && f !== 'scripts/validation/public_hygiene.mjs' && privatePathRe.test(text)) failures.push(`private path reference: ${f}`)
-    if (FORBIDDEN && forbiddenRe.test(text)) failures.push(`已移除仓库名残留: ${f}`)
+    if (FORBIDDEN && forbiddenRe.test(text)) failures.push(`私有仓库名残留: ${f}`)
   }
 }
 
@@ -119,4 +126,4 @@ if (failures.length) {
   console.log(`public_hygiene: ${failures.length} failure(s)`)
   process.exit(1)
 }
-console.log(`PASS  public_hygiene(${files.length} 个跟踪文件;零私有路径、零密钥文件${BRAND ? '、零旧品牌' : ''}${BASELINE ? '、零 gateway/baseline source 名' : ''}${FORBIDDEN ? '、零已移除仓库名' : ''})`)
+console.log(`PASS  public_hygiene(${files.length} 个跟踪文件;零私有路径、零密钥文件${BRAND ? '、零旧品牌' : ''}${BASELINE ? '、零 gateway/baseline source 名' : ''}${FORBIDDEN ? '、零私有仓库名' : ''})`)

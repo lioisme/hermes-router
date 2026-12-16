@@ -21,17 +21,21 @@ cd webui && npm ci && npm run build && cd ..
 
 ### Sibling repository
 
-The workspace path-depends on one sibling checkout. Keep `hermes-core/` next to
-`hermes-router/` and pin the exact revision before building:
+The workspace path-depends on two sibling checkouts. Keep `hermes-core/` and
+`hermes-driver/` next to `hermes-router/` and pin the exact revisions before
+building:
 
 ```bash
 git clone https://github.com/lioisme/hermes-core.git ../hermes-core
+git clone https://github.com/lioisme/hermes-driver.git ../hermes-driver
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
+git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
 ```
 
 `hermes-core` provides the protocol/driver contracts, routing and pricing
-primitives, and the protocol adapters. The 12 first-party vendor drivers live in
-this repository under `rust/drivers/vendors/`.
+primitives, and the protocol adapters. The 5 first-party vendor drivers
+(`openai`, `anthropic`, `gemini`, `deepseek`, `custom`) live in this repository
+under `rust/drivers/vendors/`; other public vendors live in `hermes-driver`.
 
 ## Quality gates
 

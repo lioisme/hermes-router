@@ -5,21 +5,25 @@
 
 ## Repository layout
 
-Two repositories, side by side:
+Three repositories, side by side:
 
 - `hermes-router/` — gateway host: application domains, HTTP API, WebUI,
   deployment assets.
 - `hermes-core/` — reusable Rust infrastructure: routing, pricing, usage,
   protocol adapters and driver contracts.
+- `hermes-driver/` — public provider drivers: vendor integrations behind one
+  bundle crate.
 
-Keep `hermes-core/` as a sibling checkout pinned to
-`.github/hermes-core-revision`. The host `Cargo.toml` uses relative path
-dependencies, so the build fails without it.
+Keep `hermes-core/` and `hermes-driver/` as sibling checkouts pinned to
+`.github/hermes-core-revision` and `.github/hermes-driver-revision`. The host
+`Cargo.toml` uses relative path dependencies, so the build fails without them.
 
-The 12 first-party vendor drivers live in `rust/drivers/vendors/`. The bundle
-crate `rust/drivers/bundle` is the single wiring point: adding or removing a
-driver means changing the bundle dependency lines, its `extern crate` lines, and
-the root workspace members/dependencies together.
+The 5 first-party vendor drivers (`openai`, `anthropic`, `gemini`, `deepseek`,
+`custom`) live in `rust/drivers/vendors/`. `rust/drivers/bundle` wires them, and
+`rust/assembly/bootstrap` also links the public `hermes-driver-bundle`. Adding
+or removing a first-party driver means changing the bundle dependency lines, its
+`extern crate` lines, and the root workspace members/dependencies together;
+other vendors are added in the `hermes-driver` repository only.
 
 ## Build and test
 
@@ -27,6 +31,11 @@ The frontend build is a compile-time dependency: `rust-embed` embeds
 `webui/dist` into the binary. Build it first on a fresh clone.
 
 ```bash
+git clone https://github.com/lioisme/hermes-core.git ../hermes-core
+git clone https://github.com/lioisme/hermes-driver.git ../hermes-driver
+git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
+git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
+
 cd webui && npm ci && npm run build && cd ..
 
 cargo fmt --all -- --check
@@ -115,7 +124,7 @@ threshold, delete a test, or invent a baseline to make a gate green.
 | Host / core boundary | `docs/CORE_BOUNDARY.md` |
 | HTTP API and conventions | `docs/API.md` |
 | Configuration keys | `docs/CONFIGURATION.md` + `.env.example` |
-| Driver contract and catalog | `docs/DRIVERS.md` |
+| Driver contract, first-party set and public bundle | `docs/DRIVERS.md` |
 | Routing policies | `docs/ROUTING.md` |
 | Wallet, pricing and ledger | `docs/BILLING.md` |
 | Gifts, tasks, activities, gift codes | `docs/MARKETING.md` |

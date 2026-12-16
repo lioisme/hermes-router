@@ -26,7 +26,7 @@ Binary releases and GitHub Releases are produced by
 | `validation/license_consistency.mjs` | AGPL-3.0-only across Cargo, package.json, project.ts, five READMEs and LICENSE |
 | `validation/doc_refs.mjs` | No dead `docs/...` links in the injection surface |
 | `validation/public_hygiene.mjs` | No private paths, secrets, legacy brand, baseline-source names or removed repositories in the public tree |
-| `validation/driver_set.mjs` | Exact 12-driver set, bundle wiring, five-language descriptions, inventory registration |
+| `validation/driver_set.mjs` | Exact 5-driver first-party set, bundle wiring, five-language descriptions, inventory registration |
 | `validation/modelvendor_parity.mjs` | TypeScript and Rust consume the same model-vendor corpus |
 | `validation/icon_contrast.mjs` | Icon/body contrast in light and dark themes |
 | `validation/secret_input_single_eye.mjs` | One secret-input implementation and one reveal affordance |

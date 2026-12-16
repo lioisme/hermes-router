@@ -23,6 +23,10 @@ COPY tools/ tools/
 COPY --from=hermes-core Cargo.toml Cargo.lock rust-toolchain.toml /hermes-core/
 COPY --from=hermes-core rust/ /hermes-core/rust/
 COPY --from=hermes-core tools/ /hermes-core/tools/
+# 公开厂商驱动仓(与 hermes-core 同级的 path 依赖)。
+COPY --from=hermes-driver Cargo.toml Cargo.lock rust-toolchain.toml /hermes-driver/
+COPY --from=hermes-driver drivers/ /hermes-driver/drivers/
+COPY --from=hermes-driver tools/ /hermes-driver/tools/
 # rust-embed 在编译期读取 webui/dist,目录缺失会硬失败(预期行为)
 COPY --from=web /webui/dist webui/dist
 RUN cargo build --release -p hermes-router-server

@@ -11,6 +11,7 @@
 
 - [ ] `cd webui && npm ci && npm run build` passes (required before any cargo command)
 - [ ] Sibling `../hermes-core` matches `.github/hermes-core-revision`
+- [ ] Sibling `../hermes-driver` matches `.github/hermes-driver-revision`
 - [ ] `cargo fmt --all -- --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo test --workspace -j 2`

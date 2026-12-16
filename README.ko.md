@@ -7,7 +7,7 @@
 **셀프 호스팅, OpenAI 호환 멀티 프로바이더 AI 게이트웨이 — 단일 Rust 바이너리.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.3-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -113,14 +113,16 @@ Magisk 앱에서 `hermes-router-magisk-arm64-v8a.zip`(또는 `x86_64`)을 플래
 > 모든 Cargo 명령 전에 **프론트엔드를 먼저 빌드**하세요. 콘솔은 컴파일 시 내장되므로
 > `webui/dist`가 없으면 빌드가 실패합니다.
 >
-> `hermes-router`와 `hermes-core`를 형제 디렉터리로 두세요. 코어 리비전은
-> `.github/hermes-core-revision`에 고정되어 있습니다.
+> `hermes-router`, `hermes-core`, `hermes-driver`를 형제 디렉터리로 두세요.
+> 각 리비전은 `.github/`에 고정되어 있습니다.
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
+git clone https://github.com/lioisme/hermes-driver.git hermes-driver
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
+git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
 cd webui && npm ci && npm run build && cd ..
 cargo build --release -p hermes-router-server
 # 바이너리: target/release/hermes-router
@@ -165,6 +167,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 |---|---|
 | [hermes-router](https://github.com/lioisme/hermes-router) | 게이트웨이 호스트: 애플리케이션 도메인, API, WebUI, 배포. |
 | [hermes-core](https://github.com/lioisme/hermes-core) | 재사용 가능한 Rust 인프라: 라우팅, 가격 계산, 사용량, 프로토콜 어댑터, 드라이버 계약. |
+| [hermes-driver](https://github.com/lioisme/hermes-driver) | 공개 공급자 드라이버: 벤더 통합을 하나의 번들로 제공. |
 
 ## 문서
 
@@ -186,4 +189,4 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 ## 라이선스
 
 [GNU Affero General Public License v3.0 only](LICENSE)(AGPL-3.0-only)로
-라이선스됩니다. 네트워크 사용자는 [hermes-router](https://github.com/lioisme/hermes-router)와 [hermes-core](https://github.com/lioisme/hermes-core) 저장소에서 대응 소스 코드를 얻을 수 있습니다.
+라이선스됩니다. 네트워크 사용자는 [hermes-router](https://github.com/lioisme/hermes-router), [hermes-core](https://github.com/lioisme/hermes-core), [hermes-driver](https://github.com/lioisme/hermes-driver) 저장소에서 대응 소스 코드를 얻을 수 있습니다.

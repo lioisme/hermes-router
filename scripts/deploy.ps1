@@ -57,6 +57,15 @@ Step '前置检查'
 foreach ($t in @('cargo','ssh','scp','node','npm','rustup','git')) {
   if (-not (Get-Command $t -ErrorAction SilentlyContinue)) { throw "缺少工具: $t" }
 }
+# 三仓并列:hermes-core 与 hermes-driver 都必须按 pin 检出(否则 path 依赖解析到错误源码)。
+$Parent = Split-Path -Parent $Repo
+foreach ($pair in @(@('hermes-core','hermes-core-revision'), @('hermes-driver','hermes-driver-revision'))) {
+  $sib = Join-Path $Parent $pair[0]
+  if (-not (Test-Path (Join-Path $sib '.git'))) { throw "缺少同级检出: $($pair[0])" }
+  $want = (Get-Content (Join-Path $Repo (Join-Path '.github' $pair[1])) -Raw).Trim()
+  $have = (& git -C $sib rev-parse HEAD).Trim()
+  if ($have -ne $want) { throw "$($pair[0]) 未对齐 pin: HEAD=$have, pin=$want" }
+}
 # zig 按平台取目录(Windows 包名含 .exe,Linux 为裸二进制);PATH 追加用平台分隔符
 $IsWinHost = ($env:OS -eq 'Windows_NT')
 $zigDir = Join-Path (Join-Path $HOME '.zig') $(if ($IsWinHost) { "zig-windows-x86_64-$ZigVer" } else { "zig-linux-x86_64-$ZigVer" })

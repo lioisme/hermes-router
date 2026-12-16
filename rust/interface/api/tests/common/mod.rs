@@ -139,6 +139,7 @@ pub fn pool_path(dir: &tempfile::TempDir) -> String {
 
 /// 构造仅含 openai 驱动的应用状态(CHANNEL_V1 D2:驱动无凭据;上游指向由渠道配置)。
 /// 测试侧经 inventory 按 manifest 名取驱动;bundle 作为 dev-dependency 强制链接全部驱动。
+use hermes_driver_bundle as _;
 use hermes_router_driver_bundle as _;
 
 pub fn driver_by_name_with_client(
@@ -147,6 +148,7 @@ pub fn driver_by_name_with_client(
 ) -> std::sync::Arc<dyn hermes_core_drivers::Driver> {
     // 强制链接 bundle(其 extern crate 触发各驱动 inventory 注册)
     hermes_router_driver_bundle::link();
+    hermes_driver_bundle::link();
     let reg = hermes_core_drivers::registrations()
         .find(|r| r.manifest.name == name)
         .unwrap_or_else(|| panic!("driver {name} not registered; is driver-bundle linked?"));

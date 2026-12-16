@@ -100,6 +100,28 @@ All notable changes to this project are documented here. The format follows
   and semantic security audit for password, email, API key, session and invite
   operations.
 
+## [0.0.3] - 2026-12-17
+
+- **Repository layout:** the public vendor drivers moved to the new
+  `hermes-driver` repository. This repository keeps `openai`, `anthropic`,
+  `gemini`, `deepseek` and the generic `custom` driver, and links the public
+  bundle through `hermes-driver-bundle`. Reverse-engineered private drivers are
+  no longer part of the public tree.
+- **Driver protocol:** the content driver now terminates its stream with
+  `data: [DONE]`, keeps deltas carried by the terminal frame, maps upstream
+  finish reasons, emits reasoning and content from the same frame, honours
+  `tool_choice: "none"`, reports `finish_reason: "tool_calls"`, exposes
+  `reasoning_content` on non-stream responses, echoes the client model name and
+  emits the `include_usage` chunk.
+- **Console:** overlong values use the shared truncation component and expose
+  the full value; switch columns are labelled "status" and sit last; gift issues
+  show the gift name instead of an internal number, and claim/withdrawal rows
+  show usernames instead of internal user ids.
+- **CI:** `Tag on main` tags the exact commit whose CI run succeeded; GHCR
+  publishing authenticates with the release PAT so the package linked to the old
+  private repository can be updated; the p01 perf seed tolerates rows created by
+  a previous retry.
+
 ## [0.0.2] - 2026-12-13
 
 See GitHub release notes.

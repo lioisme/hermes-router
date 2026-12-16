@@ -3,8 +3,8 @@
  * 驱动集合契约:本仓只承载顶级厂商驱动。
  *
  * 判据:
- *  1. 本仓 native 集合 = 12 家,住 `rust/drivers/vendors/<name>` 且为 workspace 成员;
- *  2. bundle 的 extern 与依赖行 = 12 家并集(多/少/错名都失败);
+ *  1. 本仓 native 集合 = 5 家,住 `rust/drivers/vendors/<name>` 且为 workspace 成员;
+ *  2. bundle 的 extern 与依赖行 = 5 家并集(多/少/错名都失败);
  *  3. 每个驱动含 build.rs(接 edge_guard)+ i18n.json 五语 + inventory 注册;
  *  4. 驱动名与源码不得出现非标准/指纹类驱动词族(词表由片段构造)。
  *
@@ -19,11 +19,8 @@ const root = process.argv[2] ?? '.'
 const sources = resolveSources(root)
 const failures = []
 
-/** 本仓 12 家顶级厂商驱动。 */
-const EXPECTED_NATIVE = [
-  'agnes', 'anthropic', 'custom', 'deepseek', 'gemini', 'minimaxi',
-  'moonshot', 'ollama', 'openai', 'opencode', 'openrouter', 'zai',
-]
+/** 本仓 5 家顶级厂商驱动(其余公开厂商住 hermes-driver 仓)。 */
+const EXPECTED_NATIVE = ['anthropic', 'custom', 'deepseek', 'gemini', 'openai']
 const sortNames = list => [...list].sort((a, b) => a.localeCompare(b, 'en'))
 const actualNative = sortNames(sources.drivers.map(d => d.name))
 if (actualNative.join(',') !== sortNames(EXPECTED_NATIVE).join(',')) {
