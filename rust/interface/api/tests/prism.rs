@@ -84,7 +84,7 @@ async fn seed_prism() -> PrismSeed {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // 首用户 = 管理员
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await

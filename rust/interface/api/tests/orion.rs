@@ -59,7 +59,7 @@ struct OrionSeed {
 async fn seed_orion() -> OrionSeed {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -917,7 +917,7 @@ async fn unbioctium_instance_openness_does_not_leak_into_model_visibility() {
     let upstream = spawn_mock_upstream(MockMode::Ok).await;
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, upstream.base_url.clone());
+    let state = build_state(pool.clone(), cfg, upstream.base_url.clone()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -1018,7 +1018,7 @@ async fn copernicium_ghost_leg_instance_serving_gate() {
     let upstream = spawn_mock_upstream(MockMode::Ok).await;
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, upstream.base_url.clone());
+    let state = build_state(pool.clone(), cfg, upstream.base_url.clone()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();

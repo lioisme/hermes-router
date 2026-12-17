@@ -53,7 +53,7 @@ async fn admin_req(
 async fn setup() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     // FERRUM_V1 D3(ADR-FR-03):vendor 名表退役 —— 夹具不再需要驱动目录同步。
     let user = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await

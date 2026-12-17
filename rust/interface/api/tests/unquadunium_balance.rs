@@ -82,7 +82,7 @@ async fn fund(pool: &sqlx::SqlitePool, user_id: &str) {
 async fn api_key_reads_own_balance_in_each_protocol_namespace() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let (user_id, sk) = user_with_key(&pool, &state, "alice").await;
     fund(&pool, &user_id).await;
 

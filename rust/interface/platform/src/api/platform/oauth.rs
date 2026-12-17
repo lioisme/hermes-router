@@ -318,6 +318,7 @@ async fn create_oauth_provider(
     )
     .await?;
     app.oauth.reload(&app.pool).await?;
+    app.public_config.invalidate().await;
     let rows = hermes_router_oauth::list_provider_configs(&app.pool).await?;
     let metas = ensure_custom_rows_visible(&app.oauth, app.oauth.declared_providers(), &rows);
     let meta = metas.iter().find(|m| m.id == id);
@@ -359,6 +360,7 @@ async fn delete_oauth_provider(
         return Err(GatewayError::admin_not_found());
     }
     app.oauth.reload(&app.pool).await?;
+    app.public_config.invalidate().await;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -519,6 +521,7 @@ async fn update_oauth_provider(
     )
     .await?;
     let n = app.oauth.reload(&app.pool).await?;
+    app.public_config.invalidate().await;
     tracing::info!(provider = %provider, loaded = n, "oauth provider updated; registry reloaded");
     let rows = hermes_router_oauth::list_provider_configs(&app.pool).await?;
     let metas = ensure_custom_rows_visible(&app.oauth, app.oauth.declared_providers(), &rows);

@@ -186,6 +186,8 @@ pub struct BusinessState {
     /// 平台半边权威 reload,业务半边只读消费)。
     pub gateway_settings:
         Arc<arc_swap::ArcSwap<hermes_router_platform::db::settings::GatewaySnapshot>>,
+    /// 匿名公开配置缓存(与 PlatformState 同一实例;ingress/OAuth 写后失效)。
+    pub public_config: Arc<hermes_router_platform::cache::TtlCache<serde_json::Value>>,
     // owner: Shared(进程配置)
     pub config: Config,
     // owner: Shared(四密文域共享)
@@ -239,6 +241,7 @@ impl axum::extract::FromRef<AppState> for BusinessState {
     fn from_ref(app: &AppState) -> Self {
         BusinessState {
             gateway_settings: app.business.gateway_settings.clone(),
+            public_config: app.business.public_config.clone(),
             pool: app.business.pool.clone(),
             config: app.business.config.clone(),
             master_secret: app.business.master_secret.clone(),
@@ -329,6 +332,9 @@ impl AppState {
         let gateway_settings = std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(
             crate::db::settings::GatewaySnapshot::fallback(),
         ));
+        let public_config = std::sync::Arc::new(hermes_router_platform::cache::TtlCache::new(
+            std::time::Duration::from_secs(60),
+        ));
         let invoker = Arc::new(ModelInvoker::with_decision_sink(
             pool.clone(),
             registry.clone(),
@@ -407,9 +413,7 @@ impl AppState {
                 config: config.clone(),
                 boot,
                 gateway_settings: std::sync::Arc::clone(&gateway_settings),
-                public_config: std::sync::Arc::new(hermes_router_platform::cache::TtlCache::new(
-                    std::time::Duration::from_secs(60),
-                )),
+                public_config: std::sync::Arc::clone(&public_config),
                 master_secret: master_secret.clone(),
                 jwt: jwt_service,
                 mailer,
@@ -452,6 +456,7 @@ impl AppState {
             },
             business: BusinessState {
                 gateway_settings: std::sync::Arc::clone(&gateway_settings),
+                public_config: std::sync::Arc::clone(&public_config),
                 pool,
                 config,
                 master_secret,

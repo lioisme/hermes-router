@@ -49,7 +49,7 @@ async fn charged_equals_payable_on_standard_tier() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let body = json!({"model":"my-gpt","messages":[{"role":"user","content":"hi"}]});
@@ -92,7 +92,7 @@ async fn rollup_identity_holds_for_both_price_columns() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let r = chat(
@@ -129,7 +129,7 @@ async fn unsubscribed_charged_equals_payable() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let r = chat(

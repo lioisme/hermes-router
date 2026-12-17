@@ -67,7 +67,7 @@ async fn all_disabled_credentials_fail_closed_without_upstream_hit() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -112,7 +112,7 @@ async fn billing_failure_disables_credential_and_blocks_retry() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::PaymentRequired).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
     let credential_id = add_active_credential(&pool, seed.channel_id, "sk-health-test").await;
@@ -152,7 +152,7 @@ async fn model_not_found_cools_only_that_upstream_model() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::ModelNotFoundFirst).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 2).await;
     let user = access_token(&state, &seed.user_id);
 

@@ -38,7 +38,7 @@ async fn post_json(
 async fn register_login_refresh_flow() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
 
     // 注册(首用户即管理员)
     let (status, body) = post_json(
@@ -107,7 +107,7 @@ async fn register_login_refresh_flow() {
 async fn login_wrong_password_is_401() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     post_json(
         &state,
         "/api/v1/auth/register",
@@ -127,7 +127,7 @@ async fn login_wrong_password_is_401() {
 async fn revoke_sessions_invalidates_refresh() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let user = users::register_auto(&pool, "carol", Some("carol@x.com"), "hash")
         .await
         .unwrap();
@@ -147,7 +147,7 @@ async fn revoke_sessions_invalidates_refresh() {
 async fn register_validates_input() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).await;
     // 弱密码
     let (status, _) = post_json(
         &state,
@@ -180,7 +180,7 @@ async fn register_validates_input() {
 async fn oauth_only_account_password_login_is_not_throttled() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let user = users::register_auto(&pool, "oauthonly", Some("o@x.com"), "h")
         .await
         .unwrap();
@@ -252,7 +252,7 @@ async fn auth_req(
 async fn sensitive_self_service_operations_are_audited() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let (status, body) = post_json(
         &state,
         "/api/v1/auth/register",

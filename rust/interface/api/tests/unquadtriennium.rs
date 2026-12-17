@@ -137,7 +137,8 @@ async fn usage_default_direction_is_all_includes_own() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     seed_own_credential(&pool, &seed).await;
     let (status, body) = post(&state, &token, "/v1/chat/completions", chat_body(false)).await;
@@ -191,7 +192,8 @@ async fn admin_usage_summary_all_covers_called() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         "http://127.0.0.1:1".into(),
-    );
+    )
+    .await;
     // 空库首用户 = super_admin(「首用户成管」内置判定);须先于 seed_full。
     let admin = users_seed_admin(&state, &pool).await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
@@ -224,7 +226,8 @@ async fn timeseries_grouped_by_model_includes_own() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     seed_own_credential(&pool, &seed).await;
     let (status, body) = post(&state, &token, "/v1/chat/completions", chat_body(false)).await;

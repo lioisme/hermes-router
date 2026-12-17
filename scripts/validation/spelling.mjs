@@ -2,7 +2,7 @@
 /**
  * 拼写门禁:精选错拼词典 + 历史代号 allowlist。
  *
- * 范围 = 仓库内常见文本文件;排除生成物/历史备份/私有文档/第三方供体。
+ * 范围 = 仓库内常见文本文件;排除生成物/历史备份/私有文档/第三方代码。
  * 用法:node scripts/validation/spelling.mjs .
  * 自检:node scripts/validation/spelling.mjs --self-test
  */

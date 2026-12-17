@@ -52,7 +52,7 @@ async fn idle_timeout_is_attributed_to_platform_not_upstream() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::StreamHang).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let admin = access_token(&state, &seed.user_id);
 

@@ -30,7 +30,7 @@ async fn send(state: &AppState, uri: &str) {
 async fn endpoint_labels_collapse_to_route_template() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
 
     // 同一模板、两个不同 id(无凭据 ⇒ 鉴权 401,但 route_layer 中间件仍记账)
     send(&state, "/api/v1/rewards/cards/1").await;

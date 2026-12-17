@@ -21,7 +21,7 @@ use tower::ServiceExt;
 fn trusted_state(pool: sqlx::SqlitePool, cfg: Config) -> AppState {
     let mut cfg = cfg;
     cfg.trusted_proxies = vec!["127.0.0.0/8".into()];
-    build_state(pool, cfg, String::new())
+    build_state(pool, cfg, String::new()).await
 }
 
 /// 错密码登录一次(触发 `login_failed` auth_event),回读最新事件 ip 落库值。

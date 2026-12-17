@@ -102,7 +102,8 @@ async fn state_for(
         pool.clone(),
         test_config(&pool_path(dir)),
         vec![driver_by_name("custom")],
-    );
+    )
+    .await;
     state.platform.reload_gateway_settings().await;
     state
 }

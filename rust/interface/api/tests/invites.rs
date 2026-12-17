@@ -63,7 +63,7 @@ async fn login(state: &hermes_router_gateway::AppState, username: &str) -> Strin
 async fn boot() -> (hermes_router_gateway::AppState, String, tempfile::TempDir) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let (_, body) = req(
         &state,
         "POST",

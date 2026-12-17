@@ -64,7 +64,7 @@ struct Fixture {
 async fn seed_fixture() -> (Fixture, tempfile::TempDir) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let user_b = db::users::register_auto(&pool, "bob", None, "hash")
         .await
@@ -780,7 +780,7 @@ async fn d16_rankings_model_dim_vendor_key_projection() {
         .await
         .unwrap();
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     // 第二枚平台模型(可分类名);挂同一计划 ⇒ 与 my-gpt 同权同轨
     let vm2 = db::virtual_models::create(
@@ -918,7 +918,7 @@ async fn d17_share_bucket_local_norm() {
     let _registry_guard = VENDOR_REGISTRY_LOCK.lock().await;
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // WO-150 T4(业主令①):厂商维键 = vendor_model_id 事实 ⇒ 两个物理模型
     // (gpt-4o-0/gpt-4o-1)+ 两条厂商规则构成两主体。(gpt-4o-0 的规则与 d15
     // 同一条 —— 注册表为进程内单例,两测规则一致即免并行重建竞态。)

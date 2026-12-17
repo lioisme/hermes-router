@@ -77,7 +77,7 @@ async fn req(
 async fn admin_state() -> (AppState, SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // FERRUM_V1 D3(ADR-FR-03):vendor 名表退役 —— 用户注册先于连接创建(owner FK)。
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await

@@ -163,18 +163,24 @@ pub fn drivers_by_name(names: &[&str]) -> Vec<std::sync::Arc<dyn hermes_core_dri
     names.iter().map(|n| driver_by_name(n)).collect()
 }
 
-pub fn build_state(pool: SqlitePool, cfg: Config, _upstream_base: String) -> AppState {
+pub async fn build_state(pool: SqlitePool, cfg: Config, _upstream_base: String) -> AppState {
     // RECTIFY_V3 D12:与生产同源 —— custom 厂商驱动(内部委托协议脚手架)
-    AppState::new(pool, cfg, vec![driver_by_name("custom")])
+    let state = AppState::new(pool, cfg, vec![driver_by_name("custom")]);
+    // 生产由 bootstrap 装载 GatewaySnapshot;测试同样在构造后装载一次,
+    // 否则设置上限/错误登记簿/归因规则仍是 fallback 默认值。
+    state.platform.reload_gateway_settings().await;
+    state
 }
 
 /// 以显式驱动集合构造应用状态(FULL_V1:openai-responses 等新驱动集成用)。
-pub fn build_state_with_drivers(
+pub async fn build_state_with_drivers(
     pool: SqlitePool,
     cfg: Config,
     drivers: Vec<Arc<dyn Driver>>,
 ) -> AppState {
-    AppState::new(pool, cfg, drivers)
+    let state = AppState::new(pool, cfg, drivers);
+    state.platform.reload_gateway_settings().await;
+    state
 }
 
 /// 启动 mock 上游(OpenAI chat/completions 形态),返回 base_url 与命中计数。

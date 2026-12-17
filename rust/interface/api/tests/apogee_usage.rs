@@ -279,7 +279,7 @@ async fn apogee_series_and_grouped_match_detail() {
 async fn apogee_vendor_group_no_longer_500() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -361,7 +361,7 @@ async fn apogee_vendor_group_no_longer_500() {
 async fn apogee_envelope_single_shape() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let user_token = access_token(&state, &seed.user_id);
     // seed_full 的首用户 = 初始管理员(register_auto 首行成管),同一身份兼负
@@ -552,7 +552,7 @@ async fn admin_get(state: &AppState, uri: &str, token: &str) -> (StatusCode, Val
 async fn indium_grouped_detail_and_rollup_tracks_agree() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -682,7 +682,7 @@ async fn indium_grouped_detail_and_rollup_tracks_agree() {
 async fn indium_user_grouped_allowlist_enforced() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let token = access_token(&state, &seed.user_id);
 
@@ -708,7 +708,7 @@ async fn indium_user_grouped_allowlist_enforced() {
 async fn indium_grouped_summary_accepts_the_browser_query_shape() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -775,7 +775,7 @@ async fn zinc_admin_usage_direction_axis() {
     let (pool, dir) = setup_db().await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // seed_full 的首用户 = 初始管理员（同身份兼 admin 读面）
     let token = access_token(&state, &seed.user_id);
 

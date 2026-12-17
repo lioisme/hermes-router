@@ -248,7 +248,7 @@ async fn get_json(state: &AppState, token: &str, uri: &str) -> (StatusCode, serd
 async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let root = users::register_auto(&pool, "root", None, "hash")
         .await
         .unwrap();
@@ -379,7 +379,7 @@ async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
 async fn rotate_validates_old_new_and_identity() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let root = users::register_auto(&pool, "root", None, "hash")
         .await
         .unwrap();
@@ -444,7 +444,7 @@ async fn rotate_validates_old_new_and_identity() {
 async fn rotate_rolls_back_entirely_when_any_row_is_undecryptable() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let root = users::register_auto(&pool, "root", None, "hash")
         .await
         .unwrap();

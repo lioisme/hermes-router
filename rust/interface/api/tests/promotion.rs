@@ -46,7 +46,7 @@ async fn call(
 
 async fn setup() -> (AppState, sqlx::SqlitePool, tempfile::TempDir) {
     let (pool, dir) = setup_db().await;
-    let state = build_state(pool.clone(), test_config(&pool_path(&dir)), String::new());
+    let state = build_state(pool.clone(), test_config(&pool_path(&dir)), String::new()).await;
     (state, pool, dir)
 }
 

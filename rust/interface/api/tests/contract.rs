@@ -80,7 +80,7 @@ async fn json_body_of(resp: axum::response::Response) -> Value {
 async fn admin_state() -> (AppState, SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // FERRUM_V1 D3(ADR-FR-03):vendor 名表退役 —— 用户注册先于连接创建(owner FK)。
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
@@ -133,7 +133,7 @@ async fn pm_uid(pool: &SqlitePool, row_id: i64) -> String {
 async fn health_reports_status_with_security_headers() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).await;
     let resp = build_app(state)
         .oneshot(Request::get("/health").body(Body::empty()).unwrap())
         .await
@@ -162,7 +162,7 @@ async fn health_reports_status_with_security_headers() {
 async fn unimplemented_v1_endpoint_returns_official_404_envelope() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).await;
     // MENDELEVIUM_V1 D8:`/v1/embeddings` 已落地(MD-G4)⇒ 本判据的「未实现样本」
     // 改用确无路由的路径(哨兵语义不变:未知 /v1 路径 = 官方 404 信封)。
     let (status, body) = raw_req(&state, "GET", "/v1/not-a-feature", None, None, "").await;
@@ -181,7 +181,7 @@ async fn unimplemented_v1_endpoint_returns_official_404_envelope() {
 async fn api_paths_never_serve_spa_html() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).await;
     // 未知 /admin 与 /auth 路径 → JSON 404,绝不回退 index.html
     for uri in ["/api/v1/admin/nope", "/api/v1/auth/nope", "/api/nope"] {
         let (status, body) = raw_req(&state, "GET", uri, None, None, "").await;
@@ -197,7 +197,7 @@ async fn exact_auth_path_serves_spa_html() {
     // /auth/* 子路径 API 域语义不受影响(见 api_paths_never_serve_spa_html)。
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).await;
     for uri in ["/auth", "/auth?code=caabc&state=xyz"] {
         let resp = build_app(state.clone())
             .oneshot(
@@ -233,7 +233,7 @@ async fn document_leg_serves_brand_meta_manifest_and_robots() {
     use hermes_router_gateway::db::settings;
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     settings::set(&pool, settings::KEY_BRAND_NAME, "Acme QA")
         .await
         .unwrap();
@@ -497,7 +497,7 @@ async fn chat_openai_passthrough_preserves_unknown_and_alias_params() {
     // UNHEXHEXIUM_V1 W8:custom 默认 Drop 思考方言;其余未知参数仍透传。
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
@@ -1088,7 +1088,7 @@ async fn physical_models_crud_and_validation() {
 async fn base_url_is_unrestricted_including_private_addresses() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // FERRUM_V1 D3:用户注册先于连接创建(owner FK)。
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
@@ -1631,7 +1631,7 @@ async fn admin_usage_logs_and_summary_support_user_filter() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let alice = access_token(&state, &seed.user_id);
     for _ in 0..2 {
         req(
@@ -1722,7 +1722,7 @@ async fn all_candidates_fail_returns_5xx_and_logs_error() {
     let fail = spawn_mock_upstream(MockMode::Fail).await;
     let seed = seed_full(&pool, &fail.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, fail.base_url.clone());
+    let state = build_state(pool.clone(), cfg, fail.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
@@ -1765,7 +1765,7 @@ async fn no_routed_physical_model_returns_503() {
         .await
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let token = access_token(&state, &user.id);
 
     let (status, body) = req(
@@ -1809,7 +1809,7 @@ async fn zero_priced_virtual_model_serves_chat_and_images_free() {
     .await
     .unwrap();
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let jwt = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
@@ -1871,7 +1871,7 @@ async fn chat_full_envelope_passthrough_n_and_logprobs() {
     let mock = spawn_mock_upstream(MockMode::Rich).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
@@ -1910,7 +1910,7 @@ async fn stream_usage_chunk_filtered_unless_requested() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let text = post_stream(
@@ -1948,7 +1948,7 @@ async fn stream_and_json_legs_echo_the_requested_model_name() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 流式腿:每帧的 model == 请求值(含 usage 终帧,故显式请求 include_usage)
@@ -2015,7 +2015,7 @@ async fn indium_stream_no_usage_is_free_and_ttft_is_content_gated() {
     let mock = spawn_mock_upstream(MockMode::NoUsageStream).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let mut b = Request::builder()
@@ -2086,7 +2086,7 @@ async fn stream_usage_chunk_passed_when_requested() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let text = post_stream(
@@ -2115,7 +2115,7 @@ async fn stream_client_disconnect_bills_delivered_usage() {
     let mock = spawn_mock_upstream(MockMode::StreamHang).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let mut req_builder = Request::builder()
@@ -2201,7 +2201,7 @@ async fn responses_state(
 ) -> AppState {
     let vendor =
         hermes_core_protocol_openai_responses::ResponsesDriver::new(reqwest::Client::new());
-    let state = build_state_with_drivers(pool, cfg, vec![std::sync::Arc::new(vendor)]);
+    let state = build_state_with_drivers(pool, cfg, vec![std::sync::Arc::new(vendor)]).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     state
@@ -2355,7 +2355,7 @@ async fn anthropic_state(
 ) -> AppState {
     let vendor =
         hermes_core_protocol_anthropic_messages::AnthropicDriver::new(reqwest::Client::new());
-    let state = build_state_with_drivers(pool, cfg, vec![std::sync::Arc::new(vendor)]);
+    let state = build_state_with_drivers(pool, cfg, vec![std::sync::Arc::new(vendor)]).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     state
@@ -2525,7 +2525,7 @@ async fn api_keys_crud_lifecycle_and_inline_plaintext() {
         .await
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let jwt = access_token(&state, &user.id);
 
     // 创建:201,完整 sk- 仅此一次
@@ -2659,7 +2659,7 @@ async fn api_key_auth_calls_gateway_and_bills_user() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let (sk, _id) = create_key_for(&state, &seed.user_id).await;
 
     // /v1/chat/completions 以 sk- 调用
@@ -2699,7 +2699,7 @@ async fn api_key_deleted_and_scope_guard() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let (jwt, sk, id) = {
         let (sk, id) = create_key_for(&state, &seed.user_id).await;
         (access_token(&state, &seed.user_id), sk, id)
@@ -2741,7 +2741,7 @@ async fn api_key_deleted_and_scope_guard() {
 async fn admin_users_search_q() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // 首注册用户自动成为管理员(root 须最先注册)
     let admin = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
@@ -2779,7 +2779,7 @@ async fn admin_users_search_q() {
 async fn admin_virtual_model_get_single() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -2818,7 +2818,7 @@ async fn usage_timeseries_shape_and_zero_fill() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 造一条计费日志
@@ -2902,7 +2902,7 @@ async fn admin_usage_logs_filters() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // seed 首注册用户 alice 即管理员,兼作用户调用
     let token = access_token(&state, &seed.user_id);
     let user_token = token.clone();
@@ -2975,7 +2975,7 @@ async fn zenith_usage_filter_pervades_kpis_and_numeric() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
     let user_token = token.clone();
 
@@ -3626,7 +3626,7 @@ async fn ty04_settings_bool_keys_are_wire_booleans() {
 async fn is_active_serialized_as_bool() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin = users::register_auto(&pool, "root4", Some("root4@x.com"), "hash")
         .await
         .unwrap();
@@ -5008,7 +5008,7 @@ async fn models_catalog_is_open_and_service_scoped() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let jwt = access_token(&state, &seed.user_id);
     let anon = || async { raw_req(&state, "GET", "/v1/models", None, None, "").await };
     let ids_of = |body: &serde_json::Value| -> Vec<String> {
@@ -5478,7 +5478,7 @@ async fn germanium_catalog_face_matches_dialect_face() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let jwt = access_token(&state, &seed.user_id);
 
     let (_, dialect) = req(&state, "GET", "/v1/models", &jwt, None).await;
@@ -5544,7 +5544,7 @@ async fn germanium_catalog_lists_dead_offer_as_down_while_dialect_hides_it() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let jwt = access_token(&state, &seed.user_id);
     sqlx::query("UPDATE channels SET is_active = 0")
         .execute(&pool)
@@ -5638,7 +5638,7 @@ async fn gemini_state() -> (
         .await
         .unwrap();
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -5972,7 +5972,7 @@ async fn protocol_disabled_ingress_returns_404_and_reenable_restores() {
 async fn protocol_registry_snapshot_and_put_closed_set() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin_row =
         hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
             .await

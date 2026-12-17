@@ -53,7 +53,7 @@ async fn setup() -> (
 ) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let admin = users::register_auto(&pool, "cn-admin", Some("cn@x.com"), "h")
         .await
         .unwrap();

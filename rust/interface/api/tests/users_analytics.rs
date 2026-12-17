@@ -66,7 +66,7 @@ async fn seed_call(pool: &SqlitePool, request_id: &str, user_id: &str, at: i64) 
 async fn users_analytics_shape_conservation_and_guards() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
 
     let admin = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
@@ -168,7 +168,7 @@ async fn users_analytics_shape_conservation_and_guards() {
 async fn email_domain_stats_includes_no_email() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();

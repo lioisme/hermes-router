@@ -266,7 +266,7 @@ async fn app_with_mock() -> (
 ) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg.clone(), "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg.clone(), "http://127.0.0.1:1".into()).await;
     // root 管理员 + alice 普通用户(绑定/守卫用例数据)
     let admin = users::register_auto(&pool, "root", Some("root@x.com"), "h")
         .await
@@ -1770,7 +1770,9 @@ async fn oauth_redirect_uri_adopts_forwards_from_trusted_proxy() {
     let mut cfg = test_config(&pool_path(&dir));
     cfg.trusted_proxies = vec!["0.0.0.0/0".into(), "::/0".into()];
     let (_, registry) = mock_registry(&cfg);
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).with_oauth(Arc::new(registry));
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into())
+        .await
+        .with_oauth(Arc::new(registry));
     let (status, body, cookies) = req_derive(
         &state,
         &[
@@ -1802,7 +1804,9 @@ async fn oauth_public_base_url_locks_derivation() {
     let mut cfg = test_config(&pool_path(&dir));
     cfg.public_base_url = Some("https://locked.example".into());
     let (_, registry) = mock_registry(&cfg);
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).with_oauth(Arc::new(registry));
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into())
+        .await
+        .with_oauth(Arc::new(registry));
     let (status, body, _) = req_derive(&state, &[("host", "other.example".into())], None).await;
     assert_eq!(status, 200, "{body}");
     assert!(

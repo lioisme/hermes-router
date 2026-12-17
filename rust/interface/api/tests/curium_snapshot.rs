@@ -18,7 +18,7 @@ use tower::ServiceExt;
 async fn setup() -> (AppState, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).await;
     let admin_row = users::register_auto(&state.platform.pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();

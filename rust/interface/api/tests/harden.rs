@@ -112,6 +112,7 @@ fn state_with_bootstrap_ua(
         cfg,
         vec![driver_by_name_with_client("custom", client)],
     )
+    .await
 }
 
 // ─── T1.5/T1.6:渠道自定义 UA ─────────────────────────────────────────────────
@@ -201,7 +202,8 @@ async fn passthrough_ua_strategy_forwards_client_ua() {
         pool,
         cfg,
         vec![driver_by_name_with_client("agnes-intl", client)],
-    );
+    )
+    .await;
     sqlx::query("UPDATE channels SET user_agent_strategy = 'passthrough' WHERE id = ?")
         .bind(seed.channel_id)
         .execute(&state.platform.pool)
@@ -268,7 +270,7 @@ async fn channel_user_agent_admin_lifecycle() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id); // 首用户 alice 即管理员
 
     // 存量行(旧写面的历史数据):UA 由仓储层替身直写
@@ -425,7 +427,7 @@ async fn delete_physical_model_with_call_logs_preserves_log_rows() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 无路由的新物理模型 + 一条计费日志引用 → 删除无限制 200
@@ -523,7 +525,7 @@ async fn delete_virtual_model_with_call_logs_keeps_logs() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 不挂套餐的新虚拟模型 + 一条计费日志引用 → 200(可删)
@@ -577,7 +579,7 @@ async fn delete_channel_cascades_without_protection() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let (status, body) = del(
@@ -642,7 +644,7 @@ async fn credential_submission_atomic_when_secret_missing() {
     .await
     .unwrap();
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let (status, body) = req(
@@ -684,7 +686,7 @@ async fn inference_has_no_model_call_limit() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     set_plan_rpm(&pool, seed.plan_id, 2).await;
     let token = access_token(&state, &seed.user_id);
     let body = json!({"model":"my-gpt","messages":[{"role":"user","content":"hi"}]});
@@ -701,7 +703,7 @@ async fn admin_and_catalog_endpoints_are_never_throttled() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     set_plan_rpm(&pool, seed.plan_id, 1).await;
     let token = access_token(&state, &seed.user_id);
 
@@ -721,7 +723,7 @@ async fn admin_and_catalog_endpoints_are_never_throttled() {
 async fn refresh_replay_rejected_with_stable_code() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
 
     let (status, _) = post_auth(
         &state,
@@ -801,7 +803,7 @@ async fn coverage_admin_driver_registry_and_lists() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     // RADON_V1 D3:`/admin/provider-drivers` = 驱动目录单源(manifest + capabilities)。
@@ -841,7 +843,7 @@ async fn coverage_channel_get_single_endpoint() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let (status, body) = get(
@@ -866,7 +868,7 @@ async fn coverage_channel_get_single_endpoint() {
 async fn coverage_metrics_endpoint_access_control() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let _ =
         db::users::register_auto(&state.platform.pool, "root", Some("root@x.com"), "hash").await;
 
@@ -903,7 +905,7 @@ async fn coverage_metrics_endpoint_access_control() {
     // 非环回 + x-metrics-token → 200
     let mut cfg = test_config(&pool_path(&_dir));
     cfg.metrics_token = "tok-metrics".into();
-    let state2 = build_state(pool.clone(), cfg, String::new());
+    let state2 = build_state(pool.clone(), cfg, String::new()).await;
     let resp = build_app(state2)
         .oneshot(
             Request::builder()
@@ -972,7 +974,7 @@ async fn plan_axis_is_not_consulted_for_model_calls() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     set_plan_rpm(&pool, seed.plan_id, 1).await;
     let token = access_token(&state, &seed.user_id);
     let body = json!({"model":"my-gpt","messages":[{"role":"user","content":"hi"}]});
@@ -992,7 +994,7 @@ async fn custom_user_agent_optional_policy() {
     let (pool, _dir) = setup_db().await;
     let seed = seed_full(&pool, "https://up.example.com", "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let token = access_token(&state, &seed.user_id);
 
     // ① 退役负控

@@ -123,7 +123,7 @@ async fn rig(public_base: &str, psp_check_status: i64) -> (Rig, String) {
     let (pool, dir) = setup_db().await;
     let mut cfg = test_config(&pool_path(&dir));
     cfg.public_base_url = Some(public_base.into());
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // WO-153 令②:收款总闸已退役(充值入口闸 = 唯一开关)⇒ 只开充值闸即可收单。
     // UNTRIHEXIUM_V1 令②:充/提出厂 = 停用(164 播种 'false';业主明令默认停用)
     // ⇒ 支付流程用例显式开闸(等价生产管理员动作;入口闸默认值判据住 settings_seed_parity)
@@ -331,7 +331,7 @@ async fn wallet_balance(rig: &Rig) -> f64 {
 async fn payment_disabled_by_default() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let user = hermes_router_gateway::db::users::register_auto(&pool, "u", Some("u@x.com"), "h")
         .await
         .unwrap();

@@ -182,7 +182,7 @@ async fn aggregate_deduplicates_caps_and_distinguishes_empty_from_unusable_pools
         .is_err());
     config(&pool, channel, json!({"max_concurrency_per_credential": 3})).await;
 
-    let state = build_state(pool.clone(), test_config(&pool_path(&dir)), String::new());
+    let state = build_state(pool.clone(), test_config(&pool_path(&dir)), String::new()).await;
     let token = access_token(&state, &seed.user_id);
     let (status, body) = request(
         &state,
@@ -338,7 +338,7 @@ async fn queue_settings_read_write_ranges_and_rejection_preserve_both_values() {
     let user = db::users::register_auto(&pool, "capacity-admin", None, "hash")
         .await
         .unwrap();
-    let state = build_state(pool.clone(), test_config(&pool_path(&dir)), String::new());
+    let state = build_state(pool.clone(), test_config(&pool_path(&dir)), String::new()).await;
     let token = access_token(&state, &user.id);
     let (status, body) =
         request(&state, &token, "GET", "/api/v1/admin/settings", Value::Null).await;

@@ -68,7 +68,7 @@ async fn admin_user_id(pool: &sqlx::SqlitePool) -> String {
 async fn default_open_anonymous_is_200() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -90,7 +90,7 @@ async fn default_open_anonymous_is_200() {
 async fn open_allows_anonymous_and_bad_token_stays_401() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -138,7 +138,7 @@ async fn open_allows_anonymous_and_bad_token_stays_401() {
 async fn close_rollback_restores_401() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let admin = access_token(&state, &admin_user_id(&pool).await);
 
@@ -163,7 +163,7 @@ async fn close_rollback_restores_401() {
 async fn public_config_exposes_keys_and_favicon_validation() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let admin = access_token(&state, &admin_user_id(&pool).await);
 

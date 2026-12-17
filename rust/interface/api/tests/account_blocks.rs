@@ -50,7 +50,7 @@ async fn admin_req(
 async fn setup_admin() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -68,7 +68,7 @@ async fn account_block_survives_restart_and_is_visible_to_admin() {
 
     // 重启模拟:同库、全新 AppState(全新 LegHealth 缓存)⇒ 必须靠 DB 装载
     let cfg = test_config(&pool_path(&dir));
-    let restarted = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let restarted = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     restarted.sync_account_blocks().await;
 
     let (status, body) = admin_req(

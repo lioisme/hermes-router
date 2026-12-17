@@ -52,7 +52,7 @@ async fn req(
 async fn setup() -> (AppState, SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin_row =
         hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
             .await
@@ -119,7 +119,7 @@ async fn ledger_observed_codes_are_all_registered() {
     let (_state, pool, _dir, admin) = setup().await;
     let mock = spawn_mock_upstream(MockMode::NonEnvelope).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -159,7 +159,7 @@ async fn message_template_is_effective_without_release_and_upstream_text_stays_i
     let (_state, pool, dir, admin) = setup().await;
     let mock = spawn_mock_upstream(MockMode::NonEnvelope).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -312,7 +312,7 @@ async fn narrowing_allowed_sources_is_validated_and_violations_are_counted() {
 
     let mock = spawn_mock_upstream(MockMode::NonEnvelope).await;
     let cfg = test_config(&pool_path(&dir));
-    let state2 = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state2 = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state2, &seed.user_id);
 

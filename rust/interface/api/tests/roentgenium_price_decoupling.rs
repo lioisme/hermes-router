@@ -59,7 +59,7 @@ async fn req(
 async fn setup() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let user = db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -525,6 +525,8 @@ async fn batch_multiplier_backfill_and_projection() {
         .execute(&pool)
         .await
         .unwrap();
+    // 设置写后与生产同源热交换(直写 DB 绕过了 admin 写路径)。
+    state.platform.reload_gateway_settings().await;
     // 500 行混档建模(仓储层批量种子;测试面允许 N+1 种子,运行面回填是 set-based)
     let tiers = ["normal", "test", "free"];
     for i in 0..500 {

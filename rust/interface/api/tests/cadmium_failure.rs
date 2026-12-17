@@ -103,7 +103,7 @@ async fn cadmium_failure_row_carries_leg_and_attribution() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -148,7 +148,7 @@ async fn cadmium_three_leg_failure_lands_exactly_one_row() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 3).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -175,7 +175,7 @@ async fn cadmium_capacity_shaped_4xx_fails_over_to_next_leg() {
     let busy = spawn_mock_upstream(MockMode::Capacity4xx).await;
     let healthy = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, busy.base_url.clone());
+    let state = build_state(pool.clone(), cfg, busy.base_url.clone()).await;
     let seed = seed_full(&pool, &busy.base_url, "priority_weight", 1).await;
     // 先行的腿 = 报容量的那条(priority 0 在 priority 1 之前)
     add_leg(&pool, seed.virtual_model_id, &healthy.base_url, 1).await;
@@ -210,7 +210,7 @@ async fn cadmium_cooled_leg_yields_and_the_switch_restores_legacy() {
     let healthy = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
     let secret = cfg.channel_secret.clone();
-    let state = build_state(pool.clone(), cfg, broken.base_url.clone());
+    let state = build_state(pool.clone(), cfg, broken.base_url.clone()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -327,7 +327,7 @@ async fn cadmium_non_envelope_upstream_error_is_normalized() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::NonEnvelope).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -365,7 +365,7 @@ async fn cadmium_observation_columns_stay_off_the_user_face() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -441,7 +441,7 @@ async fn cadmium_midstream_upstream_failure_is_not_a_success_row() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::StreamBreak).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -518,7 +518,7 @@ async fn cadmium_upstream_identity_body_header_and_ledger() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -595,7 +595,7 @@ async fn cadmium_last_routable_leg_guard_retired() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -690,7 +690,7 @@ async fn cadmium_upstream_without_usage_is_billed_as_zero() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::NoUsage).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 

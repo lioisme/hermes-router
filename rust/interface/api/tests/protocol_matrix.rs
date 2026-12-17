@@ -135,7 +135,7 @@ async fn responses_endpoint_non_stream_roundtrip() {
     narrow_channel_protocols(&pool, seed.channel_id, &["openai-completions"]).await;
     enable_protocol_conversion(&pool).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -175,7 +175,7 @@ async fn responses_endpoint_stream_roundtrip() {
     narrow_channel_protocols(&pool, seed.channel_id, &["openai-completions"]).await;
     enable_protocol_conversion(&pool).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -206,7 +206,7 @@ async fn messages_endpoint_non_stream_and_dialect_error() {
     narrow_channel_protocols(&pool, seed.channel_id, &["openai-completions"]).await;
     enable_protocol_conversion(&pool).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -260,7 +260,7 @@ async fn messages_endpoint_stream_roundtrip() {
     narrow_channel_protocols(&pool, seed.channel_id, &["openai-completions"]).await;
     enable_protocol_conversion(&pool).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -290,7 +290,7 @@ async fn native_gate_blocks_cross_protocol_messages_when_disabled() {
     narrow_channel_protocols(&pool, seed.channel_id, &["openai-completions"]).await;
     disable_protocol_conversion(&pool).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -344,7 +344,7 @@ async fn native_gate_blocks_cross_protocol_responses_when_disabled() {
     narrow_channel_protocols(&pool, seed.channel_id, &["openai-completions"]).await;
     disable_protocol_conversion(&pool).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -373,7 +373,7 @@ async fn multi_protocol_vendor_serves_all_ingresses_via_conversion() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     narrow_channel_protocols(&pool, seed.channel_id, &["openai-completions"]).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -405,7 +405,7 @@ async fn native_gate_allows_same_protocol_chat() {
     let (pool, _dir) = setup_db().await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -429,7 +429,7 @@ async fn models_list_is_official_shape_and_unfiltered() {
     let (pool, _dir) = setup_db().await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -542,7 +542,7 @@ async fn endpoint_protocol_scope_exhausted_fails_closed_without_upstream_hit() {
         .await
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -602,7 +602,7 @@ async fn zero_endpoint_rows_with_credential_fails_closed_without_upstream_hit() 
         "夹具本身必须删光接入点行,否则下面什么也没测"
     );
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -649,7 +649,7 @@ async fn dangling_route_leg_yields_stable_code() {
         .unwrap();
     drop(conn);
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
@@ -705,7 +705,7 @@ async fn all_credentials_expired_fails_closed_without_upstream_hit() {
         "夹具本身必须真过期,否则下面什么也没测: {row:?}"
     );
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // CURIUM D6(CU-13):快照装载(fixture 直改库后构造,须吃真实库值而非 fallback)
     state.platform.reload_gateway_settings().await;
     let token = access_token(&state, &seed.user_id);
