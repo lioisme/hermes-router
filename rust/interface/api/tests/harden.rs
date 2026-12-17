@@ -99,7 +99,7 @@ async fn resp_json(resp: axum::response::Response) -> Value {
 
 /// 构造带 client 级默认 UA 的驱动(模拟 bootstrap 的 hermes-router-gateway/{version}),
 /// 用于断言"渠道 UA 替换默认 / 空 UA 回退默认"的精确语义。
-fn state_with_bootstrap_ua(
+async fn state_with_bootstrap_ua(
     pool: SqlitePool,
     cfg: hermes_router_gateway::config::Config,
 ) -> AppState {
@@ -124,7 +124,7 @@ async fn channel_custom_user_agent_reaches_upstream() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = state_with_bootstrap_ua(pool, cfg);
+    let state = state_with_bootstrap_ua(pool, cfg).await;
 
     sqlx::query("UPDATE channels SET user_agent = ?, user_agent_strategy = 'custom' WHERE id = ?")
         .bind("my-agent/9.9 (hardened)")
@@ -155,7 +155,7 @@ async fn gateway_default_ua_strategy_uses_hermes_core_ua() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = state_with_bootstrap_ua(pool, cfg);
+    let state = state_with_bootstrap_ua(pool, cfg).await;
 
     sqlx::query(
         "UPDATE channels SET user_agent = 'should-be-ignored', user_agent_strategy = 'gateway_default' WHERE id = ?",
@@ -240,7 +240,7 @@ async fn channel_default_user_agent_when_unset() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = state_with_bootstrap_ua(pool, cfg);
+    let state = state_with_bootstrap_ua(pool, cfg).await;
 
     let token = access_token(&state, &seed.user_id);
     let resp = chat(
