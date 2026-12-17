@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # hermes-router 多阶段构建:前端构建产物经 rust-embed 内嵌进后端二进制
 # (生产=单二进制内嵌 SPA;STATIC_DIR 仍可在运行时覆盖)
 # 发布镜像(ghcr.io/lioisme/hermes-router)由 release.yml 以预编译二进制组装,
@@ -23,6 +22,10 @@ COPY tools/ tools/
 COPY --from=hermes-core Cargo.toml Cargo.lock rust-toolchain.toml /hermes-core/
 COPY --from=hermes-core rust/ /hermes-core/rust/
 COPY --from=hermes-core tools/ /hermes-core/tools/
+# 公开厂商驱动仓(与 hermes-core 同级的 path 依赖)。
+COPY --from=hermes-driver Cargo.toml Cargo.lock rust-toolchain.toml /hermes-driver/
+COPY --from=hermes-driver drivers/ /hermes-driver/drivers/
+COPY --from=hermes-driver tools/ /hermes-driver/tools/
 # rust-embed 在编译期读取 webui/dist,目录缺失会硬失败(预期行为)
 COPY --from=web /webui/dist webui/dist
 RUN cargo build --release -p hermes-router-server

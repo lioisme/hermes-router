@@ -4,6 +4,7 @@ services:
       context: .
       additional_contexts:
         hermes-core: ../hermes-core
+        hermes-driver: ../hermes-driver
     image: ghcr.io/lioisme/hermes-router:latest
     container_name: hermes-router
     restart: unless-stopped

@@ -489,9 +489,8 @@ impl AppState {
     // env/config 不再承载任何限额种子。
     // UNQUADBIUM_V1 令③:ingress_lines 旧键搬运钩子随迁移体系退役(基线即终态)。
 
-    // FERRUM_V1 D3:内置接入点启动对齐(ORION_V1 D2)随单驱动退役 ——
-    // 唯一驱动 `universal` 无内置接入点模板(manifest.built_in = None),
-    // 对齐函数与其调用点(装配层)整链删除。
+    // FERRUM_V1 D3:单驱动时代的内置接入点启动对齐(ORION_V1 D2)已退役;
+    // 内置接入点由各驱动 manifest 声明,装配层不再持有对齐函数。
 
     /// 周期清扫进程内限流桶(APOGEE_V1 D5.1;修 E9a 内存泄漏):
     /// 四个 `RateLimiter` + `TokenWindow` 的 HashMap 按 key(用户/IP)单调增长,

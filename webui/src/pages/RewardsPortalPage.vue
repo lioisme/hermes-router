@@ -38,6 +38,7 @@ import {
   StackTable,
   StatCards,
   TablePanelSkeleton,
+  TruncatedText,
 } from '@/lib/components'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -311,7 +312,7 @@ function issueStatusText(row: RewardIssueDto): string {
                       {{ row.source === 'activity' ? t('rewards.sourceActivity') : t('rewards.sourceCode') }}
                     </Badge>
                   </TableCell>
-                  <TableCell :class="COL.text.cls"><span class="break-all">#{{ row.gift_id }}</span></TableCell>
+                  <TableCell :class="COL.text.cls"><TruncatedText :text="row.gift_title || row.gift_code || EMPTY_VALUE" /></TableCell>
                   <TableCell :class="COL.badge.cls">
                     <Badge :variant="row.status === 'issued' ? 'default' : row.status === 'failed' ? 'destructive' : 'secondary'">
                       {{ issueStatusText(row) }}

@@ -113,7 +113,7 @@ vi.mock('@/api', async (importOriginal) => {
       cards: vi.fn(async () => ({ object: 'list', data: [card], total: 1, page: 1, page_size: 20 })),
       issues: vi.fn(async () => ({
         object: 'list',
-        data: [{ id: 1, gift_id: 1, source: 'activity', status: 'issued', issued_ref: 'ref', created_at: '2026-12-01T00:00:00Z', issued_at: '2026-12-01T00:00:00Z' }],
+        data: [{ id: 1, gift_id: 1, gift_title: 'Ten dollars', gift_code: 'gift-ten', source: 'activity', status: 'issued', issued_ref: 'ref', created_at: '2026-12-01T00:00:00Z', issued_at: '2026-12-01T00:00:00Z' }],
         total: 1,
         page: 1,
         page_size: 20,
@@ -183,7 +183,7 @@ describe('Activity center (RewardsPortalPage)', () => {
       expect(document.body.textContent).toContain(t('rewards.tasksDialogTitle'))
     })
     expect(document.body.textContent).toContain(t('marketing.driver.github_star'))
-    expect(text).toContain('#1')
+    expect(text).toContain('Ten dollars')
     expect(text).toContain('Starter card')
     expect(rewardsApi.cards).toHaveBeenCalledWith(1, 20, expect.anything())
     expect(rewardsApi.issues).toHaveBeenCalledWith(1, 20, expect.anything())

@@ -1278,17 +1278,32 @@ async fn list_issues(
         hermes_router_reward::list_issues_user(&app.pool, &auth.user_id, limit, offset)
             .await
             .promotion()?;
+    // User-facing gift identity: a numeric primary key is an internal detail.
+    let mut gifts: HashMap<i64, (String, String)> = HashMap::new();
+    for id in rows.iter().map(|row| row.gift_id).collect::<HashSet<_>>() {
+        if let Some(gift) = hermes_router_reward::get_gift(&app.pool, id)
+            .await
+            .promotion()?
+        {
+            gifts.insert(id, (gift.title, gift.code));
+        }
+    }
     Ok(Json(json!({
         "object": "list",
-        "data": rows.iter().map(|row| json!({
+        "data": rows.iter().map(|row| {
+            let (gift_title, gift_code) = gifts.get(&row.gift_id).cloned().unwrap_or_default();
+            json!({
             "id": row.id,
             "gift_id": row.gift_id,
+            "gift_title": gift_title,
+            "gift_code": gift_code,
             "source": if row.activity_claim_id.is_some() { "activity" } else { "code" },
             "status": row.status,
             "issued_ref": row.issued_ref,
             "created_at": TimeStamp(row.created_at),
             "issued_at": row.issued_at.map(TimeStamp),
-        })).collect::<Vec<_>>(),
+            })
+        }).collect::<Vec<_>>(),
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -2481,11 +2496,14 @@ async fn admin_code_claims(
     let (rows, total) = hermes_router_reward::list_code_claims(&app.pool, id, limit, offset)
         .await
         .promotion()?;
+    let user_ids: Vec<String> = rows.iter().map(|row| row.user_id.clone()).collect();
+    let usernames = hermes_router_account::store::usernames_for_ids(&app.pool, &user_ids).await?;
     Ok(Json(json!({
         "object": "list",
         "data": rows.iter().map(|row| json!({
             "id": row.id,
             "user_id": row.user_id,
+            "username": usernames.get(&row.user_id),
             "redeemed_at": TimeStamp(row.redeemed_at),
         })).collect::<Vec<_>>(),
         "total": total,
@@ -2531,12 +2549,15 @@ async fn admin_list_claims(
     let (rows, total) = hermes_router_reward::list_claims_admin(&app.pool, None, limit, offset)
         .await
         .promotion()?;
+    let user_ids: Vec<String> = rows.iter().map(|row| row.user_id.clone()).collect();
+    let usernames = hermes_router_account::store::usernames_for_ids(&app.pool, &user_ids).await?;
     Ok(Json(json!({
         "object": "list",
         "data": rows.iter().map(|row| json!({
             "id": row.id,
             "claim_uid": row.claim_uid,
             "user_id": row.user_id,
+            "username": usernames.get(&row.user_id),
             "activity_id": row.activity_id,
             "evidence": serde_json::from_str::<Value>(&row.evidence).unwrap_or(Value::Null),
             "claimed_at": TimeStamp(row.claimed_at),

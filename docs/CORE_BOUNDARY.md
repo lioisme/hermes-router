@@ -1,11 +1,12 @@
 # Host / core boundary
 
-Hermes Router is split into two repositories:
+Hermes Router is split into three public repositories:
 
 - `hermes-router` — the host: HTTP surfaces, business domains, persistence,
   drivers, bootstrap and deployment.
 - `hermes-core` — reusable Rust infrastructure: routing, pricing, usage,
   protocol adapters and driver contracts.
+- `hermes-driver` — public provider drivers linked through one bundle.
 
 `hermes-core` does not depend on the host. The host consumes 14 core crates
 through relative path dependencies pinned by
@@ -45,7 +46,8 @@ The host owns:
   OAuth, mail and payment adapters.
 - All persistence: the schema baseline, migrations, SQL execution, usage
   rollups and the archived call-log lifecycle.
-- The 12 first-party drivers and the bundle wiring point.
+- The 5 first-party drivers (`openai`, `anthropic`, `gemini`, `deepseek`,
+  `custom`) and the local bundle wiring point.
 - Process assembly: lease, startup sequence, maintenance scheduler and
   background workers.
 
@@ -56,7 +58,7 @@ The host owns:
 | `Driver` trait, `DriverManifest`, `Protocol`, credential and outbound types | core `drivers` | host drivers and invoker |
 | `UnifiedRequest` / `UnifiedResponse` / `StreamHandle` | core `drivers` | protocol handlers and invoker |
 | Four protocol codecs and SSE translators | core `protocol-*` | host gateway handlers |
-| `VendorDriver` / `VendorSpec` base | core `driver-support` | 12 host driver crates |
+| `VendorDriver` / `VendorSpec` base | core `driver-support` | host drivers and public vendor drivers |
 | Routing policies, circuit breaking, capacity and retries | core `routing` | host invoker and route planning |
 | Pricing arithmetic | core `pricing` | host commerce and invoker |
 | Money/time/crypto/pagination primitives | core `primitives` / `data` | host crates |
@@ -93,10 +95,12 @@ the internal dependency graph and forbidden external crates.
 
 - The host build requires `webui/dist` because of `rust-embed`.
 - The core build does not require the host or the WebUI.
-- The host resolves core crates with path dependencies pinned to
-  `.github/hermes-core-revision`.
-- CI checks out the core repository at that revision before building the host.
-- Version tracks are independent: core is `0.1.0`, host is `0.0.1`.
+- The host resolves core and public driver crates with path dependencies pinned
+  to `.github/hermes-core-revision` and `.github/hermes-driver-revision`.
+- CI checks out both sibling repositories at those revisions before building the
+  host.
+- Version tracks are independent: core and public driver are `0.1.0`, host is
+  `0.0.3`.
 
 ## Failure modes
 

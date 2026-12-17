@@ -25,6 +25,16 @@ const SOURCES = Object.entries(
 const HASH_ID_FALLBACK = /\?\?\s*`#\$\{/
 /** 禁形②:字典反查展示位(正查缺项回落,而非吃行内富化列)。 */
 const DICT_DISPLAY_LOOKUP = /ById\w*(?:\.value)?\.get\([^)]*\)\?\.(?:slug|name)\s*\?\?/
+/** 禁形③:Vue 模板直出 `#{{ row.gift_id }}` / `#{{ r.virtual_model_id }}`。 */
+const HASH_ID_TEMPLATE = /#\{\{\s*[\w.]+(?:\.|_)id\b/
+/** 禁形④:TS 模板串直出 `#${row.gift_id}`(行序号/attempts 不在扫描面)。 */
+const HASH_ID_INTERPOLATION = /#\$\{\s*[\w.]+(?:\.|_)id\b/
+/** 注释里的反例不算展示位(HTML/块/行注释统一剥离)。 */
+const stripComments = (src: string): string =>
+  src
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '')
 
 describe('身份显示单源 (RUTHENIUM D3/V91)', () => {
   it('scan-surface-non-empty: 业务面采集非空(空 glob = 假绿)', () => {
@@ -38,6 +48,10 @@ describe('身份显示单源 (RUTHENIUM D3/V91)', () => {
     const sampleB2 = 'const s = planNameById.value.get(p.plan_id)?.name ?? t("x")'
     expect(DICT_DISPLAY_LOOKUP.test(sampleB)).toBe(true)
     expect(DICT_DISPLAY_LOOKUP.test(sampleB2)).toBe(true)
+    expect(HASH_ID_TEMPLATE.test('<span>#{{ row.gift_id }}</span>')).toBe(true)
+    expect(HASH_ID_TEMPLATE.test('<span>#{{ i + 1 }}</span>')).toBe(false)
+    expect(HASH_ID_INTERPOLATION.test('label: `#${r.virtual_model_id}`')).toBe(true)
+    expect(HASH_ID_INTERPOLATION.test('label: `#${r.attempts}`')).toBe(false)
     // 合法形态不得误伤:行内富化列回落占位符
     expect(HASH_ID_FALLBACK.test('const t = row.plan_name ?? EMPTY_VALUE')).toBe(false)
     expect(DICT_DISPLAY_LOOKUP.test('const t = qualifiedName({ vendor_model_id: p.vendor_model_id, channel_slug: p.channel_slug })')).toBe(false)
@@ -50,6 +64,17 @@ describe('身份显示单源 (RUTHENIUM D3/V91)', () => {
     expect(
       hits,
       `内部编号回落展示位(V91 禁形①): ${hits.map(([f]) => f).join(', ')}`,
+    ).toEqual([])
+  })
+
+  it('no-hash-id-template: 模板/插值零内部编号直出', () => {
+    const hits = SOURCES.filter(([, src]) => {
+      const code = stripComments(src)
+      return HASH_ID_TEMPLATE.test(code) || HASH_ID_INTERPOLATION.test(code)
+    })
+    expect(
+      hits,
+      `内部编号直出展示位(V91 禁形③④): ${hits.map(([f]) => f).join(', ')}`,
     ).toEqual([])
   })
 

@@ -6,43 +6,45 @@ once at boot, and receive credentials per call.
 
 ## Ownership and wiring
 
-- Driver crates live in `rust/drivers/vendors/<name>` and are workspace members.
-- `rust/drivers/bundle` depends on every driver crate and `extern crate`s it, so
-  the inventory registrations are visible when the host reads
-  `hermes_core_drivers::registrations()`.
-- `hermes-router-bootstrap` calls `bundle::link()` once before building the
-  driver fleet. The bundle is the only wiring point; business code never names a
+- The 5 first-party driver crates live in `rust/drivers/vendors/<name>` and are
+  workspace members.
+- `rust/drivers/bundle` depends on every first-party driver crate and
+  `extern crate`s it, so the inventory registrations are visible when the host
+  reads `hermes_core_drivers::registrations()`.
+- The public vendor bundle `hermes-driver-bundle` (sibling `hermes-driver`
+  repository) is linked by `hermes-router-bootstrap` alongside the local bundle.
+  Both bundles are pure `extern crate` wiring; business code never names a
   driver crate.
+- `hermes-router-bootstrap` calls both `link()` hooks once before building the
+  driver fleet.
 
 The driver trait and manifest types come from the sibling `hermes-core`
 repository (`hermes-core-drivers`). Protocol adapters live in
 `hermes-core-protocol-*`.
 
-## The 12 first-party drivers
-
-The 12 crates register 14 names: `agnes` and `opencode` are bases with two
-facades each. The base names are not registered.
+## The 5 first-party drivers
 
 | Registered name | Crate | Protocols | `list_models` | `query_balance` | Built-in endpoint(s) |
 |---|---|---|---|---|---|
-| `agnes-intl` | `agnes` | `openai-completions` | yes | no | `https://apihub.agnes-ai.com/v1` |
-| `agnes-cn` | `agnes` | `openai-completions` | yes | no | `https://api.agnes-ai.cn/v1` |
 | `anthropic` | `anthropic` | `anthropic-messages` | yes | no | `https://api.anthropic.com` |
 | `custom` | `custom` | all four | yes | no | none (manual) |
 | `deepseek` | `deepseek` | `openai-completions`, `anthropic-messages` | yes | yes | `https://api.deepseek.com`; Anthropic leg uses `/anthropic` |
 | `gemini` | `gemini` | `gemini` | yes | no | `https://generativelanguage.googleapis.com` |
-| `minimaxi` | `minimaxi` | `openai-completions`, `anthropic-messages` | yes | no | `https://api.minimax.io` (enabled), `https://api.minimax.cn` (disabled) |
-| `moonshot` | `moonshot` | `openai-completions`, `openai-responses`, `anthropic-messages` | yes | no | `https://api.moonshot.ai` (enabled), `https://api.moonshot.cn` (disabled) |
-| `ollama` | `ollama` | `openai-completions` | yes | no | none (manual, e.g. `http://127.0.0.1:11434/v1`) |
 | `openai` | `openai` | `openai-completions`, `openai-responses` | yes | no | `https://api.openai.com/v1` |
-| `opencode-zen` | `opencode` | `openai-completions`, `anthropic-messages` | yes | no | `https://opencode.ai/inference/openai/v1` and `https://opencode.ai/inference` |
-| `opencode-go` | `opencode` | `openai-completions`, `anthropic-messages` | yes | no | `https://opencode.ai/inference/go/openai/v1` and `https://opencode.ai/inference/go` |
-| `openrouter` | `openrouter` | `openai-completions` | yes | yes | `https://openrouter.ai/api/v1` |
-| `zai` | `zai` | `openai-completions`, `anthropic-messages` | no | no | `https://api.z.ai` (enabled), `https://open.bigmodel.cn` (disabled) |
 
 The `custom` driver is the escape hatch for any other OpenAI-compatible,
 Anthropic Messages or Gemini endpoint. It has no built-in base URL; the instance
 must supply one.
+
+## Public vendor drivers
+
+The sibling `hermes-driver` repository owns the remaining public vendors:
+`agentrouter`, `agnes` (`agnes-intl`/`agnes-cn`), `amd`, `bai`, `bilibili`
+(Index-Translate), `cloudflare` (Workers AI), `flovia`, `minimaxi`, `modelscope`,
+`moonshot`, `moss`, `nvidia` (NIM), `ollama`, `opencode`
+(`opencode-zen`/`opencode-go`), `openrouter`, `sensenova`, `xiaomi` and `zai`.
+They are pinned by `.github/hermes-driver-revision` and linked through
+`hermes-driver-bundle`; their contract tests and catalog live in that repository.
 
 ## Manifest
 

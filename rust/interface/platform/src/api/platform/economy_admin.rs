@@ -555,11 +555,12 @@ async fn mint_request_reject(
 
 /// UNBIQUADIUM D7(WO-122 令⑦):状态派生改按 claims 计数(`uses >= max_uses`
 /// = 已核销「used」;投影列 redeemed_by/redeemed_at 仅作首兑回显)。
-fn public_withdrawal(o: &db::withdrawal::WithdrawalOrderRow) -> Value {
+fn public_withdrawal(o: &db::withdrawal::WithdrawalOrderRow, username: Option<&str>) -> Value {
     json!({
         "id": o.id,
         "withdrawal_no": o.withdrawal_no,
         "user_id": o.user_id,
+        "username": username,
         "amount": db::money::micros_to_usd(o.amount_micros),
         "currency": o.currency,
         "status": o.status,
@@ -616,8 +617,13 @@ async fn list_withdrawals(
     .await?;
     let (rows, total) =
         db::withdrawal::list_admin(&app.pool, q.status.as_deref(), page_size, offset).await?;
+    let user_ids: Vec<String> = rows.iter().map(|row| row.user_id.clone()).collect();
+    let usernames = users::usernames_for_ids(&app.pool, &user_ids).await?;
     Ok(Json(json!({
-        "withdrawals": rows.iter().map(public_withdrawal).collect::<Vec<_>>(),
+        "withdrawals": rows
+            .iter()
+            .map(|row| public_withdrawal(row, usernames.get(&row.user_id).map(String::as_str)))
+            .collect::<Vec<_>>(),
         "total": total,
         "page": page,
         "page_size": page_size,
@@ -677,7 +683,11 @@ async fn pay_withdrawal(
                 .await?;
             }
             tx.commit().await?;
-            Ok(Json(json!({ "withdrawal": public_withdrawal(&row) })))
+            let usernames =
+                users::usernames_for_ids(&app.pool, std::slice::from_ref(&row.user_id)).await?;
+            Ok(Json(json!({
+                "withdrawal": public_withdrawal(&row, usernames.get(&row.user_id).map(String::as_str))
+            })))
         }
         db::withdrawal::DecideOutcome::NotFound => {
             tx.rollback().await?;
@@ -730,7 +740,11 @@ async fn reject_withdrawal(
             // CURIUM D5(CU-10):memo 注解走 commerce 漏斗唯一写入口(禁越域直写财务表)
             db::wallet::annotate_withdraw_tx(&mut tx, &row.withdrawal_no, reason).await?;
             tx.commit().await?;
-            Ok(Json(json!({ "withdrawal": public_withdrawal(&row) })))
+            let usernames =
+                users::usernames_for_ids(&app.pool, std::slice::from_ref(&row.user_id)).await?;
+            Ok(Json(json!({
+                "withdrawal": public_withdrawal(&row, usernames.get(&row.user_id).map(String::as_str))
+            })))
         }
         db::withdrawal::DecideOutcome::NotFound => {
             tx.rollback().await?;

@@ -2044,11 +2044,13 @@ async fn get_user_instance(
 #[cfg(test)]
 mod transport_ua_policy_tests {
     use super::*;
-    // 本仓驱动集由 bundle 强制链接
+    // 本仓与公开驱动集由 bundle 强制链接
+    use hermes_driver_bundle as _;
     use hermes_router_driver_bundle as _;
 
     fn manifest(name: &str) -> &'static hermes_core_drivers::DriverManifest {
         hermes_router_driver_bundle::link();
+        hermes_driver_bundle::link();
         hermes_core_drivers::registrations()
             .find(|r| r.manifest.name == name)
             .map(|r| &r.manifest)

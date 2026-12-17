@@ -7,7 +7,7 @@
 **A self-hosted, OpenAI-compatible multi-provider AI gateway — one Rust binary.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.3-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -124,14 +124,16 @@ defaults). Run `/data/adb/modules/hermes-router/verify.sh` after boot to check
 > Build the frontend **before** any Cargo command: the console is embedded at
 > compile time and the build fails without it.
 >
-> Keep `hermes-router` and `hermes-core` as sibling directories. The core
-> revision is pinned in `.github/hermes-core-revision`.
+> Keep `hermes-router`, `hermes-core` and `hermes-driver` as sibling
+> directories. Both cross-repo revisions are pinned in `.github/`.
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
+git clone https://github.com/lioisme/hermes-driver.git hermes-driver
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
+git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
 cd webui && npm ci && npm run build && cd ..
 cargo build --release -p hermes-router-server
 # binary: target/release/hermes-router
@@ -178,6 +180,7 @@ one-shot schema migration for existing databases. See
 |---|---|
 | [hermes-router](https://github.com/lioisme/hermes-router) | Gateway host: application domains, API, WebUI, deployment. |
 | [hermes-core](https://github.com/lioisme/hermes-core) | Reusable Rust infrastructure: routing, pricing, usage, protocol adapters and driver contracts. |
+| [hermes-driver](https://github.com/lioisme/hermes-driver) | Public provider drivers: vendor integrations behind one bundle. |
 
 ## Documentation
 
@@ -200,5 +203,6 @@ one-shot schema migration for existing databases. See
 
 Licensed under the [GNU Affero General Public License v3.0 only](LICENSE)
 (AGPL-3.0-only). Network users can obtain the corresponding source in the
-[hermes-router](https://github.com/lioisme/hermes-router) and
-[hermes-core](https://github.com/lioisme/hermes-core) repositories.
+[hermes-router](https://github.com/lioisme/hermes-router),
+[hermes-core](https://github.com/lioisme/hermes-core) and
+[hermes-driver](https://github.com/lioisme/hermes-driver) repositories.

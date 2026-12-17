@@ -16,7 +16,7 @@ The deployment shape is fixed:
 | Location | Requirement |
 |---|---|
 | Developer machine | PowerShell 5.1+, Rust/cargo, zig 0.13.0, Node.js/npm, git, ssh/scp |
-| Sibling checkout | `hermes-core/` pinned to `.github/hermes-core-revision`; `cargo zigbuild` reads the path dependency |
+| Sibling checkouts | `hermes-core/` and `hermes-driver/` pinned to `.github/*-revision`; `cargo zigbuild` reads both path dependencies |
 | Server | aarch64 Linux, Docker with the Compose plugin, passwordless SSH key access, user in the `docker` group |
 | Developer `.env` | `DEPLOY_SSH_HOST`, `DEPLOY_SSH_USER`, `DEPLOY_SSH_PORT` |
 

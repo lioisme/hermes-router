@@ -7,7 +7,7 @@
 **自托管、OpenAI 兼容的多上游 AI 网关 —— 单个 Rust 二进制。**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.3-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -108,14 +108,16 @@ Android 压缩包附带 `libc++_shared.so`，运行时使用
 
 > 任何 Cargo 命令之前**先构建前端**：控制台在编译期内嵌，缺少 `webui/dist` 会构建失败。
 >
-> 将 `hermes-router` 与 `hermes-core` 放在同级目录；核心 revision 固定在
-> `.github/hermes-core-revision`。
+> 将 `hermes-router`、`hermes-core` 与 `hermes-driver` 放在同级目录；两个跨仓
+> revision 分别固定在 `.github/` 下。
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
+git clone https://github.com/lioisme/hermes-driver.git hermes-driver
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
+git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
 cd webui && npm ci && npm run build && cd ..
 cargo build --release -p hermes-router-server
 # 二进制：target/release/hermes-router
@@ -158,6 +160,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 |---|---|
 | [hermes-router](https://github.com/lioisme/hermes-router) | 网关宿主：业务域、API、WebUI、部署。 |
 | [hermes-core](https://github.com/lioisme/hermes-core) | 可复用 Rust 基础设施：路由、计价、用量、协议适配与驱动契约。 |
+| [hermes-driver](https://github.com/lioisme/hermes-driver) | 公开提供商驱动：厂商集成，单一接线 bundle。 |
 
 ## 文档
 
@@ -179,4 +182,4 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 ## 许可证
 
 本项目以 [GNU Affero General Public License v3.0 only](LICENSE)
-（AGPL-3.0-only）授权。网络用户可在 [hermes-router](https://github.com/lioisme/hermes-router) 与 [hermes-core](https://github.com/lioisme/hermes-core) 仓库获取对应源码。
+（AGPL-3.0-only）授权。网络用户可在 [hermes-router](https://github.com/lioisme/hermes-router)、[hermes-core](https://github.com/lioisme/hermes-core) 与 [hermes-driver](https://github.com/lioisme/hermes-driver) 仓库获取对应源码。

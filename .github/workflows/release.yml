@@ -34,6 +34,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/setup-node@v4
         with:
@@ -117,6 +118,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/download-artifact@v4
         with:
@@ -225,6 +227,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/download-artifact@v4
         with:
@@ -251,7 +254,10 @@ jobs:
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          # The GHCR package predates this repository and is still linked to the
+          # old private one; a PAT with packages:write can publish to it, while
+          # GITHUB_TOKEN is denied. Falls back to the built-in token.
+          password: ${{ secrets.HERMES_CROSS_REPO_TOKEN || secrets.GITHUB_TOKEN }}
 
       - uses: docker/metadata-action@v5
         id: meta
@@ -292,6 +298,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/download-artifact@v4
         with:
@@ -356,6 +363,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
@@ -370,6 +378,7 @@ jobs:
         run: |
           cargo build --workspace -j 2 --locked
           cargo build --manifest-path ../hermes-core/Cargo.toml --workspace -j 2 --locked
+          cargo build --manifest-path ../hermes-driver/Cargo.toml --workspace -j 2 --locked
 
       - name: Stage kit source bundle from checked-out commits
         shell: bash
@@ -378,7 +387,7 @@ jobs:
           VERSION="${GITHUB_REF_NAME#kit-v}"
           STAGE="hermes-router-library-kit-${VERSION}"
           mkdir -p "pack/$STAGE"
-          for repo in hermes-router hermes-core; do
+          for repo in hermes-router hermes-core hermes-driver; do
             revision="$(git -C "../$repo" rev-parse HEAD)"
             printf '%s %s\n' "$repo" "$revision" >> "pack/$STAGE/MANIFEST.txt"
             git -C "../$repo" archive --format=tar --prefix="$repo/" "$revision" -- . \
@@ -387,9 +396,11 @@ jobs:
               | tar -xf - -C "pack/$STAGE"
           done
           test "$(git -C ../hermes-core rev-parse HEAD)" = "$(tr -d '\r\n' < "pack/$STAGE/hermes-router/.github/hermes-core-revision")"
+          test "$(git -C ../hermes-driver rev-parse HEAD)" = "$(tr -d '\r\n' < "pack/$STAGE/hermes-router/.github/hermes-driver-revision")"
           test -f "pack/$STAGE/hermes-router/tools/boundary/edge_guard.rs"
           test -f "pack/$STAGE/hermes-router/scripts/validation/driver_sources.mjs"
           test -f "pack/$STAGE/hermes-core/tools/boundary/edge_guard.rs"
+          test -f "pack/$STAGE/hermes-driver/tools/boundary/edge_guard.rs"
           tar -czf "pack/$STAGE.tar.gz" -C pack "$STAGE"
           ( cd pack && sha256sum "$STAGE.tar.gz" > sha256sums.txt )
 

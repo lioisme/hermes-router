@@ -34,6 +34,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/setup-node@v4
         with:
@@ -142,6 +143,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/download-artifact@v4
         with:
@@ -157,6 +159,7 @@ jobs:
           workspaces: |
             hermes-router
             hermes-core
+            hermes-driver
 
       - name: cargo fmt
         run: cargo fmt --all -- --check
@@ -182,6 +185,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
@@ -199,6 +203,7 @@ jobs:
           workspaces: |
             hermes-router
             hermes-core
+            hermes-driver
       - name: Build (cargo-zigbuild musl release)
         run: cargo zigbuild --release --target x86_64-unknown-linux-musl -p hermes-router-server
       - name: memory gate (idle RSS <= 10MB)
@@ -218,6 +223,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
@@ -230,6 +236,7 @@ jobs:
           workspaces: |
             hermes-router
             hermes-core
+            hermes-driver
 
       - name: cargo build -p (kit + core crates standalone)
         run: |
@@ -254,6 +261,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/download-artifact@v4
         with:
@@ -266,6 +274,7 @@ jobs:
           workspaces: |
             hermes-router
             hermes-core
+            hermes-driver
 
       # 网关二进制内嵌 SPA(rust-embed 编译期读 webui/dist ⇒ 必须先有工件)
       - name: build gateway binary (debug)
@@ -317,6 +326,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/download-artifact@v4
         with:
@@ -329,6 +339,7 @@ jobs:
           workspaces: |
             hermes-router
             hermes-core
+            hermes-driver
 
       # 网关二进制内嵌 SPA(rust-embed 编译期读 webui/dist ⇒ 必须先有工件)
       - name: build gateway binary (debug)
@@ -389,6 +400,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
@@ -420,7 +432,7 @@ jobs:
         run: node scripts/validation/license_consistency.mjs .
 
       # 驱动集合契约:本仓 12 家;bundle 接线与依赖等值。
-      - name: driver set (12 first-party drivers)
+      - name: driver set (5 first-party drivers)
         run: node scripts/validation/driver_set.mjs .
 
       # 业主令⑧:注入面文档指针零死链(此前仅手工离线跑,未入 CI)。
@@ -506,6 +518,7 @@ jobs:
           workspaces: |
             hermes-router
             hermes-core
+            hermes-driver
 
       # 历史审计 V3-01(a):边界第三道闸 —— cargo metadata 结构化对账(真实依赖图为
       # 事实源,封 target 段/改名包/多行表三类行级盲区;行级守卫与 check.mjs 的补集)。
@@ -539,6 +552,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/download-artifact@v4
         with:
@@ -551,6 +565,7 @@ jobs:
           workspaces: |
             hermes-router
             hermes-core
+            hermes-driver
 
       - name: Build gateway binary
         run: cargo build -p hermes-router-server
@@ -568,6 +583,7 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
 
       - uses: actions/download-artifact@v4
         with:
@@ -580,6 +596,7 @@ jobs:
           workspaces: |
             hermes-router
             hermes-core
+            hermes-driver
 
       - name: Build and start gateway
         env:
@@ -631,9 +648,19 @@ jobs:
       - uses: ./hermes-router/.github/actions/checkout-hermes-core
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
       - name: Build image (source multi-stage)
-        run: docker buildx build --load --build-context hermes-core=../hermes-core -t hermes-router-gateway:ci .
+        run: |
+          # Docker Hub rate-limits anonymous tokens per runner IP; back off and retry.
+          for attempt in 1 2 3 4 5; do
+            docker buildx build --load               --build-context hermes-core=../hermes-core               --build-context hermes-driver=../hermes-driver               -t hermes-router-gateway:ci . && exit 0
+            echo "docker build failed (attempt $attempt); backing off"
+            sleep $((attempt * 30))
+          done
+          exit 1
       - name: Smoke (compose up + health)
         run: |
           # 开箱验证:无 .env、无手工密钥;首启自动建库/生成密钥。

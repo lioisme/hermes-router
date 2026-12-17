@@ -31,7 +31,7 @@ import { DIALOG_WIDTH } from '@/lib/dialog'
 import { PAGE_SIZE_DEFAULT, SEARCH_DEBOUNCE_MS } from '@/lib/list'
 import { copyText } from '@/lib/copy'
 import { groupCatalogModels, type CatalogGroup } from '@/lib/domain/catalog'
-import { BatchToolbar, DriverIcon, FilterBar, FilterSelect, KvRow, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable } from '@/lib/components'
+import { BatchToolbar, DriverIcon, FilterBar, FilterSelect, LoadingOverlay, MobileCard, MobileCardField, MobileCardList, ModelIcon, MultiSelectCombobox, PagerBar, RowActions, SearchInput, StackTable, TruncatedText } from '@/lib/components'
 import TablePanelSkeleton from '@/components/app/TablePanelSkeleton.vue'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { notifyError, notifySuccess, notifyWarn } from '@/lib/notify'
@@ -700,13 +700,12 @@ function instanceLabel(id: string): string {
           </div>
           <div v-else-if="references.length > 0" class="flex flex-col gap-1 text-sm">
             <!-- V28:名值行走 KvRow 单源(禁手写 justify-between 名值行) -->
-            <KvRow
+            <TruncatedText
               v-for="r in references"
               :key="r.virtual_model_id"
-              :label="r.virtual_model_name"
-            >
-              <span class="font-mono text-xs text-muted-foreground">#{{ r.virtual_model_id }}</span>
-            </KvRow>
+              class="text-sm"
+              :text="r.virtual_model_name"
+            />
           </div>
           <p v-else class="py-6 text-center text-sm text-muted-foreground">
             {{ t('provider.referencesEmpty') }}

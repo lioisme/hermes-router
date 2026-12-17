@@ -6,9 +6,9 @@
 - Node.js `22+` and npm
 - ripgrep
 
-Keep `hermes-core/` as a sibling checkout pinned to
-`.github/hermes-core-revision`. The host workspace resolves it through a
-relative path dependency.
+Keep `hermes-core/` and `hermes-driver/` as sibling checkouts pinned to
+`.github/hermes-core-revision` and `.github/hermes-driver-revision`. The host
+workspace resolves both through relative path dependencies.
 
 ## Build order
 
@@ -107,8 +107,10 @@ Adding a workspace member or an internal dependency requires updating
 
 ## Driver changes
 
-- The exact driver set is 12 crates in `rust/drivers/vendors/`; the bundle
-  `extern crate` set and Cargo dependencies must match.
+- The exact first-party driver set is 5 crates in `rust/drivers/vendors/`; the
+  bundle `extern crate` set and Cargo dependencies must match.
+- Other public vendors live in the sibling `hermes-driver` repository; that
+  repository owns their contract tests and boundary gates.
 - Each driver needs `build.rs`, a five-language `i18n.json`, an
   `inventory::submit!` registration and contract tests.
 - `driver_set.mjs` fails on drift, missing descriptions, missing guards or
@@ -139,7 +141,7 @@ release workflow.
 
 Release tags `v*` build the eight binary targets (Linux, macOS, Windows and
 Android, x86_64/arm64), two Magisk modules and multi-arch images. A `kit-v*` tag
-builds a source bundle of the host and core repositories.
+builds a source bundle of the host, core and public driver repositories.
 
 The version has one source: `[workspace.package].version` in the root
 `Cargo.toml`. Run `node scripts/release/bump_version.mjs` (patch by default, or

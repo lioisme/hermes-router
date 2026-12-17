@@ -9,6 +9,8 @@ authors.workspace = true
 [dependencies]
 # 组合根唯一驱动接线点(标准 OpenAPI 驱动清单住本仓 bundle)
 hermes-router-driver-bundle.workspace = true
+# 公开厂商驱动 bundle(ages/minimaxi/moonshot/ollama/opencode/openrouter/zai 等)
+hermes-driver-bundle.workspace = true
 hermes-router-gateway.workspace = true
 # NEODYMIUM_V1 批次三:统计核心维护面直呼(rollup 巡检/回填/归因回填)
 hermes-router-usage-sqlite.workspace = true
@@ -17,9 +19,8 @@ hermes-router-account.workspace = true
 hermes-router-ledger.workspace = true
 hermes-router-commerce.workspace = true
 hermes-core-drivers.workspace = true
-# 厂商驱动注册入口 —— 拆卸 = 删除对应行 + workspace members 行。
-# 本仓驱动集:agnes / anthropic / custom / deepseek / gemini / minimaxi /
-# moonshot / ollama / openai / opencode / openrouter / zai。
+# 厂商驱动注册入口 —— 本仓 5 家(openai/anthropic/gemini/deepseek/custom)
+# + 公开 hermes-driver bundle 的其余厂商。
 
 axum.workspace = true
 tokio = { workspace = true, features = ["full"] }

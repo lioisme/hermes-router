@@ -7,7 +7,7 @@
 **Um gateway de IA multi-fornecedor, compatível com OpenAI e auto-alojado — um único binário Rust.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.2-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.3-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -129,14 +129,16 @@ fim do registo.
 > Compile o frontend **antes** de qualquer comando Cargo: a consola é incorporada
 > em tempo de compilação e a compilação falha sem ela.
 >
-> Mantenha `hermes-router` e `hermes-core` como diretórios irmãos. A revisão do
-> core está fixada em `.github/hermes-core-revision`.
+> Mantenha `hermes-router`, `hermes-core` e `hermes-driver` como diretórios
+> irmãos. As revisões estão fixadas em `.github/`.
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
+git clone https://github.com/lioisme/hermes-driver.git hermes-driver
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
+git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
 cd webui && npm ci && npm run build && cd ..
 cargo build --release -p hermes-router-server
 # binário: target/release/hermes-router
@@ -184,6 +186,7 @@ referência completa.
 |---|---|
 | [hermes-router](https://github.com/lioisme/hermes-router) | Anfitrião do gateway: domínios de aplicação, API, WebUI, implantação. |
 | [hermes-core](https://github.com/lioisme/hermes-core) | Infraestrutura Rust reutilizável: encaminhamento, preços, utilização, adaptadores de protocolo e contratos de drivers. |
+| [hermes-driver](https://github.com/lioisme/hermes-driver) | Drivers públicos de provedores: integrações de fornecedores em um único bundle. |
 
 ## Documentação
 
@@ -206,4 +209,5 @@ referência completa.
 
 Licenciado sob a [GNU Affero General Public License v3.0 only](LICENSE)
 (AGPL-3.0-only). Os utilizadores de rede podem obter o código-fonte
-correspondente nos repositórios [hermes-router](https://github.com/lioisme/hermes-router) e [hermes-core](https://github.com/lioisme/hermes-core).
+correspondente nos repositórios [hermes-router](https://github.com/lioisme/hermes-router) e [hermes-core](https://github.com/lioisme/hermes-core) e
+[hermes-driver](https://github.com/lioisme/hermes-driver).

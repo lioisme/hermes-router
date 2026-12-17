@@ -17,19 +17,12 @@
 edges = [
     # 组合根唯一驱动接线点(本仓 bundle 强制链接全部标准驱动;业务层零感知)
     "bootstrap > driver-bundle",
-    # bundle 强制链接本仓 12 家顶级厂商驱动(门面另计)。
-    "driver-bundle > driver-agnes",
+    # bundle 强制链接本仓 5 家顶级厂商驱动(其余公开厂商由外部 hermes-driver-bundle 链接)。
     "driver-bundle > driver-anthropic",
     "driver-bundle > driver-custom",
     "driver-bundle > driver-deepseek",
     "driver-bundle > driver-gemini",
-    "driver-bundle > driver-minimaxi",
-    "driver-bundle > driver-moonshot",
-    "driver-bundle > driver-ollama",
     "driver-bundle > driver-openai",
-    "driver-bundle > driver-opencode",
-    "driver-bundle > driver-openrouter",
-    "driver-bundle > driver-zai",
     # TH-WP-01:business-neutral 消费面(64a66b3c);re-export shared/data,零 AI/业务词表。
     # ND-06 事故留痕:成员入册时漏挂 build.rs + 漏登边,CALIFORNIUM D0 补齐。
     # UNHEXQUADIUM_V1 TH-WP-07:身份原语(store/jwt)下沉 identity-types;
@@ -121,18 +114,11 @@ edges = [
     # 在组合根闭环;bootstrap 直呼统计核心维护面(rollup 巡检/回填)
     "bootstrap > usage-sqlite",
     # 标准 OpenAPI 驱动:零内部依赖(协议/支持面由 hermes-core 提供)
-    "driver-agnes > ",
     "driver-anthropic > ",
     "driver-custom > ",
     "driver-deepseek > ",
     "driver-gemini > ",
-    "driver-minimaxi > ",
-    "driver-moonshot > ",
-    "driver-ollama > ",
     "driver-openai > ",
-    "driver-opencode > ",
-    "driver-openrouter > ",
-    "driver-zai > ",
     "invite > ",
     # WO-162(令①③):奖励域只碰自有表(零跨域 JOIN;证据/模型名由宿主注入)
     "reward > ",
@@ -173,30 +159,16 @@ forbid_external = [
     "mailer ! axum",
     "mailer ! reqwest",
     # drivers 禁 axum(HTTP 出站一律经装配层注入的 client,C10)
-    "driver-agnes ! axum",
     "driver-custom ! axum",
     "driver-deepseek ! axum",
-    "driver-minimaxi ! axum",
-    "driver-moonshot ! axum",
-    "driver-ollama ! axum",
     "driver-openai ! axum",
-    "driver-opencode ! axum",
-    "driver-openrouter ! axum",
-    "driver-zai ! axum",
     # 全家族禁第二套数据库驱动(持久化单栈 = sqlx,C15 同族精神)
     "account ! rusqlite",
     "commerce ! rusqlite",
     "invite ! rusqlite",
     "oauth ! rusqlite",
     "mailer ! rusqlite",
-    "driver-agnes ! rusqlite",
     "driver-custom ! rusqlite",
     "driver-deepseek ! rusqlite",
-    "driver-minimaxi ! rusqlite",
-    "driver-moonshot ! rusqlite",
-    "driver-ollama ! rusqlite",
     "driver-openai ! rusqlite",
-    "driver-opencode ! rusqlite",
-    "driver-openrouter ! rusqlite",
-    "driver-zai ! rusqlite",
 ]

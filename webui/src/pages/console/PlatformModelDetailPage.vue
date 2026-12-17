@@ -504,8 +504,8 @@ async function runRouteBatch(kind: 'enable' | 'disable' | 'delete'): Promise<voi
               <TableHead :class="COL.num.cls" data-col-priority="secondary">
                 {{ t('virtualModels.routeColumnPriority') }}
               </TableHead>
-              <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('virtualModels.routeColumnActive') }}</TableHead>
               <TableHead :class="COL.badge.cls" data-col-display="metric">{{ t('health.title') }}</TableHead>
+              <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('virtualModels.routeColumnActive') }}</TableHead>
               <TableHead :class="COL.action.cls" />
             </TableRow>
           </TableHeader><TableBody>
@@ -550,15 +550,6 @@ async function runRouteBatch(kind: 'enable' | 'disable' | 'delete'): Promise<voi
               </TableCell>
               <TableCell :class="COL.num.cls">{{ formatNumber(r.weight) }}</TableCell>
               <TableCell :class="COL.num.cls">{{ formatNumber(r.priority) }}</TableCell>
-              <TableCell :class="COL.state.cls">
-                <!-- CRAFT_V1 D9: 行内 Switch 替代文本 Badge(审裁动作:停用违规腿) -->
-                <Switch
-                  :model-value="r.is_active"
-                  :disabled="routeRowBusy === r.id"
-                  :aria-label="String(r.id)"
-                  @update:model-value="(v: boolean) => toggleRoute(r, v)"
-                />
-              </TableCell>
               <TableCell :class="COL.badge.cls">
                 <HealthBadge
                   :state="(r.health?.state ?? 'active') as 'active' | 'cooling' | 'open' | 'retired'"
@@ -574,6 +565,15 @@ async function runRouteBatch(kind: 'enable' | 'disable' | 'delete'): Promise<voi
                 >
                   {{ routeCapacityLabel(r) }} {{ formatNumber(r.capacity.inflight) }}/{{ r.capacity.limit === 0 ? t('provider.capacityUnlimited') : formatNumber(r.capacity.limit) }}
                 </Badge>
+              </TableCell>
+              <TableCell :class="COL.state.cls">
+                <!-- CRAFT_V1 D9: 行内 Switch 替代文本 Badge(审裁动作:停用违规腿) -->
+                <Switch
+                  :model-value="r.is_active"
+                  :disabled="routeRowBusy === r.id"
+                  :aria-label="String(r.id)"
+                  @update:model-value="(v: boolean) => toggleRoute(r, v)"
+                />
               </TableCell>
               <TableCell :class="COL.action.cls">
                 <!-- WO-120 令⑤:行内动作 = 图标菜单(RowActions),覆盖 WO-118 令② 文本风。

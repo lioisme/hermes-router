@@ -11,6 +11,7 @@ use std::sync::Arc;
 // 经 `extern crate` 强制链接全部标准驱动 rlib(inventory 注册表才可见)。
 // 新增/卸载驱动 = 只改 bundle 清单 + workspace members,宿主零改动。
 // 调用 `link()` 只是显式表达链接意图,幂等空函数。
+use hermes_driver_bundle as _;
 use hermes_router_driver_bundle as _;
 
 pub mod db_lease;
@@ -228,7 +229,7 @@ impl HermesRouterContext {
         // 幂等扫描(WHERE code_hash IS NULL 自空转,零标记位);首航清算历史行
         // 并就地置 code = NULL(列退役留待后续批次);失败明文原样保留,
         // 下次启动重试(禁半回填态)。
-        // FERRUM_V1 D3:内置接入点启动对齐随单驱动退役(universal 无内置模板)。
+        // FERRUM_V1 D3:单驱动时代的启动对齐已退役(内置接入点由 manifest 声明)。
         // PORTAL_V3 D9:启动时从 DB 装载启用发件账号热重建发送池
         // (解密失败/主密钥缺失的账号 fail-closed 跳过,见 db::mail_senders)。
         // CURIUM_V1 D1(CU-05):跳过数入 boot 事实(/ready 出参),禁静默。
@@ -515,6 +516,7 @@ impl HermesRouterContext {
 fn build_drivers(connect_timeout_secs: u64) -> Vec<(bool, Arc<dyn hermes_core_drivers::Driver>)> {
     // 单一接线点(幂等空钩子;驱动 rlib 由 bundle 的 extern crate 强制链接)
     hermes_router_driver_bundle::link();
+    hermes_driver_bundle::link();
     // BOHRIUM_V1 D5(令⑤,契约 §B1-4/V-BH4):代理客户端工厂随启动注入连接
     // 超时(与直连同档;socks5h/无总超时/LRU24 判据见 trait::proxy 模块头)。
     hermes_core_drivers::proxy::init(connect_timeout_secs);
@@ -666,27 +668,36 @@ mod fleet_consistency {
         }
     }
 
-    /// 标准驱动 fleet 金丝:12 个驱动 crate,注册行 14(agnes/opencode 门面另计);
-    /// 本仓只注册 `OpenApi` 驱动。
+    /// 驱动 fleet 金丝:本仓 5 个 first-party 驱动必须是 `OpenApi`;
+    /// 公开 bundle 的其余厂商(含 agentrouter 等 reverse 类型)按自身声明在册。
     #[test]
     fn fleet_wide_driver_type_closed_set() {
         let registrations: Vec<_> = hermes_core_drivers::registrations().collect();
-        // 14 = 12 crate 闭集 + 两枚派生门面(agnes-intl/cn、opencode-zen/go 各计)。
         let names: std::collections::BTreeSet<_> =
             registrations.iter().map(|r| r.manifest.name).collect();
         assert!(
-            registrations.len() >= 14 && names.len() >= 14,
-            "驱动注册面下限 14(实测 {} 行 / {} 名)",
-            registrations.len(),
+            names.len() >= 23,
+            "驱动注册面下限 23(实测 {} 名;5 本仓 + 公开 bundle)",
             names.len()
         );
-        for reg in &registrations {
-            assert_eq!(
-                reg.manifest.driver_type,
-                hermes_core_drivers::DriverType::OpenApi,
-                "`{}` 只允许标准开放协议驱动",
-                reg.manifest.name
+        for name in ["openai", "anthropic", "gemini", "deepseek", "custom"] {
+            assert!(
+                names.contains(name),
+                "本仓 first-party 驱动 `{name}` 未注册"
             );
+        }
+        for reg in &registrations {
+            if matches!(
+                reg.manifest.name,
+                "openai" | "anthropic" | "gemini" | "deepseek" | "custom"
+            ) {
+                assert_eq!(
+                    reg.manifest.driver_type,
+                    hermes_core_drivers::DriverType::OpenApi,
+                    "`{}` 只允许标准开放协议驱动",
+                    reg.manifest.name
+                );
+            }
         }
     }
 

@@ -377,7 +377,7 @@ async function submitForm(): Promise<void> {
                 <!-- m01 [iii]:卡片档 datetime 裸文本半宽格装不下 19 字时间戳墨宽
                      ⇒ 卡片档独占整行(multi);表格档宽度零扰动(V25 可预测列不挂省略件)。 -->
                 <TableHead :class="COL.datetime.cls" data-col-display="multi" data-col-priority="secondary">{{ t('clientWhitelist.columnCreatedAt') }}</TableHead>
-                <TableHead :class="COL.state.cls" data-col-kind="state">{{ t('status.active') }}</TableHead>
+                <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('common.status') }}</TableHead>
                 <TableHead :class="COL.action.cls" />
               </TableRow>
             </TableHeader>

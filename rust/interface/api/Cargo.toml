@@ -76,6 +76,8 @@ hex.workspace = true
 
 [dev-dependencies]
 hermes-router-driver-bundle.workspace = true
+# 公开厂商驱动(agnes/opencode/amd/nvidia/cloudflare/raccoon/qoder/cline 等)
+hermes-driver-bundle.workspace = true
 tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 tempfile.workspace = true
 tracing-subscriber.workspace = true

@@ -483,7 +483,7 @@ watch([policiesHandle.error, rulesHandle.error, healthHandle.error, blocksHandle
               <TableHead :class="COL.name.cls" data-col-display="identity">{{ t('routing.colName') }}</TableHead>
               <TableHead :class="COL.badge.cls" data-col-display="metric">{{ t('routing.colKind') }}</TableHead>
               <TableHead :class="COL.datetime.cls" data-col-display="metric">{{ t('metrics.time') }}</TableHead>
-              <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('routing.colActive') }}</TableHead>
+              <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('common.status') }}</TableHead>
               <TableHead :class="COL.action.cls" data-col-display="action" />
             </TableRow>
           </TableHeader><TableBody>
@@ -585,7 +585,7 @@ watch([policiesHandle.error, rulesHandle.error, healthHandle.error, blocksHandle
               <TableHead :class="COL.badge.cls" data-col-display="metric">{{ t('routing.colMatch') }}</TableHead>
               <TableHead :class="COL.badge.cls" data-col-display="metric" data-col-priority="secondary">{{ t('routing.colFailureClass') }}</TableHead>
               <TableHead :class="COL.num.cls" data-col-display="metric" data-col-priority="secondary">{{ t('routing.colHits') }}</TableHead>
-              <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('routing.colActive') }}</TableHead>
+              <TableHead :class="COL.state.cls" data-col-kind="state" data-col-display="control">{{ t('common.status') }}</TableHead>
               <TableHead :class="COL.action.cls" data-col-display="action" />
             </TableRow>
           </TableHeader><TableBody>

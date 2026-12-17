@@ -92,6 +92,21 @@ describe('SessionsPage standard table', () => {
     expect(wrapper.find('table').exists()).toBe(true)
   })
 
+  it('renders an overlong IP through the truncation component', async () => {
+    const longIp = '2001:db8:abcd:0012:0000:0000:0000:0001'
+    const original = sessions[0]!.ip
+    sessions[0]!.ip = longIp
+    try {
+      const wrapper = mountPage()
+      await flushPromises()
+      const cell = wrapper.get('[data-testid="sessions-ip"]')
+      expect(cell.text()).toBe(longIp)
+      expect(cell.classes()).toContain('truncate')
+    } finally {
+      sessions[0]!.ip = original
+    }
+  })
+
   it('select-all checks every row and the toolbar reports the count', async () => {
     const wrapper = mountPage()
     await flushPromises()
