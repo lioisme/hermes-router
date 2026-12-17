@@ -55,12 +55,14 @@ Rust binary** with the console embedded.
 
 ## Features
 
-- **12 first-party drivers** — agnes, anthropic, custom, deepseek, gemini,
-  minimaxi, moonshot, ollama, openai, opencode, openrouter and zai. They expose
-  14 registered driver names (Agnes and OpenCode each contribute two regional or
-  plan-specific facades) and four ingress protocol adapters: OpenAI Chat
-  Completions, OpenAI Responses, Anthropic Messages and Gemini. The `custom`
-  driver connects any other OpenAI-compatible or Anthropic/Gemini endpoint.
+- **5 first-party drivers** — anthropic, custom, deepseek, gemini and openai.
+  Four ingress protocol adapters: OpenAI Chat Completions, OpenAI Responses,
+  Anthropic Messages and Gemini. The `custom` driver connects any other
+  OpenAI-compatible or Anthropic/Gemini endpoint. The public `hermes-driver`
+  bundle adds 18 vendor drivers (AgentRouter, Agnes, AMD, B.AI,
+  Index-Translate, Cloudflare Workers AI, Flovia, MiniMax, ModelScope,
+  Moonshot, MOSS, NVIDIA NIM, Ollama, OpenCode, OpenRouter, SenseNova, Xiaomi
+  and Z.AI), so one binary still serves every provider.
 - **Models & routing** — platform models route to upstream models across
   providers; strategies: `priority_weight`, `weighted_round_robin`, `failover`,
   `random`, `least_inflight`, `least_cost`; per-endpoint failover with

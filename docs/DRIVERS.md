@@ -149,7 +149,8 @@ The console driver list is the **runtime registry**, not a source-tree constant:
 binary. A deployment that composes an additional bundle (a downstream
 composition root that calls its own `link()` before `build_drivers`) sees those
 drivers in the same list, the same create grid and the same instance filters.
-The public repository always links the 12 first-party drivers above.
+The host always links the 5 first-party drivers above plus the public
+`hermes-driver` bundle.
 
 If the database already contains provider instances whose `driver_name` is not
 linked in the running binary (wrong build, or a driver renamed without a data

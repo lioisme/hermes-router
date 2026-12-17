@@ -50,11 +50,13 @@
 
 ## 功能
 
-- **12 家本仓驱动** —— agnes、anthropic、custom、deepseek、gemini、minimaxi、
-  moonshot、ollama、openai、opencode、openrouter、zai。共 14 个注册名
-  （Agnes 与 OpenCode 各有两个区域/套餐门面），支持四种入口协议：
-  OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini。
-  `custom` 驱动可接入其他任何 OpenAI 兼容端点或 Anthropic/Gemini 端点。
+- **5 家本仓驱动** —— anthropic、custom、deepseek、gemini、openai。支持四种
+  入口协议：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、
+  Gemini。`custom` 驱动可接入其他任何 OpenAI 兼容端点或 Anthropic/Gemini
+  端点。公开的 `hermes-driver` bundle 另含 18 家厂商驱动（AgentRouter、Agnes、
+  AMD、B.AI、Index-Translate、Cloudflare Workers AI、Flovia、MiniMax、
+  ModelScope、Moonshot、MOSS、NVIDIA NIM、Ollama、OpenCode、OpenRouter、
+  SenseNova、Xiaomi、Z.AI），单个二进制仍服务全部提供商。
 - **模型与路由** —— 平台模型路由到跨厂商的上游模型；策略包括
   `priority_weight`、`weighted_round_robin`、`failover`、`random`、
   `least_inflight`、`least_cost`；按接入点故障转移，进程内密钥轮询。
