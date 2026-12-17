@@ -56,12 +56,14 @@ incorporada.
 
 ## Funcionalidades
 
-- **12 drivers próprios** — agnes, anthropic, custom, deepseek, gemini, minimaxi,
-  moonshot, ollama, openai, opencode, openrouter e zai. Expõem 14 nomes
-  registados (Agnes e OpenCode contribuem cada um com duas fachadas regionais ou
-  por plano) e quatro adaptadores de protocolo de entrada: OpenAI Chat
-  Completions, OpenAI Responses, Anthropic Messages e Gemini. O driver `custom`
-  liga qualquer outro endpoint compatível com OpenAI ou Anthropic/Gemini.
+- **5 drivers próprios** — anthropic, custom, deepseek, gemini e openai. Quatro
+  adaptadores de protocolo de entrada: OpenAI Chat Completions, OpenAI
+  Responses, Anthropic Messages e Gemini. O driver `custom` liga qualquer outro
+  endpoint compatível com OpenAI ou Anthropic/Gemini. O bundle público
+  `hermes-driver` acrescenta 18 drivers de fornecedores (AgentRouter, Agnes,
+  AMD, B.AI, Index-Translate, Cloudflare Workers AI, Flovia, MiniMax,
+  ModelScope, Moonshot, MOSS, NVIDIA NIM, Ollama, OpenCode, OpenRouter,
+  SenseNova, Xiaomi e Z.AI), pelo que um único binário serve todos.
 - **Modelos e encaminhamento** — modelos de plataforma encaminham para modelos
   upstream entre fornecedores; estratégias: `priority_weight`,
   `weighted_round_robin`, `failover`, `random`, `least_inflight`, `least_cost`;

@@ -52,12 +52,14 @@ AI プロバイダーの API、クォータ、課金モデルは互換性があ�
 
 ## 機能
 
-- **12 のファーストパーティドライバー** —— agnes、anthropic、custom、deepseek、gemini、
-  minimaxi、moonshot、ollama、openai、opencode、openrouter、zai。登録名は 14
-  （Agnes と OpenCode がそれぞれ地域・プラン別の 2 つのファサードを持つ）。
-  入口プロトコルは OpenAI Chat Completions、OpenAI Responses、
+- **5 つのファーストパーティドライバー** —— anthropic、custom、deepseek、gemini、
+  openai。入口プロトコルは OpenAI Chat Completions、OpenAI Responses、
   Anthropic Messages、Gemini の 4 種類。`custom` ドライバーで他の
-  OpenAI 互換 / Anthropic / Gemini エンドポイントにも接続できます。
+  OpenAI 互換 / Anthropic / Gemini エンドポイントにも接続できます。公開の
+  `hermes-driver` バンドルには 18 のベンダードライバー（AgentRouter、Agnes、
+  AMD、B.AI、Index-Translate、Cloudflare Workers AI、Flovia、MiniMax、
+  ModelScope、Moonshot、MOSS、NVIDIA NIM、Ollama、OpenCode、OpenRouter、
+  SenseNova、Xiaomi、Z.AI）が含まれ、1 つのバイナリですべてを提供します。
 - **モデルとルーティング** —— プラットフォームモデルをプロバイダー横断の上流モデルへ
   ルーティング。戦略は `priority_weight`、`weighted_round_robin`、`failover`、
   `random`、`least_inflight`、`least_cost`。エンドポイント単位のフェイルオーバーと

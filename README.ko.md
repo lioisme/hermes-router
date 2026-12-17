@@ -51,11 +51,14 @@ AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니
 
 ## 기능
 
-- **12개 자체 드라이버** — agnes, anthropic, custom, deepseek, gemini, minimaxi,
-  moonshot, ollama, openai, opencode, openrouter, zai. 등록 이름은 14개
-  (Agnes와 OpenCode가 각각 지역/요금제별 파사드 2개를 가짐). 진입 프로토콜은
-  OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, Gemini 4종.
-  `custom` 드라이버로 다른 OpenAI 호환/Anthropic/Gemini 엔드포인트에 연결할 수 있습니다.
+- **5개 자체 드라이버** — anthropic, custom, deepseek, gemini, openai. 진입
+  프로토콜은 OpenAI Chat Completions, OpenAI Responses, Anthropic Messages,
+  Gemini 4종. `custom` 드라이버로 다른 OpenAI 호환/Anthropic/Gemini
+  엔드포인트에 연결할 수 있습니다. 공개 `hermes-driver` 번들에는 18개 벤더
+  드라이버(AgentRouter, Agnes, AMD, B.AI, Index-Translate, Cloudflare Workers
+  AI, Flovia, MiniMax, ModelScope, Moonshot, MOSS, NVIDIA NIM, Ollama,
+  OpenCode, OpenRouter, SenseNova, Xiaomi, Z.AI)가 포함되어 하나의
+  바이너리로 모든 공급자를 제공합니다.
 - **모델과 라우팅** — 플랫폼 모델을 프로바이더 전반의 업스트림 모델로 라우팅합니다.
   전략: `priority_weight`, `weighted_round_robin`, `failover`, `random`,
   `least_inflight`, `least_cost`. 엔드포인트 단위 페일오버와 프로세스 내 키 로테이션.
