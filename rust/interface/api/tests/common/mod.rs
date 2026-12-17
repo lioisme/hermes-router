@@ -1125,7 +1125,7 @@ pub async fn retired_channel_create(
                 continue;
             };
             // DUBNIUM D8:夹具凭据新域重封(AAD = hermes-router:credential:{id};
-            // 与运行时唯一解密入口同轨,与 cadium/mendelevium/rotate 夹具同形)。
+            // 与运行时唯一解密入口同轨,与 cadmium/mendelevium/rotate 夹具同形)。
             let row = hermes_router_gateway::db::channel_credentials::create(
                 pool,
                 ch.id,
@@ -1189,7 +1189,7 @@ pub async fn retired_channel_create(
 
 /// 再挂一条候选腿:新渠道(同 custom 厂商)+ 该渠道内的上游模型 + 路由。
 /// `priority` 决定它在策略序里的位置(小者先行)。
-/// (GALLIUM_V1:自 cadium_failure 上收 common —— 两验收文件共用。)
+/// (GALLIUM_V1:自 cadmium_failure 上收 common —— 两验收文件共用。)
 pub async fn add_leg(pool: &SqlitePool, vm_id: i64, base_url: &str, priority: i64) -> i64 {
     // AURUM_V2 D1 + FERRUM_V1 D3/D4：连接写路径 owner 必填且 FK 指向 `users(id)`
     //（「root」是用户名不是 id，直接绑会撞 787）⇒ 建腿前先取库内首个用户作 owner。
@@ -1198,10 +1198,10 @@ pub async fn add_leg(pool: &SqlitePool, vm_id: i64, base_url: &str, priority: i6
             .fetch_optional(pool)
             .await
             .unwrap()
-            .expect("cadium 夹具需要至少一枚用户（setup 已注册）");
+            .expect("cadmium 夹具需要至少一枚用户（setup 已注册）");
     let ch = channels::create(
         pool,
-        &format!("cadium-leg-{priority}"),
+        &format!("cadmium-leg-{priority}"),
         &owner,
         "",
         true,

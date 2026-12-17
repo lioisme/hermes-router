@@ -157,7 +157,7 @@ async fn full_admin_crud_flow() {
     let route_id = route["id"].as_i64().unwrap();
 
     // 删除路由(CADMIUM_V1 R9:这是该 Offer 的唯一可服务腿 ⇒ 需知情放行;
-    // 守卫本身的三态判据在 tests/cadium_failure.rs::cadium_last_routable_leg_… 里钉)
+    // 守卫本身的三态判据在 tests/cadmium_failure.rs::cadmium_last_routable_leg_… 里钉)
     let (status, _) = admin_req(
         &state,
         "DELETE",

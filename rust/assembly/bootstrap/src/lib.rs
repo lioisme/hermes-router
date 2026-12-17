@@ -225,7 +225,7 @@ impl HermesRouterContext {
         // 限额唯一事实源 = 用户生效订阅的计划(VERTEX_V1 D6:内置默认计划概念
         // 退役,无订阅 = 推理准入 403,不存在回落锚)。
         // 旧调用分类在离线转换中保留；启动期不重写不可变历史记录。
-        // DARMSTADIUM_V1 D7(TG06/F4):兑换码明文 → hash/cipher/hint 回填 ——
+        // DARMSTADTIUM_V1 D7(TG06/F4):兑换码明文 → hash/cipher/hint 回填 ——
         // 幂等扫描(WHERE code_hash IS NULL 自空转,零标记位);首航清算历史行
         // 并就地置 code = NULL(列退役留待后续批次);失败明文原样保留,
         // 下次启动重试(禁半回填态)。

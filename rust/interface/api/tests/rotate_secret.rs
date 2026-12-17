@@ -1,7 +1,7 @@
 //! PINNACLE_V1 D0:主密钥轮换端到端(密文域重密封 + 内存热换 + 守卫矩阵)。
 //!
 //! 覆盖:①happy path 七域计数与新钥解密往返 + OAuth/凭据 reveal 证明内存已
-//! 热换(DARMSTADIUM D6/D7 扩:flows/mail_outbox/redeem 三域入矩阵);
+//! 热换(DARMSTADTIUM D6/D7 扩:flows/mail_outbox/redeem 三域入矩阵);
 //! ②旧钥不符/新钥形态/同钥拒绝;③非初始管理员 403;④任一行解密失败
 //! 整事务回滚(fail-closed,零半迁移态)。
 
@@ -48,7 +48,7 @@ async fn seed_four_domains(pool: &sqlx::SqlitePool, user_id: &str) -> (i64, i64,
     seed_domains(pool, user_id).await.0
 }
 
-/// DARMSTADIUM D6/D7:七域夹具(四既有域 + 在途流/邮件出站/兑换码)。
+/// DARMSTADTIUM D6/D7:七域夹具(四既有域 + 在途流/邮件出站/兑换码)。
 /// 返回 (四域 id 束, flow_id, outbox_id, redeem code 明文)。
 async fn seed_domains(
     pool: &sqlx::SqlitePool,
@@ -117,7 +117,7 @@ async fn seed_domains(
     )
     .await
     .unwrap();
-    // DARMSTADIUM D6/D7:新三域夹具(在途流 / 邮件出站 / 兑换码,均以 OLD 密封)
+    // DARMSTADTIUM D6/D7:新三域夹具(在途流 / 邮件出站 / 兑换码,均以 OLD 密封)
     let flow_id = "flowtest12345678901234567890123456";
     // WO-111 S01 改判(判据对齐,非放宽):夹具 kind 停留 068 前旧值 `oauth_code`,
     // 与迁移 068/138 的在途流型 CHECK 五值闭集失配(CHECK constraint failed)——
@@ -272,7 +272,7 @@ async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
     assert_eq!(body["rotated"]["api_keys"], json!(1));
     assert_eq!(body["rotated"]["mail_senders"], json!(1));
     assert_eq!(body["rotated"]["oauth_providers"], json!(1));
-    // DARMSTADIUM D6/D7:新三域计数在册(漏注册 = 轮换后不可解,本臂钉闭包)
+    // DARMSTADTIUM D6/D7:新三域计数在册(漏注册 = 轮换后不可解,本臂钉闭包)
     assert_eq!(body["rotated"]["upstream_oauth_flows"], json!(1));
     assert_eq!(body["rotated"]["mail_outbox"], json!(1));
     assert_eq!(body["rotated"]["gift_codes"], json!(1));
@@ -338,7 +338,7 @@ async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
         "credential reveal must decrypt with new key: {body}"
     );
 
-    // 6-8) DARMSTADIUM D6/D7 新三域:新钥可解、旧钥必败(轮换闭包判据)
+    // 6-8) DARMSTADTIUM D6/D7 新三域:新钥可解、旧钥必败(轮换闭包判据)
     let (flow_cipher,): (Vec<u8>,) =
         sqlx::query_as("SELECT payload FROM upstream_oauth_flows WHERE id = ?")
             .bind(&flow_id)

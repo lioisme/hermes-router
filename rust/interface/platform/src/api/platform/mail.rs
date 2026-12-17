@@ -339,7 +339,7 @@ async fn batch_senders(
     _admin: AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, crate::db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let numeric = parse_numeric_ids(ids)?;
     let op_str = match op {
         BatchOp::Delete => "delete",
@@ -464,7 +464,7 @@ async fn list_mail_outbox(
         }
     }
     let page = hermes_core_data::clamp_page_depth(q.page.unwrap_or(1));
-    let page_size = crate::db::settings::clamp_page_size(&app.pool, q.page_size).await?;
+    let page_size = app.gateway_settings.load().clamp_page_size(q.page_size);
     let (rows, total) = hermes_router_account::mail_outbox::list_paged(
         &app.pool,
         q.status.as_deref(),

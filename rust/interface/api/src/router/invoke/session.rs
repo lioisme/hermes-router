@@ -174,9 +174,9 @@ impl ModelInvoker {
                 total_time_budget_ms: snapshot.retry_total_time_budget_ms,
             },
             rules_enabled: snapshot.attribution_rules_enabled == 1,
-            rules: crate::db::routing_policies::active_error_rules(&self.pool)
-                .await
-                .unwrap_or_default(),
+            // 规则集随 GatewaySnapshot 热装载(管理写/60s reconcile 后刷新),
+            // 推理请求不再每请求全表回源。
+            rules: snapshot.error_rules.as_ref().clone(),
         }
     }
     /// PRASEODYMIUM_V1 D7:决策事件单点发射(采样/缓冲在 Sink 适配器内;
@@ -1654,14 +1654,10 @@ impl ModelInvoker {
         // 只观测不改判:归域仍是单源,登记簿缺行 = fail-open(不阻断推理)。
         if let Some(code) = e.error.code.as_deref() {
             let source = e.error_source();
-            let registry =
-                hermes_router_platform::db::error_registry::ErrorRegistry::load(&self.pool)
-                    .await
-                    .ok();
-            if let Some((row, violated)) = registry
-                .as_ref()
-                .and_then(|r| r.source_violation(code, source))
-            {
+            // 登记簿随 GatewaySnapshot 热装载(60s reconcile / 管理写后刷新);
+            // 失败路径不再逐请求全量回源。
+            let registry = self.gateway_settings.load().error_registry.clone();
+            if let Some((row, violated)) = registry.source_violation(code, source) {
                 if violated {
                     tracing::error!(
                         code,

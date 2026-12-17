@@ -26,6 +26,7 @@
 //! 平台模块零业务符号)。业务面(推理/账本/渠道治理)留 `hermes-router-gateway`。
 
 pub mod api;
+pub mod cache;
 pub mod client_ip;
 pub mod crypto;
 pub mod db;

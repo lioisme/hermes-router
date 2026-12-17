@@ -1273,7 +1273,8 @@ async fn list_issues(
     auth: AuthContext,
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.gateway_settings.load(), &q);
     let (rows, total) =
         hermes_router_reward::list_issues_user(&app.pool, &auth.user_id, limit, offset)
             .await
@@ -1317,7 +1318,8 @@ async fn list_cards(
     auth: AuthContext,
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.gateway_settings.load(), &q);
     let (rows, total) =
         hermes_router_reward::list_cards_user(&app.pool, &auth.user_id, limit, offset)
             .await
@@ -1505,7 +1507,7 @@ async fn admin_list_gifts(
 ) -> Result<Json<Value>, GatewayError> {
     let base = q.base();
     let (limit, offset, page, page_size) =
-        crate::api::params::page_window(&app.pool, &base).await?;
+        crate::api::params::page_window(&app.gateway_settings.load(), &base);
     let (rows, total) = hermes_router_reward::list_gifts_admin(
         &app.pool,
         base.q.as_deref(),
@@ -1626,7 +1628,7 @@ async fn admin_batch_gifts(
     _admin: AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, crate::db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let ids = parse_numeric_ids(ids)?;
     Ok(batch_results!(&app.pool, ids, op, batch_one_gift))
 }
@@ -1671,7 +1673,7 @@ async fn admin_list_tasks(
 ) -> Result<Json<Value>, GatewayError> {
     let base = q.base();
     let (limit, offset, page, page_size) =
-        crate::api::params::page_window(&app.pool, &base).await?;
+        crate::api::params::page_window(&app.gateway_settings.load(), &base);
     let (rows, total) = hermes_router_reward::list_tasks_admin(
         &app.pool,
         base.q.as_deref(),
@@ -1771,7 +1773,7 @@ async fn admin_batch_tasks(
     _admin: AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, crate::db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let ids = parse_numeric_ids(ids)?;
     Ok(batch_results!(&app.pool, ids, op, batch_one_task))
 }
@@ -1921,7 +1923,7 @@ async fn admin_list_activities(
 ) -> Result<Json<Value>, GatewayError> {
     let base = q.base();
     let (limit, offset, page, page_size) =
-        crate::api::params::page_window(&app.pool, &base).await?;
+        crate::api::params::page_window(&app.gateway_settings.load(), &base);
     let (rows, total) = hermes_router_reward::list_activities_admin(
         &app.pool,
         base.q.as_deref(),
@@ -2077,7 +2079,7 @@ async fn admin_batch_activities(
     _admin: AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, crate::db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let ids = parse_numeric_ids(ids)?;
     Ok(batch_results!(&app.pool, ids, op, batch_one_activity))
 }
@@ -2141,7 +2143,7 @@ async fn admin_create_code_batch(
             "quantity must be positive",
         ));
     }
-    let limit = crate::db::settings::batch_limit(&app.pool).await?;
+    let limit = app.gateway_settings.load().batch_limit;
     if body.quantity > limit {
         return Err(invalid_config_param(
             "quantity",
@@ -2255,7 +2257,7 @@ async fn admin_list_code_batches(
 ) -> Result<Json<Value>, GatewayError> {
     let base = q.base();
     let (limit, offset, page, page_size) =
-        crate::api::params::page_window(&app.pool, &base).await?;
+        crate::api::params::page_window(&app.gateway_settings.load(), &base);
     let (rows, total) = hermes_router_reward::list_code_batches_admin(
         &app.pool,
         base.q.as_deref(),
@@ -2424,7 +2426,8 @@ async fn admin_list_batch_codes(
     Path(id): Path<i64>,
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.gateway_settings.load(), &q);
     let (rows, total) = hermes_router_reward::list_codes_batch(&app.pool, id, limit, offset)
         .await
         .promotion()?;
@@ -2492,7 +2495,8 @@ async fn admin_code_claims(
     Path(id): Path<i64>,
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.gateway_settings.load(), &q);
     let (rows, total) = hermes_router_reward::list_code_claims(&app.pool, id, limit, offset)
         .await
         .promotion()?;
@@ -2545,7 +2549,8 @@ async fn admin_list_claims(
     _admin: AdminContext,
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.gateway_settings.load(), &q);
     let (rows, total) = hermes_router_reward::list_claims_admin(&app.pool, None, limit, offset)
         .await
         .promotion()?;
@@ -2573,7 +2578,8 @@ async fn admin_list_cards(
     _admin: AdminContext,
     Query(q): Query<crate::api::params::ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = crate::api::params::page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) =
+        crate::api::params::page_window(&app.gateway_settings.load(), &q);
     let (rows, total) = hermes_router_reward::list_cards_admin(&app.pool, limit, offset)
         .await
         .promotion()?;

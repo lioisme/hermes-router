@@ -7,7 +7,7 @@ import { loginAs } from '../fixtures/helpers'
  * 判据:
  *  - 375 档:格宽 = 10px 地板,内容在 HScroll 内滑动,页级零横滚;
  *  - 1440 档:格宽 > 10px(宽屏拉伸);
- *  - 锚 = 纯 CSS 网格的真实格几何(UNQUADRIUM 令⑩ 退役 `data-cell-px` 与
+ *  - 锚 = 纯 CSS 网格的真实格几何(UNQUADTRIUM 令⑩ 退役 `data-cell-px` 与
  *    JS 钉几何后,旧锚消失 ⇒ 载体搬家按新 DOM 取实测宽,判据不缩)。
  */
 test.describe('M03 活跃度热图自适应', () => {

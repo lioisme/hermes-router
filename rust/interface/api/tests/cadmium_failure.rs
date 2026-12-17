@@ -99,7 +99,7 @@ async fn fail_row(state: &AppState, pool: &SqlitePool, user_id: &str) -> FailRow
 /// (97.8%)无渠道归因 ⇒ 管理台「上游用量」每条成功率在数学上不可信。
 /// 终臂(候选全灭)的 `last_leg` 半区是本用例的主靶:它以前恒 NULL。
 #[tokio::test]
-async fn cadium_failure_row_carries_leg_and_attribution() {
+async fn cadmium_failure_row_carries_leg_and_attribution() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
@@ -144,7 +144,7 @@ async fn cadium_failure_row_carries_leg_and_attribution() {
 /// GERMANIUM_V1 D2(业主令①):行级尝试轨迹列退役 ⇒ 本用例的靶收回到
 /// 「零重复落账」这一条(腿级观测 = CADMIUM ADR-G5 远期另表)。
 #[tokio::test]
-async fn cadium_three_leg_failure_lands_exactly_one_row() {
+async fn cadmium_three_leg_failure_lands_exactly_one_row() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
@@ -170,7 +170,7 @@ async fn cadium_three_leg_failure_lands_exactly_one_row() {
 /// 旧判据 `is_retryable = 5xx || 429` 对它判「客户端错误」直接终结 ——
 /// 而客户端什么也没做错(它用的是被 advertise 的合法模型名)。
 #[tokio::test]
-async fn cadium_capacity_shaped_4xx_fails_over_to_next_leg() {
+async fn cadmium_capacity_shaped_4xx_fails_over_to_next_leg() {
     let (pool, dir) = setup_db().await;
     let busy = spawn_mock_upstream(MockMode::Capacity4xx).await;
     let healthy = spawn_mock_upstream(MockMode::Ok).await;
@@ -204,7 +204,7 @@ async fn cadium_capacity_shaped_4xx_fails_over_to_next_leg() {
 ///   让位断言不变;若换成凭据类失败则只冷凭据层、渠道照样被打(分层用例见
 ///   `router/health.rs` 单测 yttrium_layers_are_independent)。
 #[tokio::test]
-async fn cadium_cooled_leg_yields_and_the_switch_restores_legacy() {
+async fn cadmium_cooled_leg_yields_and_the_switch_restores_legacy() {
     let (pool, dir) = setup_db().await;
     let broken = spawn_mock_upstream(MockMode::Fail).await;
     let healthy = spawn_mock_upstream(MockMode::Ok).await;
@@ -297,7 +297,7 @@ async fn cadium_cooled_leg_yields_and_the_switch_restores_legacy() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    sqlx::query("UPDATE channels SET is_active = 0 WHERE slug LIKE 'cadium-leg-%'")
+    sqlx::query("UPDATE channels SET is_active = 0 WHERE slug LIKE 'cadmium-leg-%'")
         .execute(&pool)
         .await
         .unwrap();
@@ -323,7 +323,7 @@ async fn cadium_cooled_leg_yields_and_the_switch_restores_legacy() {
 /// AC-14:上游错误体不是本方言信封时(FastAPI `{"detail":{…}}` ×131、反代 HTML ×4、
 /// 空 message ×15)出参必须归域 —— 语义位给平台固定串 + 稳定码,原文降为附加成员。
 #[tokio::test]
-async fn cadium_non_envelope_upstream_error_is_normalized() {
+async fn cadmium_non_envelope_upstream_error_is_normalized() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::NonEnvelope).await;
     let cfg = test_config(&pool_path(&dir));
@@ -361,7 +361,7 @@ async fn cadium_non_envelope_upstream_error_is_normalized() {
 
 /// V145 / AC-21:五枚观测列只在管理面出现,用户面逐字节零外泄(R15 围栏在观测面成立)。
 #[tokio::test]
-async fn cadium_observation_columns_stay_off_the_user_face() {
+async fn cadmium_observation_columns_stay_off_the_user_face() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
@@ -437,7 +437,7 @@ async fn req_stream(state: &AppState, token: &str, body: Value) -> (StatusCode, 
 
 /// 流内上游失败保留已报告 usage 和真实 HTTP 200，但买卖双方金额恒为零。
 #[tokio::test]
-async fn cadium_midstream_upstream_failure_is_not_a_success_row() {
+async fn cadmium_midstream_upstream_failure_is_not_a_success_row() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::StreamBreak).await;
     let cfg = test_config(&pool_path(&dir));
@@ -514,7 +514,7 @@ async fn cadium_midstream_upstream_failure_is_not_a_success_row() {
 /// (仅在管理员打开 `expose_upstream_model` 时)、账本 `upstream_response_model`
 /// 与物理锚可查。缺省必须**不**携头 —— 上游身份是经营信息。
 #[tokio::test]
-async fn cadium_upstream_identity_body_header_and_ledger() {
+async fn cadmium_upstream_identity_body_header_and_ledger() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
@@ -591,7 +591,7 @@ async fn cadium_upstream_identity_body_header_and_ledger() {
 
 /// 停用/删除最后一条可服务腿不再 409；数据如实落地，目录按同一谓词剔除该 Offer。
 #[tokio::test]
-async fn cadium_last_routable_leg_guard_retired() {
+async fn cadmium_last_routable_leg_guard_retired() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
@@ -686,7 +686,7 @@ async fn cadium_last_routable_leg_guard_retired() {
 
 /// 上游 200 无 usage 保持成功和原始响应，未知用量不得猜测或收费。
 #[tokio::test]
-async fn cadium_upstream_without_usage_is_billed_as_zero() {
+async fn cadmium_upstream_without_usage_is_billed_as_zero() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::NoUsage).await;
     let cfg = test_config(&pool_path(&dir));

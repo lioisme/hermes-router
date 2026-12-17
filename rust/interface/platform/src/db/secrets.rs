@@ -6,9 +6,9 @@
 //! * `mail_senders.password_cipher` → `hermes-router:mailsender:{id}`(account::senders);
 //! * `oauth_providers.client_secret_cipher` → `hermes-router:oauth:{provider}`(account::oauth);
 //! * `payment_providers.secret_cipher`+`private_key_cipher` → `hermes-router:payment:{id}`(crypto::payment_secret;BISMUTH 第五域);
-//! * `upstream_oauth_flows.payload` → `hermes-router:upstreamflow:{id}`(crypto::UPSTREAM_FLOW_AAD_PREFIX;DARMSTADIUM D6/F3 漏注册补齐 —— 漏注册 = 轮换后挂起流不可解);
-//! * `mail_outbox.payload` → `hermes-router:mailoutbox:{id}`(account::mail_outbox::PAYLOAD_AAD_PREFIX;DARMSTADIUM D6/F3 扩面 —— 验证码载荷);
-//! * `gift_codes.code_cipher` → `hermes-router:redeem:{code_hash}`(crypto::redeem_secret;DARMSTADIUM D7/F4 兑换码密文化 —— hash 仅查表索引)。
+//! * `upstream_oauth_flows.payload` → `hermes-router:upstreamflow:{id}`(crypto::UPSTREAM_FLOW_AAD_PREFIX;DARMSTADTIUM D6/F3 漏注册补齐 —— 漏注册 = 轮换后挂起流不可解);
+//! * `mail_outbox.payload` → `hermes-router:mailoutbox:{id}`(account::mail_outbox::PAYLOAD_AAD_PREFIX;DARMSTADTIUM D6/F3 扩面 —— 验证码载荷);
+//! * `gift_codes.code_cipher` → `hermes-router:redeem:{code_hash}`(crypto::redeem_secret;DARMSTADTIUM D7/F4 兑换码密文化 —— hash 仅查表索引)。
 //!
 //! 纪律:
 //! * **事务内执行**——任一行旧钥解密失败即整体回滚(fail-closed,零半迁移态);
@@ -31,11 +31,11 @@ pub struct RotateReport {
     pub oauth_providers: usize,
     /// BISMUTH_V1 第五密文域(出参契约扩位;deploy/README 升级注记在册)
     pub payment_providers: usize,
-    /// DARMSTADIUM_V1 D6/F3:上游 OAuth 在途流载荷域(出参契约扩位)
+    /// DARMSTADTIUM_V1 D6/F3:上游 OAuth 在途流载荷域(出参契约扩位)
     pub upstream_oauth_flows: usize,
-    /// DARMSTADIUM_V1 D6/F3:邮件出站载荷域(出参契约扩位)
+    /// DARMSTADTIUM_V1 D6/F3:邮件出站载荷域(出参契约扩位)
     pub mail_outbox: usize,
-    /// DARMSTADIUM_V1 D7/F4:钱包兑换码域(出参契约扩位)
+    /// DARMSTADTIUM_V1 D7/F4:钱包兑换码域(出参契约扩位)
     pub gift_codes: usize,
     /// WO-162 令②:用户绑定平台访问令牌域(出参契约扩位)
     pub oauth_binding_tokens: usize,
@@ -277,7 +277,7 @@ impl CipherDomainRotator for PaymentProvidersDomain {
     }
 }
 
-/// 域 6:上游 OAuth 在途流载荷(DARMSTADIUM_V1 D6/F3:漏注册 = 轮换后挂起流
+/// 域 6:上游 OAuth 在途流载荷(DARMSTADTIUM_V1 D6/F3:漏注册 = 轮换后挂起流
 /// 不可解 ⇒ 设备码/授权码流程数据丢失)。仅转**未过期**行 —— 过期行载荷已无
 /// 消费语义,corrupt 死行不再阻断轮换(fail-closed 语义 = 存量**未过期**密文必须可解)。
 struct UpstreamOAuthFlowsDomain;
@@ -326,7 +326,7 @@ impl CipherDomainRotator for UpstreamOAuthFlowsDomain {
     }
 }
 
-/// 域 7:邮件出站载荷(DARMSTADIUM_V1 D6/F3 扩面:验证码载荷密文;AAD 单源 =
+/// 域 7:邮件出站载荷(DARMSTADTIUM_V1 D6/F3 扩面:验证码载荷密文;AAD 单源 =
 /// account::mail_outbox::PAYLOAD_AAD_PREFIX)。全行转 —— queued/sent/dead 同域
 /// 同钥,终态行 7 天保留窗内仍须可解(管理面取证)。
 struct MailOutboxDomain;
@@ -375,7 +375,7 @@ impl CipherDomainRotator for MailOutboxDomain {
     }
 }
 
-/// 域 8:礼品兑换码(DARMSTADIUM_V1 D7/F4:明文列退役 → hash+cipher;AAD =
+/// 域 8:礼品兑换码(DARMSTADTIUM_V1 D7/F4:明文列退役 → hash+cipher;AAD =
 /// `hermes-router:redeem:{code_hash}`,hash 插入前已知唯一身份)。NULL 密文行 =
 /// 回填钩子未及(fail-closed 明文保留态),跳过不视为失败(与 api_keys NULL 同律;
 /// 回填钩子 serving 前清账,serving 态无 NULL)。
@@ -506,7 +506,7 @@ pub async fn rotate_all(
 }
 
 /// 存量密文行总量(密文域 UNION;CURIUM_V1 D1 令① / CU-04 密钥丢失预判的
-/// 判据输入;DARMSTADIUM D6 扩 flows/mail_outbox 两域)。只读;零 = 新库或
+/// 判据输入;DARMSTADTIUM D6 扩 flows/mail_outbox 两域)。只读;零 = 新库或
 /// 已全轮换,> 0 = 存量密文等待密钥匹配。
 pub async fn count_cipher_rows(pool: &sqlx::SqlitePool) -> sqlx::Result<i64> {
     sqlx::query_scalar(

@@ -2,9 +2,15 @@
 //! = foundation 套件,本命名空间维持调用点形态 —— 网关 db/mod.rs 同范式)。
 
 pub mod client_whitelist;
+/// 数据库句柄抽象别名:未来 PostgreSQL 适配只改此处;端口 trait 与上层
+/// 签名不出现 SQLite 类型名(边界门禁 `scripts/validation/sqlite_boundary.mjs`)。
+pub type DbPool = sqlx::SqlitePool;
+pub type DbConnection = sqlx::SqliteConnection;
 // HYDRARGYUM_V1 D6(第七十次业主令③ / 审计 V-009/V-010/V-015):错误契约登记簿
 // (码 → 状态 / 允许责任域集合 / 文案模板 / 上游透传位 / 保护性拒绝)
 pub mod error_registry;
+// 热路径错误归因规则(行类型 + 活跃查询;入 GatewaySnapshot,推理请求零回源)
+pub mod error_rules;
 // YTTERBIUM_V1 D3(业主令③):模型厂商识别规则注册表层(对标 client_whitelist)
 pub mod model_vendor_rules;
 // UNQUADUNIUM_V1 令④:邮箱域名识别规则注册表层(与厂商/客户端识别同构:只做规则匹配)

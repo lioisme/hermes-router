@@ -6,13 +6,14 @@
 //! 端口、state 持位与组合根实现同批删除(零读取者 = 死接缝)。
 
 use async_trait::async_trait;
-use sqlx::SqlitePool;
+
+use crate::db::{DbConnection, DbPool};
 
 /// API 密钥计数端口(业主裁决 1:API Keys = AI 业务域内聚;用户治理出参
 /// `get_user` 既有契约的 key_count 组成件)。实现 = 网关 db::api_keys。
 #[async_trait]
 pub trait ApiKeyCountPort: Send + Sync {
-    async fn count_for_user(&self, pool: &SqlitePool, user_id: &str) -> sqlx::Result<i64>;
+    async fn count_for_user(&self, pool: &DbPool, user_id: &str) -> sqlx::Result<i64>;
 }
 
 /// **识别域注册表重载端口**(两枚注册表同住统计核心,平台零 usage 依赖 ⇒
@@ -22,10 +23,10 @@ pub trait ApiKeyCountPort: Send + Sync {
 ///   规则 CRUD 后热重建(与客户端侧同范式:写后即生效,不待重启/不待再归因)。
 #[async_trait]
 pub trait ClientRegistryPort: Send + Sync {
-    async fn reload_client_registry(&self, pool: &SqlitePool) -> sqlx::Result<usize>;
+    async fn reload_client_registry(&self, pool: &DbPool) -> sqlx::Result<usize>;
 
     /// 模型厂商规则快照热重建(返回 active 行数;零 active 行 = 回落编译期常量)。
-    async fn reload_vendor_registry(&self, pool: &SqlitePool) -> sqlx::Result<usize>;
+    async fn reload_vendor_registry(&self, pool: &DbPool) -> sqlx::Result<usize>;
 }
 
 /// 访问域派生端口:回调腿 redirect_uri base(身份 OAuth/上游凭据 OAuth/支付
@@ -56,9 +57,5 @@ pub trait ProtocolCatalogPort: Send + Sync {
 /// 而 rollup 仍带原键,3600s 巡检才显形)。
 #[async_trait]
 pub trait RollupTombstonePort: Send + Sync {
-    async fn unbind_user_tx(
-        &self,
-        conn: &mut sqlx::SqliteConnection,
-        user_id: &str,
-    ) -> sqlx::Result<()>;
+    async fn unbind_user_tx(&self, conn: &mut DbConnection, user_id: &str) -> sqlx::Result<()>;
 }

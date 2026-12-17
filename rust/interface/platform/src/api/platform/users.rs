@@ -86,7 +86,10 @@ async fn list_users(
     Query(f): Query<UserSearch>,
 ) -> Result<Json<Value>, GatewayError> {
     let page = hermes_core_data::clamp_page_depth(q.page.unwrap_or(1) as i64);
-    let page_size = db::settings::clamp_page_size(&app.pool, q.page_size.map(i64::from)).await?;
+    let page_size = app
+        .gateway_settings
+        .load()
+        .clamp_page_size(q.page_size.map(i64::from));
     let sort = f.sort.as_deref().unwrap_or("username");
     let order = f.order.as_deref().unwrap_or("asc");
     let sort = match (sort, order) {
@@ -304,7 +307,7 @@ async fn admin_user_auth_events(
     users::find_by_id(&app.pool, &id)
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
-    let (limit, offset, page, page_size) = page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) = page_window(&app.gateway_settings.load(), &q);
     let (rows, total) = users::list_auth_events(&app.pool, &id, limit, offset).await?;
     Ok(Json(json!({
         "events": rows,
@@ -435,7 +438,7 @@ async fn batch_users(
     admin: AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let admin_id = admin.0.user_id;
     let mut results: Vec<BatchItem> = Vec::with_capacity(ids.len());
     for id in ids {

@@ -1451,7 +1451,6 @@ dependencies = [
  "hermes-driver-bai",
  "hermes-driver-bilibili",
  "hermes-driver-cloudflare",
- "hermes-driver-flovia",
  "hermes-driver-minimaxi",
  "hermes-driver-modelscope",
  "hermes-driver-moonshot",
@@ -1477,22 +1476,6 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tracing",
-]
-
-[[package]]
-name = "hermes-driver-flovia"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "base64 0.22.1",
- "bytes",
- "futures",
- "hermes-core-drivers",
- "inventory",
- "reqwest",
- "serde_json",
- "tokio",
- "uuid",
 ]
 
 [[package]]

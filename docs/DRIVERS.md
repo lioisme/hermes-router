@@ -40,7 +40,7 @@ must supply one.
 
 The sibling `hermes-driver` repository owns the remaining public vendors:
 `agentrouter`, `agnes` (`agnes-intl`/`agnes-cn`), `amd`, `bai`, `bilibili`
-(Index-Translate), `cloudflare` (Workers AI), `flovia`, `minimaxi`, `modelscope`,
+(Index-Translate), `cloudflare` (Workers AI), `minimaxi`, `modelscope`,
 `moonshot`, `moss`, `nvidia` (NIM), `ollama`, `opencode`
 (`opencode-zen`/`opencode-go`), `openrouter`, `sensenova`, `xiaomi` and `zai`.
 They are pinned by `.github/hermes-driver-revision` and linked through

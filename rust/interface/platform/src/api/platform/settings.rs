@@ -110,11 +110,11 @@ async fn settings_payload(app: &PlatformState) -> Result<Value, GatewayError> {
     // APOGEE_V1 D6.1:容量 / 查询 / 计划域键预取(同上递归上限法)
     let body_limit_gateway = db::settings::body_limit_mb_gateway(&app.pool).await?;
     let body_limit_api = db::settings::body_limit_mb_api(&app.pool).await?;
-    let batch_limit = db::settings::batch_limit(&app.pool).await?;
+    let batch_limit = app.gateway_settings.load().batch_limit;
     let page_size_max = db::settings::page_size_max(&app.pool).await?;
     let group_summary_limit = db::settings::group_summary_limit(&app.pool).await?;
     let by_model_limit = db::settings::by_model_limit(&app.pool).await?;
-    let usage_max_range_days = db::settings::usage_max_range_days(&app.pool).await?;
+    let usage_max_range_days = app.gateway_settings.load().usage_max_range_days;
     // HYDRARGYUM_V1 D4(令① / 审计 L-12/L-16):原三枚代码常量升格为可管设置键
     let analytics_hour_max_window_secs =
         db::settings::analytics_hour_max_window_secs(&app.pool).await?;

@@ -1328,13 +1328,13 @@ struct MyCredentialsQuery {
 }
 
 /// WO-123 令⑨:列表分页窗口解析(page 深钳制 + page_size 走 settings 单源)。
-async fn cred_page_window(
-    pool: &sqlx::SqlitePool,
+fn cred_page_window(
+    snapshot: &crate::db::settings::GatewaySnapshot,
     page: Option<i64>,
     page_size: Option<i64>,
 ) -> Result<(i64, i64), GatewayError> {
     let page = hermes_core_data::clamp_page_depth(page.unwrap_or(1));
-    let page_size = crate::db::settings::clamp_page_size(pool, page_size).await?;
+    let page_size = snapshot.clamp_page_size(page_size);
     Ok((page_size, (page - 1) * page_size))
 }
 
@@ -1372,7 +1372,7 @@ async fn list_all_credentials(
         }
         None => None,
     };
-    let (page_size, offset) = cred_page_window(&app.pool, q.page, q.page_size).await?;
+    let (page_size, offset) = cred_page_window(&app.gateway_settings.load(), q.page, q.page_size)?;
     let (rows, total) = provider_credentials::list_admin_filtered_paged(
         &app.pool,
         instance_row_id,
@@ -1405,7 +1405,7 @@ async fn list_all_my_credentials(
         ),
         None => None,
     };
-    let (page_size, offset) = cred_page_window(&app.pool, q.page, q.page_size).await?;
+    let (page_size, offset) = cred_page_window(&app.gateway_settings.load(), q.page, q.page_size)?;
     let (rows, total) = provider_credentials::list_mine_paged(
         &app.pool,
         &auth.user_id,
@@ -1433,7 +1433,7 @@ async fn list_instance_credentials(
         .await?
         .ok_or_else(instance_not_found)?;
     let instance_id = inst.id;
-    let (page_size, offset) = cred_page_window(&app.pool, q.page, q.page_size).await?;
+    let (page_size, offset) = cred_page_window(&app.gateway_settings.load(), q.page, q.page_size)?;
     let (rows, total) =
         provider_credentials::list_for_instance_paged(&app.pool, instance_id, page_size, offset)
             .await?;

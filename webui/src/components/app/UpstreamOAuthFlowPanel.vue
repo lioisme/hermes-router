@@ -191,7 +191,7 @@ function schedulePoll(): void {
   if (!iv || iv <= 0) { listenState.value = 'idle'; return }
   stopListen()
   listenState.value = 'listening'
-  // DARMSTADIUM D9:异步轮询入 setTimeout 需 void 包装(no-misused-promises)
+  // DARMSTADTIUM D9:异步轮询入 setTimeout 需 void 包装(no-misused-promises)
   pollTimer = setTimeout(() => void pollTick(), Math.max(1, iv) * 1000)
 }
 async function pollTick(): Promise<void> {

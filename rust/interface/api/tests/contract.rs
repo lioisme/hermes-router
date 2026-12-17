@@ -1314,7 +1314,7 @@ async fn routes_crud_conflicts_and_scope_guard() {
 
     // 正常删除 → 200;未知 vm 路由列表 → 404
     // (CADMIUM_V1 R9:这是该 Offer 的唯一腿 ⇒ 需 force 知情;守卫判据另在
-    //  tests/cadium_failure.rs::cadium_last_routable_leg_guard_blocks_then_forces 钉)
+    //  tests/cadmium_failure.rs::cadmium_last_routable_leg_guard_blocks_then_forces 钉)
     let (status, _) = req(
         &state,
         "DELETE",

@@ -154,7 +154,7 @@ pub(crate) async fn wallet_page_params(
     q: &WalletPageQuery,
 ) -> Result<(i64, i64, i64), GatewayError> {
     let page = hermes_core_data::clamp_page_depth(q.page.unwrap_or(1));
-    let page_size = db::settings::clamp_page_size(&app.pool, q.page_size).await?;
+    let page_size = app.gateway_settings.load().clamp_page_size(q.page_size);
     Ok((page, page_size, (page - 1) * page_size))
 }
 
@@ -436,7 +436,7 @@ async fn list_mint_requests(
     })?;
     // 分页口径与 wallet_page_params 同式(clamp_page_size 单源;页号 1 基)。
     let page = hermes_core_data::clamp_page_depth(q.page.unwrap_or(1));
-    let page_size = db::settings::clamp_page_size(&app.pool, q.page_size).await?;
+    let page_size = app.gateway_settings.load().clamp_page_size(q.page_size);
     let offset = (page - 1) * page_size;
     let (rows, total) = db::mint::list(&app.pool, status, page_size, offset).await?;
     Ok(Json(json!({

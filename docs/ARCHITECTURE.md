@@ -38,7 +38,7 @@ The host workspace has 24 members:
 | Assembly | `assembly/bootstrap` |
 | Kit | `platform-kit` |
 
-The public `hermes-driver` repository contributes 18 vendor crates through
+The public `hermes-driver` repository contributes 17 vendor crates through
 `hermes-driver-bundle`; it is pinned separately by
 `.github/hermes-driver-revision`.
 

@@ -281,7 +281,7 @@ async fn batch_delete(
     _admin: crate::auth::AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, crate::db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     if op != BatchOp::Delete {
         return Err(GatewayError::bad_request("op must be delete").with_code("batch_op_rejected"));
     }

@@ -59,8 +59,8 @@ Rust binary** with the console embedded.
   Four ingress protocol adapters: OpenAI Chat Completions, OpenAI Responses,
   Anthropic Messages and Gemini. The `custom` driver connects any other
   OpenAI-compatible or Anthropic/Gemini endpoint. The public `hermes-driver`
-  bundle adds 18 vendor drivers (AgentRouter, Agnes, AMD, B.AI,
-  Index-Translate, Cloudflare Workers AI, Flovia, MiniMax, ModelScope,
+  bundle adds 17 vendor drivers (AgentRouter, Agnes, AMD, B.AI,
+  Index-Translate, Cloudflare Workers AI, MiniMax, ModelScope,
   Moonshot, MOSS, NVIDIA NIM, Ollama, OpenCode, OpenRouter, SenseNova, Xiaomi
   and Z.AI), so one binary still serves every provider.
 - **Models & routing** — platform models route to upstream models across
