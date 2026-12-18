@@ -1,15 +1,17 @@
 <script setup lang="ts">
 /**
- * 用量趋势卡(PORTAL_V2 §5.6.3;UI_V4 D5/D6;HORIZON_V1 D9 线集反转):
- * - 三档视图(请求数/成功率/Token 用量,`lib/trend.ts` 单源):Token 档 =
- *   可加分区三线(输入不含缓存/缓存命中/输出)+ tooltip 派生汇总「总量」,
- *   total 不进轴 —— 契约反转留痕:PINNACLE D7「tokens 3 线」与 NEXUS_V2 D6
- *   「四线共轴」均被 HORIZON D9 取代(嵌套指标共轴像素重合根因);
+ * 用量趋势卡(PORTAL_V2 §5.6.3;UI_V4 D5/D6;WO-141 令⑨;T2 修复):
+ * - 三档视图(请求数/成功率/Token 用量,`lib/trend.ts` 单源):
+ *   请求数与 Token 档 = **模型维**(`group_by=model` 分组轨,Top5+其它;
+ *   单模型也出图例),两档仅换 metric,切档零重取;
+ *   成功率档 = 单值双线(请求成功率 + 缓存命中率);
+ * - 分组轨是前两档的唯一数据源:取数失败/后端返回非分组形态 ⇒ 显式错误/空态,
+ *   绝不回退单值轨伪装成正常图表(T2 根因:「请求数→请求数」);
  * - 图形语言/装配在 `TrendChart.vue`(D3-R4 抽取,消费方含提供商 ⑧ 用量区 D4);
  * - 取数与指标解耦(SPECTRUM D5 不回退:切档零重取、零遮罩闪烁);
  * - 时间档(今天=小时粒度/近 7 天/近 30 天/本月/自定义)+ 指标双控件内嵌卡头;
  * - 图表实例常驻渲染(UI_V4 D5):刷新旧数据可见 + LoadingOverlay(250ms 延迟
- *   单源);仅「首次无数据」呈骨架、「区间无数据」呈空态叠加层(ATLAS D3)。
+ *   单源);仅「首次无数据」呈骨架、「区间无数据/失败」呈空态/错误叠加层(ATLAS D3)。
  */
 import { computed, ref, watch } from 'vue'
 import DateRangePicker from '@/components/app/DateRangePicker.vue'
@@ -88,8 +90,8 @@ const handle = useAsyncData(async (signal) => {
 })
 
 // WO-141 令⑨:请求数/Token 用量视图的分析对象 = 模型(前五 + 其它)—— 分组轨
-// 与单值轨并行取数,切视图零重取(SPECTRUM D5 纪律不回退)。分组轨不可得
-// (后端未及/无数据)时回退单值轨渲染,视觉与令⑨ 前一致。
+// 与单值轨并行取数,切视图零重取(SPECTRUM D5 纪律不回退)。分组轨是这两个
+// 视图的**唯一**数据源:取数失败 ⇒ 显式错误相,绝不回退单值图伪装成功。
 const groupedHandle = useAsyncData(async (signal) => {
   const w = resolvedWindow.value
   if (!w) return []
@@ -101,7 +103,9 @@ const groupedHandle = useAsyncData(async (signal) => {
     },
     signal,
   )
-  return 'group_by' in series ? series.points : []
+  // 后端未返回分组形态(旧版/参数丢失)⇒ 响亮失败:空态不得伪装「区间无用量」。
+  if (!('group_by' in series)) throw new Error('grouped usage series unavailable')
+  return series.points
 })
 
 // SPECTRUM_V1 D5(V-D5-5):取数参数与指标无关 —— view 不入 watch 依赖,
@@ -111,22 +115,32 @@ watch([range, customFrom, customTo], () => {
   void groupedHandle.run()
 })
 
-const points = computed(() => handle.data.value ?? [])
+/** 成功率视图 = 单值双线;请求数/Token 视图 = 模型维(分组轨唯一数据源) */
+const isGroupedView = computed(() => view.value !== 'successRate')
+const points = computed(() => (isGroupedView.value ? [] : (handle.data.value ?? [])))
 const groupedPoints = computed(() => groupedHandle.data.value ?? [])
 /** 模型维指标:Token 用量视图 = total_tokens,请求数视图 = calls */
 const metric = computed<ModelMetric>(() => (view.value === 'tokens' ? 'total_tokens' : 'calls'))
 /** 令⑨:非成功率视图 = 模型维(Top5 + 其它,六对象封顶) */
 const modelTrend = computed<ModelTrend | null>(() => {
-  if (view.value === 'successRate') return null
-  if (groupedPoints.value.length === 0) return null
+  if (!isGroupedView.value || groupedPoints.value.length === 0) return null
   return buildModelTrend(groupedPoints.value, metric.value)
 })
 
+/** 首载失败相(已有旧数据的后台刷新失败沿用 useAsyncData 静默刷新纪律) */
+const groupError = computed(() => isGroupedView.value && groupedHandle.phase.value === 'error')
+const trackError = computed(() => !isGroupedView.value && handle.phase.value === 'error')
+const loading = computed(() =>
+  isGroupedView.value ? groupedHandle.loading.value : handle.loading.value,
+)
+
 /** 渲染状态(D5):empty=首次无数据呈骨架;ready=常驻图表;blank=区间无数据空态 */
 const phase = computed<'empty' | 'ready' | 'blank'>(() => {
-  if (modelTrend.value !== null || points.value.length > 0) return 'ready'
-  if (handle.data.value === null || groupedHandle.data.value === null) return 'empty'
-  return 'blank'
+  const source = isGroupedView.value ? groupedHandle.phase.value : handle.phase.value
+  if (source === 'loading') return 'empty'
+  if (source === 'error') return 'ready' // 图表壳常驻,错误叠加层显式呈现
+  if (source === 'empty') return 'blank'
+  return 'ready'
 })
 </script>
 
@@ -171,11 +185,12 @@ const phase = computed<'empty' | 'ready' | 'blank'>(() => {
       :points="points"
       :view="view"
       :granularity="granularity"
-      :series="modelTrend?.series"
-      :rows="modelTrend?.rows"
-      :loading="handle.loading.value || groupedHandle.loading.value"
+      :series="isGroupedView ? (modelTrend?.series ?? []) : undefined"
+      :rows="isGroupedView ? (modelTrend?.rows ?? []) : undefined"
+      :loading="loading"
       :phase="phase === 'empty' ? 'empty' : 'chart'"
       :blank="phase === 'blank'"
+      :error="groupError || trackError"
     />
   </ChartCard>
 </template>

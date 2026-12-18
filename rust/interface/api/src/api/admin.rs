@@ -4610,6 +4610,8 @@ async fn admin_usage_timeseries(
         direction: q.direction,
     };
     let granularity = super::reports::granularity_of(&range_q)?;
+    // 分组维闭集:非 model 不静默忽略(与 summary 的越集同码 400)
+    let group_by = super::reports::timeseries_group_by(q.group_by.as_deref())?;
     // STRATUM_V1 D2(业主要求②):管理端「无日期」= 有界全期,与 logs/summary 同界。
     // SELENIUM_V1 D6(V178):tz 解析一次;`admin_open_range` 直产 epoch 界,
     // 喂 `normalize_range_values`(旧形态回喂字符串再二次解析 = 同一事实两把尺)。
@@ -4625,6 +4627,14 @@ async fn admin_usage_timeseries(
         app.gateway_settings.load().usage_max_range_days,
     )?;
     let (from, to, tz) = range.as_tuple();
+    // WO-153 令①(与用户面同尺):管理端趋势同样受桶数预算约束,
+    // hour × 长区间必须 fail-closed,不能只靠前端不向前端承诺。
+    super::reports::ensure_bucket_budget(
+        from,
+        to,
+        super::reports::granularity_bucket_secs(&range_q.granularity),
+        crate::db::now_epoch().epoch(),
+    )?;
     let status = super::reports::validate_status(&range_q.status)?;
     let vm_id = resolve_vm_id_global(&app, range_q.virtual_model.as_deref()).await?;
     let (user_id, username) =
@@ -4648,8 +4658,9 @@ async fn admin_usage_timeseries(
         _ => usage_spec::Grain::Day,
     };
     // WO-141 令⑨:group_by=model ⇒ 桶×模型两维聚合(复用 grouped_series 单源,
-    // 与市场观测/公开榜同一条 SQL 面;Top5+其它聚合在前端按出参 models 序做)。
-    if q.group_by.as_deref() == Some("model") {
+    // 与市场观测/公开榜同一条 SQL 面;后端按 Token 排序并在上限处并入哨兵,
+    // 前端 Top5+其它按当前 metric 重算 —— 契约各半,非「同一份清单」)。
+    if group_by == Some("model") {
         let bucket_div = match grain {
             usage_spec::Grain::Hour => 3600,
             usage_spec::Grain::Day => hermes_core_primitives::time::DAY_SECS,

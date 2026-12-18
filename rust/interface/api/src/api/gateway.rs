@@ -1596,6 +1596,8 @@ pub async fn usage_timeseries(
         direction: q.direction,
     };
     let granularity = super::reports::granularity_of(&range_q)?;
+    // 分组维闭集:非 model 不静默忽略(与 summary 的越集同码 400)
+    let group_by = super::reports::timeseries_group_by(q.group_by.as_deref())?;
     let range = super::reports::normalize_range(
         &range_q.from,
         &range_q.to,
@@ -1630,7 +1632,7 @@ pub async fn usage_timeseries(
     };
     // WO-141 令⑨:group_by=model ⇒ 桶×模型两维聚合(与管理端同一条 grouped_series
     // 单源;点位只含模型名与两枚量,无责任/审计量,用户面无需剥离)。
-    if q.group_by.as_deref() == Some("model") {
+    if group_by == Some("model") {
         let bucket_div = match grain {
             usage_spec::Grain::Hour => 3600,
             usage_spec::Grain::Day => hermes_core_primitives::time::DAY_SECS,

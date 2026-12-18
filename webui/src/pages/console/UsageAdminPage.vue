@@ -327,9 +327,15 @@ const groupedSeriesHandle = useAsyncData(async (signal) => {
     }),
     signal,
   })
-  return 'group_by' in data ? data.points : []
+  // 后端未返回分组形态(旧版/参数丢失)⇒ 响亮失败:空态不得伪装「区间无用量」。
+  if (!('group_by' in data)) throw new Error('grouped usage series unavailable')
+  return data.points
 })
+/** 成功率视图 = 单值双线;请求数/Token 视图 = 模型维(分组轨唯一数据源) */
+const isGroupedView = computed(() => usageView.value !== 'successRate')
 const trendPoints = computed(() => {
+  // 分组视图不走单值轨(分组失败也不回退,见 groupError 叠加层)
+  if (isGroupedView.value) return []
   const d = timeseriesHandle.data.value
   // 单值轨调用不返回分组形态;防御性收窄(分组点走 groupedSeriesHandle)
   return d && !('group_by' in d) ? d.points : []
@@ -339,10 +345,15 @@ const groupedPoints = computed(() => groupedSeriesHandle.data.value ?? [])
 const trendMetric = computed<ModelMetric>(() => (usageView.value === 'tokens' ? 'total_tokens' : 'calls'))
 /** 令⑨:非成功率视图 = 模型维(前五 + 其它,六对象封顶;图例带图标置图表上方) */
 const modelTrend = computed<ModelTrend | null>(() => {
-  if (usageView.value === 'successRate') return null
-  if (groupedPoints.value.length === 0) return null
+  if (!isGroupedView.value || groupedPoints.value.length === 0) return null
   return buildModelTrend(groupedPoints.value, trendMetric.value)
 })
+const trendLoading = computed(() => (isGroupedView.value
+  ? groupedSeriesHandle.phase.value === 'loading'
+  : timeseriesHandle.phase.value === 'loading'))
+/** 首载失败相(已有旧数据的后台刷新失败沿用静默刷新纪律) */
+const groupError = computed(() => isGroupedView.value && groupedSeriesHandle.phase.value === 'error')
+const trackError = computed(() => !isGroupedView.value && timeseriesHandle.phase.value === 'error')
 
 const hasFilters = computed(() =>
   Boolean(filterModel.value || filterFrom.value || filterTo.value
@@ -585,31 +596,47 @@ function badgeOf(log: CallLogDto) {
       <!-- MENDELEVIUM_V1 D4(令⑦):趋势卡就绪分相(对齐门户 UsageTrendPanel:
            首载骨架与图表同高,零位移)。WO-141 令⑨:分组轨同相。 -->
       <div
-        v-if="timeseriesHandle.phase.value === 'loading' || groupedSeriesHandle.phase.value === 'loading'"
+        v-if="trendLoading"
         class="flex items-center"
         data-testid="admin-usage-trend-skeleton"
       >
         <Skeleton class="h-64 w-full" />
       </div>
       <template v-else>
-        <!-- WO-141 令⑨:模型图例(色点 + 模型图标 + 模型名)置于图表上方 -->
-        <ModelTrendLegend
-          v-if="modelTrend"
-          :items="modelTrend.series.map(s => ({ key: s.key, label: s.modelLabel ?? s.key, color: s.color, model: s.key }))"
-          class="mb-1"
-        />
-        <TrendSeriesLegend
-          v-else-if="TREND_VIEWS[usageView].length > 1"
-          :series="TREND_VIEWS[usageView]"
-          class="mb-1"
-        />
-        <TrendChart
-          :points="trendPoints"
-          :view="usageView"
-          granularity="day"
-          :series="modelTrend?.series"
-          :rows="modelTrend?.rows"
-        />
+        <div class="relative">
+          <!-- WO-141 令⑨:模型图例(色点 + 模型图标 + 模型名,单模型也指名) -->
+          <ModelTrendLegend
+            v-if="isGroupedView && modelTrend"
+            :items="modelTrend.series.map(s => ({ key: s.key, label: s.modelLabel ?? s.key, color: s.color, model: s.key }))"
+            class="mb-1"
+          />
+          <TrendSeriesLegend
+            v-else-if="!isGroupedView && TREND_VIEWS[usageView].length > 1"
+            :series="TREND_VIEWS[usageView]"
+            class="mb-1"
+          />
+          <TrendChart
+            :points="trendPoints"
+            :view="usageView"
+            granularity="day"
+            :series="isGroupedView ? (modelTrend?.series ?? []) : undefined"
+            :rows="isGroupedView ? (modelTrend?.rows ?? []) : undefined"
+          />
+          <!-- 分组失败 = 显式错误叠加(禁止用单值轨伪装成正常图表) -->
+          <div
+            v-if="groupError || trackError"
+            class="absolute inset-0 z-10 flex items-center justify-center text-sm text-muted-foreground"
+            role="alert"
+          >
+            {{ t('common.loadingError') }}
+          </div>
+          <div
+            v-else-if="(isGroupedView && !modelTrend) || (!isGroupedView && trendPoints.length === 0)"
+            class="absolute inset-0 z-10 flex items-center justify-center text-sm text-muted-foreground"
+          >
+            {{ t('usageKpi.empty') }}
+          </div>
+        </div>
       </template>
     </ChartCard>
 

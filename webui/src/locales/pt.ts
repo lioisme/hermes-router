@@ -1160,7 +1160,9 @@ view: 'Ver chave',
     kpiAvgTpm: 'TPM médio',
     hintAvgWindow: 'Média de {days} dias',
     kpiPeakTokens: 'Pico de tokens',
-    // WO-141 令⑨:趋势按模型(前五 + 其它)的「其它」图例词
+    // WO-141 令⑨:趋势按模型(前五 + 其它)的图例词;modelLabel 恒为纯文本,
+    // 此键只作类型必需/i18n 兜底(回退时仍可读,不再显示「请求数」)。
+    seriesModel: 'Modelo',
     seriesOtherModels: 'Outros modelos',
     hintPeakTokens: 'Pico de um dia {n}',
     hintSuccessRate: '{n} chamadas de responsabilidade da plataforma',

@@ -1210,7 +1210,9 @@ view: '查看密钥',
     kpiAvgTpm: '平均 TPM',
     hintAvgWindow: '近 {days} 天平均',
     kpiPeakTokens: '峰值 Token',
-    // WO-141 令⑨:趋势按模型(前五 + 其它)的「其它」图例词
+    // WO-141 令⑨:趋势按模型(前五 + 其它)的图例词;modelLabel 恒为纯文本,
+    // 此键只作类型必需/i18n 兜底(回退时仍可读,不再显示「请求数」)。
+    seriesModel: '模型',
     seriesOtherModels: '其它模型',
     hintPeakTokens: '单日峰值 {n}',
     hintSuccessRate: '平台责任请求 {n}',

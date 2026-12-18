@@ -1191,7 +1191,9 @@ view: 'キーを表示',
     kpiAvgTpm: 'TPM 平均値',
     hintAvgWindow: '直近 {days} 日平均',
     kpiPeakTokens: 'ピークトークン',
-    // WO-141 令⑨:趋势按模型(前五 + 其它)的「其它」图例词
+    // WO-141 令⑨:趋势按模型(前五 + 其它)的图例词;modelLabel 恒为纯文本,
+    // 此键只作类型必需/i18n 兜底(回退时仍可读,不再显示「请求数」)。
+    seriesModel: 'モデル',
     seriesOtherModels: 'その他のモデル',
     hintPeakTokens: '単日ピーク {n}',
     hintSuccessRate: 'プラットフォーム責任リクエスト {n}',

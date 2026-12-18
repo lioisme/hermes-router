@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { parseBucket, pickAxisTicks } from '@/lib/domain/trend'
+import {
+  buildModelTrend,
+  OTHER_MODELS_KEY,
+  parseBucket,
+  pickAxisTicks,
+  topModelNames,
+  type ModelSeriesPoint,
+} from '@/lib/domain/trend'
 import { formatAxisDay, formatAxisHour, localYmd } from '@/lib/format'
+import { t } from '@/locales'
 
 /**
  * LUMEN_V1 D2(业主要求①:趋势板块 X 轴时间重叠显示)。
@@ -87,5 +95,67 @@ describe('pickAxisTicks (LUMEN D2)', () => {
   it('empty-and-non-finite-safe: 空序列 / NaN 桶不炸且不产刻度', () => {
     expect(pickAxisTicks([], dayLabel, 560)).toEqual([])
     expect(pickAxisTicks([Number.NaN], dayLabel, 560)).toEqual([])
+  })
+})
+
+/**
+ * T2:模型维趋势的标签契约 —— 空模型名/`other`/`unknown`/哨兵**绝不**作为
+ * 模型线出现,统一并入「其它」;`modelLabel` 恒可读(模型名或「其它模型」)。
+ */
+describe('model trend labels (T2)', () => {
+  const p = (date: string, model: string, calls: number, total_tokens = 0): ModelSeriesPoint =>
+    ({ date, model, calls, total_tokens })
+
+  it('topModelNames: 空名/哨兵不入前 N,只置 hasOther', () => {
+    const points = [
+      p('2026-01-01', 'gpt-a', 5),
+      p('2026-01-01', 'gpt-b', 3),
+      p('2026-01-01', '', 9),
+      p('2026-01-01', '   ', 9),
+      p('2026-01-01', 'other', 9),
+      p('2026-01-01', 'unknown', 9),
+      p('2026-01-01', OTHER_MODELS_KEY, 9),
+    ]
+    const { top, hasOther } = topModelNames(points, 'calls', 5)
+    expect(top).toEqual(['gpt-a', 'gpt-b'])
+    expect(hasOther).toBe(true)
+    expect(top).not.toContain('')
+    expect(top).not.toContain(OTHER_MODELS_KEY)
+  })
+
+  it('buildModelTrend: 空归因并入「其它」,series label 不再是「请求数」', () => {
+    const points = [
+      p('2026-01-01', 'gpt-a', 2, 20),
+      p('2026-01-01', '', 3, 30),
+      p('2026-01-01', 'unknown', 4, 40),
+    ]
+    const trend = buildModelTrend(points, 'calls')
+    expect(trend.series.map(s => s.key)).toEqual(['gpt-a', OTHER_MODELS_KEY])
+    const other = trend.series[1]!
+    expect(other.modelLabel).toBe(t('usageKpi.seriesOtherModels'))
+    // label 是 i18n 兜底键,语义 = 模型(不是「请求数」)
+    expect(other.label).toBe('usageKpi.seriesModel')
+    expect(trend.series.every(s => (s.modelLabel ?? '').trim().length > 0)).toBe(true)
+    // 空名/哨兵的量全部并入「其它」桶(3 + 4),不蒸发
+    const row = trend.rows.find(r => r.bucket === '2026-01-01')!
+    expect(row[OTHER_MODELS_KEY]).toBe(7)
+    expect(row['gpt-a']).toBe(2)
+  })
+
+  it('buildModelTrend: 单模型也产出可读图例名(无空 label)', () => {
+    const trend = buildModelTrend([p('2026-01-01', 'solo-model', 1)], 'calls')
+    expect(trend.series).toHaveLength(1)
+    expect(trend.series[0]!.modelLabel).toBe('solo-model')
+    expect(trend.rows[0]![OTHER_MODELS_KEY]).toBeUndefined()
+  })
+
+  it('buildModelTrend: 非字符串/NaN 模型名与指标不炸(旧载荷防御)', () => {
+    const points = [
+      { date: '2026-01-01', model: undefined, calls: Number.NaN, total_tokens: 0 },
+      p('2026-01-01', 'gpt-a', 2),
+    ] as unknown as ModelSeriesPoint[]
+    const trend = buildModelTrend(points, 'calls')
+    expect(trend.series.map(s => s.key)).toEqual(['gpt-a', OTHER_MODELS_KEY])
+    expect(trend.rows[0]![OTHER_MODELS_KEY]).toBe(0)
   })
 })

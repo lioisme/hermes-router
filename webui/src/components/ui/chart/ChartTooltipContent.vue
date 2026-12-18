@@ -105,7 +105,9 @@ const tooltipLabel = computed(() => {
                 {{ tooltipLabel }}
               </div>
               <span class="break-words text-muted-foreground">
-                {{ itemConfig?.label || value }}
+                <!-- 标签缺失/为空时回落**字段键**(稳定可读);绝不回落数值 ——
+                     数值当标签会把「模型请求数」读成「请求数→请求数」。 -->
+                {{ itemConfig?.label || key }}
               </span>
             </div>
             <!-- HORIZON_V1 D9(TRD-03):`!= null` 判空 —— 0 值照出(缓存命中

@@ -1280,7 +1280,9 @@ impl UsageSpec {
                 "LEFT JOIN channel_credentials cc ON cc.id = r.credential_id",
                 "cc.id",
                 "NULLIF(cc.label, '')",
-                "cc.id",
+                // SeriesCell.key 是 Option<String>:id 列必须显式转文本,
+                // 否则 sqlx 在 INTEGER 列上解 String 直接 ColumnDecode。
+                "CAST(cc.id AS TEXT)",
             ),
             GroupDim::ApiKey => (
                 "ak.id",

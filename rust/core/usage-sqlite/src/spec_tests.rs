@@ -1074,4 +1074,31 @@ mod tests {
             .unwrap();
         assert_eq!(produced.calls, 1, "Produced = 账务腿");
     }
+
+    /// T2 回归:Credential 维的 `SeriesCell.key` 是 `Option<String>`,
+    /// rollup SQL 旧形直出 `cc.id`(INTEGER)⇒ sqlx ColumnDecode。显式 CAST 文本后
+    /// 分组序列必须可解码,且 name/key 两列各就各位。
+    #[tokio::test]
+    async fn grouped_series_credential_key_decodes_as_text() {
+        let (p, _d) = pool().await; // r1..r3 均挂 credential_id=40(label='cred-40')
+        let cells = admin_spec()
+            .grouped_series(
+                &p,
+                GroupDim::Credential,
+                hermes_core_primitives::time::DAY_SECS,
+            )
+            .await
+            .expect("Credential 维分组必须可解码(INTEGER→String 不得 ColumnDecode)");
+        assert!(!cells.is_empty(), "夹具含 credential 行,不得空集");
+        assert!(
+            cells.iter().all(|c| c.key.as_deref() == Some("40")),
+            "key = 凭证 id 的文本形态: {cells:?}"
+        );
+        assert!(
+            cells.iter().all(|c| c.name.as_deref() == Some("cred-40")),
+            "name = 凭证 label: {cells:?}"
+        );
+        let calls: i64 = cells.iter().map(|c| c.calls).sum();
+        assert!(calls > 0, "度量必须随行出参: {cells:?}");
+    }
 }

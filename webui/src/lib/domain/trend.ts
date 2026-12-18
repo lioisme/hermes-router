@@ -263,6 +263,20 @@ export type ModelMetric = 'calls' | 'total_tokens'
 /** 「其它」模型的线键(哨兵;图例以纯文本呈现,图标落站点兜底) */
 export const OTHER_MODELS_KEY = '__other_models__'
 
+/** 后端/历史载荷的哨兵别名(与 `GROUPED_MODEL_OTHER` 同义;绝不作为模型名呈现) */
+const OTHER_MODEL_ALIASES = new Set(['other', 'unknown'])
+
+/**
+ * 模型名 → 图表线键:空串/空白/`other`/`unknown`/哨兵一律归入「其它」。
+ * 后端已做同类归并,这里是**第二道闸**(旧载荷/缓存/直打点位同样不产空 label)。
+ */
+function modelKeyOf(p: ModelSeriesPoint): string {
+  const name = typeof p.model === 'string' ? p.model.trim() : ''
+  if (!name || name.toLowerCase() === OTHER_MODELS_KEY || OTHER_MODEL_ALIASES.has(name.toLowerCase()))
+    return OTHER_MODELS_KEY
+  return name
+}
+
 export interface ModelTrend {
   /** 图表线集(key = 模型名或 [`OTHER_MODELS_KEY`];呈现名走 `modelLabel`) */
   series: TrendSeries[]
@@ -272,7 +286,8 @@ export interface ModelTrend {
 
 /**
  * 窗口内按指标总量降序的前 N 模型 + 是否存在「其它」。
- * 同量按名升序 = 稳定序(切档/刷新图例不跳色)。
+ * 同量按名升序 = 稳定序(切档/刷新图例不跳色);空名/哨兵**恒不入前 N**,
+ * 只置 `hasOther`(其量在 `buildModelTrend` 并入「其它」线)。
  */
 export function topModelNames(
   points: readonly ModelSeriesPoint[],
@@ -280,20 +295,29 @@ export function topModelNames(
   take = 5,
 ): { top: string[], hasOther: boolean } {
   const totals = new Map<string, number>()
+  let hasOther = false
   for (const p of points) {
-    totals.set(p.model, (totals.get(p.model) ?? 0) + Number(p[metric] ?? 0))
+    const name = modelKeyOf(p)
+    if (name === OTHER_MODELS_KEY) {
+      hasOther = true
+      continue
+    }
+    const raw = Number(p[metric] ?? 0)
+    const v = Number.isFinite(raw) ? raw : 0
+    totals.set(name, (totals.get(name) ?? 0) + v)
   }
   const sorted = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   return {
     top: sorted.slice(0, take).map(e => e[0]),
-    hasOther: sorted.length > take,
+    hasOther: hasOther || sorted.length > take,
   }
 }
 
 /**
  * 分组点位 → 图表线集 + 数据行(令⑨:像「全部/输入/输出/缓存」那样把模型
  * 展示在图表上方,前五 + 其它共六对象;色板 = `chartSeriesColor` 单源)。
- * `TrendSeries.label` 类型是 i18n 键,模型名的呈现名走 `modelLabel`(纯文本)。
+ * `TrendSeries.label` 类型是 i18n 键,模型名的呈现名走 `modelLabel`(纯文本,
+ * 恒非空:空名/哨兵已在上游归入「其它」)。
  */
 export function buildModelTrend(
   points: readonly ModelSeriesPoint[],
@@ -308,9 +332,11 @@ export function buildModelTrend(
   )
   const sums = new Map<string, number>()
   for (const p of points) {
-    const key = top.includes(p.model) ? p.model : OTHER_MODELS_KEY
+    const name = modelKeyOf(p)
+    const key = name !== OTHER_MODELS_KEY && top.includes(name) ? name : OTHER_MODELS_KEY
     const k = `${bucketAt(p)}\u0000${key}`
-    sums.set(k, (sums.get(k) ?? 0) + Number(p[metric] ?? 0))
+    const raw = Number(p[metric] ?? 0)
+    sums.set(k, (sums.get(k) ?? 0) + (Number.isFinite(raw) ? raw : 0))
   }
   const rows = buckets.map((b) => {
     const row: Record<string, number | string> & { bucket: string } = { bucket: b }
@@ -318,9 +344,9 @@ export function buildModelTrend(
     return row
   })
   const series: TrendSeries[] = keys.map((k, i) => ({
-    // label 占位(类型必需;TrendChart 呈现优先取 modelLabel 纯文本)
+    // label = i18n 兜底(图例/TrendChart 优先取 modelLabel 纯文本;类型必需)
     key: k,
-    label: 'usageKpi.kpiRequests',
+    label: 'usageKpi.seriesModel',
     modelLabel: k === OTHER_MODELS_KEY ? t('usageKpi.seriesOtherModels') : k,
     color: chartSeriesColor(i),
     value: p => Number((p as unknown as Record<string, number>)[k] ?? 0),

@@ -1979,6 +1979,7 @@ export interface UsageDaily {
   object: 'list'
   granularity: 'day'
   points: UsageDayPoint[]
+  /** 点位**行数**(= points.length),不是 calls/tokens 的度量合计。 */
   total: number
 }
 
@@ -1989,6 +1990,7 @@ export interface UsageSeriesDay {
   object: 'list'
   granularity: 'day'
   points: UsageDayPoint[]
+  /** 点位**行数**(= points.length),不是度量合计。 */
   total: number
 }
 
@@ -1996,10 +1998,14 @@ export interface UsageSeriesHour {
   object: 'list'
   granularity: 'hour'
   points: UsageHourPoint[]
+  /** 点位**行数**(= points.length),不是度量合计。 */
   total: number
 }
 
-/** WO-141 令⑨:group_by=model 的趋势点位(桶 × 模型;Top5+其它聚合在前端) */
+/** WO-141 令⑨:group_by=model 的趋势点位(桶 × 模型;Top5+其它聚合在前端)。
+ * 时间键恰一枚在场:day 轨 = `date`,hour 轨 = `datetime`(服务端按粒度显式
+ * 构造,不做空值占位);`model` 恒非空 —— 空/NULL 归因已由后端归入
+ * `__other_models__` 哨兵。 */
 export interface UsageModelSeriesPoint {
   date?: string
   datetime?: string
@@ -2012,9 +2018,11 @@ export interface UsageModelSeries {
   object: 'list'
   granularity: 'day' | 'hour'
   group_by: 'model'
-  /** 窗口内出现过的模型(Token 总量降序;Top5+其它聚合与图例单源) */
+  /** 直出模型键(Token 总量降序;末位可为 `__other_models__` 哨兵,
+   * 其余模型与空归因已并入该键)。 */
   models: string[]
   points: UsageModelSeriesPoint[]
+  /** 点位**行数**(= buckets × models),不是度量合计。 */
   total: number
 }
 
