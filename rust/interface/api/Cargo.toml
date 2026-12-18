@@ -22,6 +22,7 @@ hermes-router-commerce.workspace = true
 hermes-router-ledger.workspace = true
 hermes-router-oauth.workspace = true
 hermes-core-data.workspace = true
+hermes-router-db.workspace = true
 # NEODYMIUM_V1 ADR-ND-1:路由决策原语与 UsageSink 契约(D-15 核心消费边)
 hermes-core-routing.workspace = true
 # NEODYMIUM_V1 ADR-ND-2:用量账本与统计口径(D-16 核心消费边)

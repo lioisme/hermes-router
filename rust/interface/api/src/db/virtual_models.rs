@@ -889,7 +889,7 @@ pub async fn list_paged(
             ))),
         );
     }
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM virtual_models{}", f.where_sql()),

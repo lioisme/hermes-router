@@ -1326,7 +1326,6 @@ name = "hermes-core-protocol-gemini"
 version = "0.1.0"
 dependencies = [
  "hermes-core-drivers",
- "hermes-core-primitives",
  "serde_json",
 ]
 
@@ -1638,6 +1637,7 @@ dependencies = [
  "email-address-parser",
  "hermes-core-data",
  "hermes-core-primitives",
+ "hermes-router-db",
  "hermes-router-identity-types",
  "hermes-router-mailer",
  "hermes-router-oauth",
@@ -1690,6 +1690,7 @@ dependencies = [
  "hermes-core-pricing",
  "hermes-core-primitives",
  "hermes-router-account",
+ "hermes-router-db",
  "hermes-router-http-auth",
  "hermes-router-ledger",
  "rand 0.8.8",
@@ -1699,6 +1700,16 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "hermes-router-db"
+version = "0.0.3"
+dependencies = [
+ "hermes-core-data",
+ "sqlx",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1803,6 +1814,7 @@ dependencies = [
  "hermes-driver-bundle",
  "hermes-router-account",
  "hermes-router-commerce",
+ "hermes-router-db",
  "hermes-router-driver-bundle",
  "hermes-router-http-auth",
  "hermes-router-iam",
@@ -1894,6 +1906,7 @@ dependencies = [
  "chrono",
  "hermes-core-data",
  "hermes-core-primitives",
+ "hermes-router-db",
  "hex",
  "jsonwebtoken",
  "rand 0.8.8",
@@ -1997,6 +2010,7 @@ dependencies = [
  "hermes-core-primitives",
  "hermes-router-account",
  "hermes-router-commerce",
+ "hermes-router-db",
  "hermes-router-http-auth",
  "hermes-router-iam",
  "hermes-router-invite",
@@ -2093,6 +2107,7 @@ dependencies = [
  "hermes-core-ai-lexicon",
  "hermes-core-data",
  "hermes-core-primitives",
+ "hermes-router-db",
  "parking_lot",
  "serde",
  "serde_json",

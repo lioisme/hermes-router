@@ -50,6 +50,30 @@ fn env_or(name: &str, default: &str) -> String {
         .unwrap_or_else(|| default.to_string())
 }
 
+/// 数据库后端类型(T4 数据库抽象;配置面判定,不新增 `Config` 字段)。
+///
+/// 本期仅 SQLite 可运行;Postgres 的 DSN 能被识别但后端未编译进二进制,
+/// 启动期显式失败(`init_pool`),禁止静默回落 SQLite。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbKind {
+    Sqlite,
+    Postgres,
+}
+
+impl DbKind {
+    /// `DATABASE_URL` 判定:仅 `postgres://` / `postgresql://` 前缀为 Postgres;
+    /// 其余(SQLite 文件路径、`sqlite:` URL、`:memory:`)一律 SQLite。
+    /// 大小写不敏感,前后空白容忍。
+    pub fn from_database_url(url: &str) -> Self {
+        let url = url.trim().to_ascii_lowercase();
+        if url.starts_with("postgres://") || url.starts_with("postgresql://") {
+            Self::Postgres
+        } else {
+            Self::Sqlite
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub bind_addr: String,
@@ -118,6 +142,11 @@ const MASTER_SECRET_FILE: &str = "hermes-router.secret";
 const JWT_SECRET_FILE: &str = "hermes-router.jwt-secret";
 
 impl Config {
+    /// 当前 `DATABASE_URL` 的后端类型(T4;纯判定,不触碰连接)。
+    pub fn db_kind(&self) -> DbKind {
+        DbKind::from_database_url(&self.database_url)
+    }
+
     /// 受信代理解析(PRISM_V1 D8;APOGEE_V1 D5 语义收窄 = 播种源解析):
     /// 原始 CIDR 串 → 解析核 `net::Cidr`。非法条目启动失败(fail-closed,
     /// 同 public_base_url 处置)。旧过渡布尔 `HERMES_ROUTER_TRUST_PROXY` 物理退役。
@@ -609,5 +638,53 @@ mod jwt_secret_tests {
         cfg3.jwt_secret_hex = "explicit".into();
         cfg3.ensure_jwt_secret();
         assert_eq!(cfg3.jwt_secret_hex, "explicit");
+    }
+}
+
+#[cfg(test)]
+mod db_kind_tests {
+    use super::tests_support_config::platform_test_config;
+    use super::DbKind;
+
+    /// T4:URL 判定闭集 —— 文件路径 / sqlite: / :memory: = SQLite;
+    /// postgres:// / postgresql:// = Postgres(大小写与空白容忍)。
+    #[test]
+    fn from_database_url_classifies_backends() {
+        for sqlite in [
+            "hermes-router.db",
+            "/var/lib/hermes/router.db",
+            "sqlite:///tmp/router.db",
+            ":memory:",
+            "file:router.db?mode=rwc",
+        ] {
+            assert_eq!(
+                DbKind::from_database_url(sqlite),
+                DbKind::Sqlite,
+                "`{sqlite}` must classify as SQLite"
+            );
+        }
+        for pg in [
+            "postgres://user:pass@localhost:5432/hermes",
+            "postgresql://user@db.internal/hermes",
+            "  POSTGRES://host/hermes  ",
+        ] {
+            assert_eq!(
+                DbKind::from_database_url(pg),
+                DbKind::Postgres,
+                "`{pg}` must classify as Postgres"
+            );
+        }
+    }
+
+    #[test]
+    fn config_db_kind_follows_database_url() {
+        assert_eq!(
+            platform_test_config("postgresql://u@h/db").db_kind(),
+            DbKind::Postgres
+        );
+        assert_eq!(
+            platform_test_config("hermes-router.db").db_kind(),
+            DbKind::Sqlite
+        );
     }
 }

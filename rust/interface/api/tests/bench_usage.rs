@@ -385,7 +385,7 @@ async fn apogee_usage_perf_budget() {
     );
     let (count_sql, count_filter, _) = detail_explain.count_source();
     eprintln!("[bench] COUNT SQL = {count_sql}");
-    for r in hermes_core_data::bind_filter(
+    for r in hermes_router_db::bind_filter(
         sqlx::query(&format!("EXPLAIN QUERY PLAN {count_sql}")),
         &count_filter,
     )

@@ -16,7 +16,7 @@ use tracing::info;
 
 use sha2::{Digest, Sha256};
 
-use crate::config::Config;
+use crate::config::{Config, DbKind};
 
 /// 当前 schema 基线代次(唯一;恢复校验/部署代次闸单一事实源)。
 /// 基线 `db/schema_baseline.sql` 变更时 +1;存量库由
@@ -401,6 +401,13 @@ pub fn seal_installation(db_path: &str) -> std::io::Result<bool> {
 }
 
 pub async fn init_pool(config: &Config) -> Result<SqlitePool, sqlx::Error> {
+    // T4:Postgres 本期未编译进二进制 —— 显式拒绝,禁止静默回落 SQLite
+    // (PG 后端接入点见 docs/private/audits/DATABASE_ABSTRACTION_V1.md)。
+    if config.db_kind() == DbKind::Postgres {
+        return Err(sqlx::Error::Configuration(
+            "postgres backend is not enabled in this build".into(),
+        ));
+    }
     // 用 filename() 而非 `sqlite://{path}` URL 拼接:Windows 绝对路径
     // 会被 URL 解析吞掉主机/盘符,退化为内存库。
     let options = SqliteConnectOptions::new()
@@ -2045,6 +2052,26 @@ CREATE TABLE wallet_redeem_code_claims (
         assert!(
             err.to_string().contains("drift detected"),
             "指纹漂移必须被守卫拦截:{err}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod backend_guard_tests {
+    use super::*;
+
+    /// T4:Postgres DSN 必须显式失败,禁止静默回落到 SQLite 文件路径。
+    #[tokio::test]
+    async fn postgres_url_is_rejected_explicitly() {
+        let cfg = crate::tests_support::test_config("postgres://user:pass@localhost/hermes");
+        let err = match init_pool(&cfg).await {
+            Ok(_) => panic!("postgres DSN must not obtain a SQLite pool"),
+            Err(e) => e,
+        };
+        assert!(
+            err.to_string()
+                .contains("postgres backend is not enabled in this build"),
+            "unexpected error for postgres DSN: {err}"
         );
     }
 }

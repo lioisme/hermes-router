@@ -31,8 +31,11 @@ edges = [
     "http-auth > identity-types",
     "account > mailer",
     "account > oauth",
+    # T4:SQL 执行助手住宿主 db 适配层(原 hermes-core-data 的 SQLite 面)
+    "account > db",
     # PLUTONIUM_V1 D2：钱包/充值/订阅扣款与复式账本同事务
     "commerce > ledger",
+    "commerce > db",
     # BOHRIUM_V1 D9 步骤1(RT-D4 ADR-D4-1):计价单源外迁 hermes-router-pricing
     # (纯算术 crate;commerce pub use 过渡再导出)。
     # BOHRIUM_V1 D9(RT-D4):计价单源 crate —— 纯算术;唯一内部边 = shared
@@ -75,6 +78,7 @@ edges = [
     "platform-core > ",
     "platform > account",
     "platform > commerce",
+    "platform > db",
     "platform > invite",
     "platform > oauth",
     "platform > mailer",
@@ -90,6 +94,7 @@ edges = [
     "gateway > marketing-drivers",
     "gateway > account",
     "gateway > commerce",
+    "gateway > db",
     "gateway > oauth",
     "gateway > mailer",
     "gateway > iam",
@@ -127,8 +132,12 @@ edges = [
     "ledger > ",
     "mailer > ",
     "oauth > ",
+    "db > ",
+    # db 只依赖 sqlx 与 core-data 中立类型
     "platform-kit > ",
+    "usage-sqlite > db",
     "usage-sqlite > ",
+    "identity-types > db",
     "identity-types > ",
 ]
 

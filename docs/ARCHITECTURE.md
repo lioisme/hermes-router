@@ -13,7 +13,10 @@ current code, not a roadmap.
   writes. One process and one container per database. Every transaction that
   will write starts with `BEGIN IMMEDIATE` (`db_write_discipline.mjs`); archive
   and cascade deletes run in bounded chunks so the single writer is not held
-  for a whole table pass.
+  for a whole table pass. SQLite execution helpers live in the host
+  `hermes-router-db` adapter; `hermes-core-data` keeps only dialect-neutral row
+  and page types. A PostgreSQL DSN is recognized but its backend is not enabled
+  in this build (`sqlite_boundary.mjs` is a ratchet against new coupling).
 - Frontend: the Vue build in `webui/dist` is embedded with `rust-embed` at
   compile time. `STATIC_DIR` can override it at runtime with a filesystem
   directory.

@@ -2,6 +2,8 @@
 //! = foundation 套件,本命名空间维持调用点形态 —— 网关 db/mod.rs 同范式)。
 
 pub mod client_whitelist;
+// T4:方言原语(占位符/时钟/UPSERT 纯函数;PostgreSQL Phase 2 接入点)
+pub mod dialect;
 /// 数据库句柄抽象别名:未来 PostgreSQL 适配只改此处;端口 trait 与上层
 /// 签名不出现 SQLite 类型名(边界门禁 `scripts/validation/sqlite_boundary.mjs`)。
 pub type DbPool = sqlx::SqlitePool;
