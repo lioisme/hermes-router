@@ -80,7 +80,7 @@ async fn seed_row(
 async fn outbox_admin_surface_lists_filters_and_never_leaks_payload() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let (_, body) = req(
         &state,
         "POST",
@@ -241,7 +241,7 @@ async fn outbox_admin_surface_lists_filters_and_never_leaks_payload() {
 async fn purge_removes_only_terminal_rows_outside_the_retention_window() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let (_, reg) = req(
         &state,
         "POST",

@@ -13,7 +13,10 @@ current code, not a roadmap.
   writes. One process and one container per database. Every transaction that
   will write starts with `BEGIN IMMEDIATE` (`db_write_discipline.mjs`); archive
   and cascade deletes run in bounded chunks so the single writer is not held
-  for a whole table pass.
+  for a whole table pass. SQLite execution helpers live in the host
+  `hermes-router-db` adapter; `hermes-core-data` keeps only dialect-neutral row
+  and page types. A PostgreSQL DSN is recognized but its backend is not enabled
+  in this build (`sqlite_boundary.mjs` is a ratchet against new coupling).
 - Frontend: the Vue build in `webui/dist` is embedded with `rust-embed` at
   compile time. `STATIC_DIR` can override it at runtime with a filesystem
   directory.
@@ -38,7 +41,7 @@ The host workspace has 24 members:
 | Assembly | `assembly/bootstrap` |
 | Kit | `platform-kit` |
 
-The public `hermes-driver` repository contributes 18 vendor crates through
+The public `hermes-driver` repository contributes 17 vendor crates through
 `hermes-driver-bundle`; it is pinned separately by
 `.github/hermes-driver-revision`.
 
@@ -57,7 +60,7 @@ pinned by `.github/hermes-core-revision`.
 2. Resolve the master key and JWT signing key.
 3. Complete any pending restore takeover.
 4. Run the data-fork guard.
-5. Verify `PRAGMA user_version` equals `SCHEMA_GENERATION` (34).
+5. Verify `PRAGMA user_version` equals `SCHEMA_GENERATION` (35).
 6. Open the SQLite pool and seal the installation marker.
 7. Rebuild the error-contract registry.
 8. Ensure the ledger system categories and record administrator policy.
@@ -118,7 +121,7 @@ policy. See [CORE_BOUNDARY.md](CORE_BOUNDARY.md).
 ## Persistence
 
 The schema baseline is `rust/db/schema_baseline.sql`; the generation constant is
-`SCHEMA_GENERATION = 34` in `rust/interface/api/src/db_init.rs`. An empty
+`SCHEMA_GENERATION = 35` in `rust/interface/api/src/db_init.rs`. An empty
 database is initialized from the baseline and seeds. An existing database must
 match the generation exactly; upgrade SQL is applied only through the migration
 command. Generations 30→31 (promotion tables: gifts, tasks, activities, gift

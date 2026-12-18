@@ -67,7 +67,7 @@ async fn setup() -> (
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
     // custom(委托脚手架,mock 上游)
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let admin = users::register_auto(&pool, "fermium-admin", Some("fermium@x.com"), "h")
         .await
         .unwrap();

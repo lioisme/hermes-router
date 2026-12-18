@@ -102,6 +102,12 @@ impl OAuthProvider for MockProvider {
         "read:user"
     }
 
+    /// 2026-12-18:让绑定/登录回调真实走 `oauth_binding_tokens` 落库路径
+    /// (旧测试声明位缺省 false,整条持久化路径是 no-op)。
+    fn persists_access_token(&self) -> bool {
+        true
+    }
+
     /// FORGE_V1 D10:mock 声明 created_at 路径(年龄门禁生效前提)
     fn declares_created_at(&self) -> bool {
         true
@@ -138,7 +144,7 @@ impl OAuthProvider for MockProvider {
         code: &str,
         _redirect_uri: Option<&str>,
         _pkce_verifier: Option<&str>,
-    ) -> Result<String, OAuthError> {
+    ) -> Result<hermes_router_oauth::OAuthToken, OAuthError> {
         if self.state.fail_exchange.load(Ordering::SeqCst) {
             return Err(OAuthError::Exchange("mock upstream down".into()));
         }
@@ -146,7 +152,27 @@ impl OAuthProvider for MockProvider {
         if !used.insert(code.to_string()) {
             return Err(OAuthError::Exchange("code reused".into()));
         }
-        Ok("tok-1".into())
+        Ok(hermes_router_oauth::OAuthToken {
+            access_token: "tok-1".into(),
+            refresh_token: Some("refresh-1".into()),
+            expires_in: Some(3600),
+            scope: Some("read:user".into()),
+        })
+    }
+
+    /// 刷新腿:轮换 access + refresh,供领取路径无感续期测试。
+    async fn refresh(
+        &self,
+        _http: &reqwest::Client,
+        _creds: &ProviderCredentials,
+        _refresh_token: &str,
+    ) -> Result<hermes_router_oauth::OAuthToken, OAuthError> {
+        Ok(hermes_router_oauth::OAuthToken {
+            access_token: "tok-2".into(),
+            refresh_token: Some("refresh-2".into()),
+            expires_in: Some(3600),
+            scope: Some("read:user".into()),
+        })
     }
 
     async fn profile(
@@ -266,7 +292,7 @@ async fn app_with_mock() -> (
 ) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg.clone(), "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg.clone(), "http://127.0.0.1:1".into()).await;
     // root 管理员 + alice 普通用户(绑定/守卫用例数据)
     let admin = users::register_auto(&pool, "root", Some("root@x.com"), "h")
         .await
@@ -1328,6 +1354,17 @@ async fn oauth_link_bind_unbind_guards() {
     .await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["linked"], json!(true));
+    // 2026-12-18:绑定回调必须真实落库完整 token 快照(access/refresh/expiry/账号),
+    // 而不是「UI 说绑定成功、领取时 409」。
+    let secret = state.platform.master_secret.read().clone();
+    let stored = hermes_router_oauth::binding_token::load(&pool, &uid, "mock", &secret)
+        .await
+        .unwrap()
+        .expect("binding token persisted");
+    assert_eq!(stored.access_token, "tok-1");
+    assert_eq!(stored.refresh_token.as_deref(), Some("refresh-1"));
+    assert_eq!(stored.provider_account_id, "99");
+    assert!(stored.expires_at.is_some());
     // 身份列表可见
     let (status, body, _) = req(
         &state,
@@ -1770,7 +1807,9 @@ async fn oauth_redirect_uri_adopts_forwards_from_trusted_proxy() {
     let mut cfg = test_config(&pool_path(&dir));
     cfg.trusted_proxies = vec!["0.0.0.0/0".into(), "::/0".into()];
     let (_, registry) = mock_registry(&cfg);
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).with_oauth(Arc::new(registry));
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into())
+        .await
+        .with_oauth(Arc::new(registry));
     let (status, body, cookies) = req_derive(
         &state,
         &[
@@ -1802,7 +1841,9 @@ async fn oauth_public_base_url_locks_derivation() {
     let mut cfg = test_config(&pool_path(&dir));
     cfg.public_base_url = Some("https://locked.example".into());
     let (_, registry) = mock_registry(&cfg);
-    let state = build_state(pool, cfg, "http://127.0.0.1:1".into()).with_oauth(Arc::new(registry));
+    let state = build_state(pool, cfg, "http://127.0.0.1:1".into())
+        .await
+        .with_oauth(Arc::new(registry));
     let (status, body, _) = req_derive(&state, &[("host", "other.example".into())], None).await;
     assert_eq!(status, 200, "{body}");
     assert!(

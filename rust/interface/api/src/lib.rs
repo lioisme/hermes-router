@@ -186,6 +186,11 @@ pub struct BusinessState {
     /// 平台半边权威 reload,业务半边只读消费)。
     pub gateway_settings:
         Arc<arc_swap::ArcSwap<hermes_router_platform::db::settings::GatewaySnapshot>>,
+    /// 匿名公开配置缓存(与 PlatformState 同一实例;ingress/OAuth 写后失效)。
+    pub public_config: Arc<hermes_router_platform::cache::TtlCache<serde_json::Value>>,
+    /// 身份域 OAuth 注册表(绑定令牌续期;与 PlatformState 同一实例)。
+    // owner: Shared(身份域凭据快照)
+    pub oauth: Arc<hermes_router_oauth::OAuthRegistry>,
     // owner: Shared(进程配置)
     pub config: Config,
     // owner: Shared(四密文域共享)
@@ -239,6 +244,8 @@ impl axum::extract::FromRef<AppState> for BusinessState {
     fn from_ref(app: &AppState) -> Self {
         BusinessState {
             gateway_settings: app.business.gateway_settings.clone(),
+            public_config: app.business.public_config.clone(),
+            oauth: app.business.oauth.clone(),
             pool: app.business.pool.clone(),
             config: app.business.config.clone(),
             master_secret: app.business.master_secret.clone(),
@@ -329,6 +336,9 @@ impl AppState {
         let gateway_settings = std::sync::Arc::new(arc_swap::ArcSwap::from_pointee(
             crate::db::settings::GatewaySnapshot::fallback(),
         ));
+        let public_config = std::sync::Arc::new(hermes_router_platform::cache::TtlCache::new(
+            std::time::Duration::from_secs(60),
+        ));
         let invoker = Arc::new(ModelInvoker::with_decision_sink(
             pool.clone(),
             registry.clone(),
@@ -407,6 +417,7 @@ impl AppState {
                 config: config.clone(),
                 boot,
                 gateway_settings: std::sync::Arc::clone(&gateway_settings),
+                public_config: std::sync::Arc::clone(&public_config),
                 master_secret: master_secret.clone(),
                 jwt: jwt_service,
                 mailer,
@@ -414,7 +425,7 @@ impl AppState {
                 template_overlay,
                 auth: auth.clone(),
                 metrics: metrics.clone(),
-                oauth,
+                oauth: std::sync::Arc::clone(&oauth),
                 oauth_port,
                 http: http.clone(),
                 // PALLADIUM_V1 D10b:与 flows 同层的进程内态(身份域 OAuth 在途 state)
@@ -449,6 +460,8 @@ impl AppState {
             },
             business: BusinessState {
                 gateway_settings: std::sync::Arc::clone(&gateway_settings),
+                public_config: std::sync::Arc::clone(&public_config),
+                oauth: std::sync::Arc::clone(&oauth),
                 pool,
                 config,
                 master_secret,
@@ -1049,13 +1062,28 @@ pub fn build_app(state: AppState) -> Router {
     // 外层 = 无状态全局层链(body 上限/安全头/request-id/trace)。
     app.layer(DefaultBodyLimit::max(api_body_limit))
         .layer(axum::middleware::from_fn(web::security_headers))
-        // TUNGSTEN_V1 D11:标准 request-id 层(后插 = 外层;Set 在请求路先生成,
-        // Propagate 在响应路回传 —— tower-http ServiceBuilder 同序)
+        // 顺序:Set 最外层先生成/透传 request-id ⇒ Trace 的 span 可携带它;
+        // Propagate 在响应路回传同一值。此前 Trace 在 Set 之外,日志与
+        // `call_logs.request_id` 无法直接 join。
+        .layer(
+            TraceLayer::new_for_http().make_span_with(|request: &Request| {
+                let request_id = request
+                    .headers()
+                    .get("x-request-id")
+                    .and_then(|value| value.to_str().ok())
+                    .unwrap_or("-");
+                tracing::info_span!(
+                    "http",
+                    method = %request.method(),
+                    uri = %request.uri(),
+                    request_id = %request_id,
+                )
+            }),
+        )
         .layer(tower_http::request_id::PropagateRequestIdLayer::x_request_id())
         .layer(tower_http::request_id::SetRequestIdLayer::x_request_id(
             tower_http::request_id::MakeRequestUuid,
         ))
-        .layer(TraceLayer::new_for_http())
 }
 
 /// CRAFT_V1 D11:`GET /public/config` —— 登录前可读的展示型配置。
@@ -1071,6 +1099,15 @@ pub fn build_app(state: AppState) -> Router {
 async fn public_config_handler(
     State(state): State<PlatformState>,
 ) -> Result<axum::Json<serde_json::Value>, GatewayError> {
+    // 60s TTL + 单飞:匿名面在 TTL 内零 DB;过期后一次重建,其余等同一份结果。
+    let value = state
+        .public_config
+        .get_or_build(|| public_config_payload(&state))
+        .await?;
+    Ok(axum::Json(value))
+}
+
+async fn public_config_payload(state: &PlatformState) -> Result<serde_json::Value, GatewayError> {
     let brand_name = db::settings::brand_name(&state.pool).await?;
     // IRIDIUM D5(业主要求⑤):品牌色匿名面下发(与品牌名同纪律 —— 无代码兜底,
     // 预置行不可读即 500 `config_unavailable`)。空串 = 未设置 ⇒ 前端用 CSS 出厂色。
@@ -1252,7 +1289,7 @@ async fn public_config_handler(
             serde_json::json!(settings_degraded),
         );
     }
-    Ok(axum::Json(payload))
+    Ok(payload)
 }
 
 /// /v1/* 未实现端点:OpenAI 官方 "Unrecognized request URL" 信封。

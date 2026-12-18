@@ -45,7 +45,7 @@ async fn req(
 async fn admin_state() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // FERRUM_V1 D3(ADR-FR-03):vendor 名表退役 —— 夹具不再需要驱动目录同步。
     let user =
         hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "hash")
@@ -61,7 +61,7 @@ async fn admin_state() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String
 async fn reveal_returns_plaintext_and_enforces_ownership() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let u = hermes_router_gateway::db::users::register_auto(&pool, "keyer", Some("k@x.com"), "h")
         .await
         .unwrap();
@@ -127,7 +127,7 @@ async fn key_creation_and_reveal_without_master_secret_are_fail_closed() {
     let (pool, _dir) = setup_db().await;
     let mut cfg = test_config(&pool_path(&_dir));
     cfg.channel_secret = String::new(); // 主密钥未配置
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let u = hermes_router_gateway::db::users::register_auto(&pool, "keyer", Some("k@x.com"), "h")
         .await
         .unwrap();
@@ -151,7 +151,7 @@ async fn key_creation_and_reveal_without_master_secret_are_fail_closed() {
 
     // 回看 fail-closed:已有密文行 + 空主密钥 → 503(解密不可达)
     let real_cfg = test_config(&pool_path(&_dir));
-    let state2 = build_state(pool.clone(), real_cfg, String::new());
+    let state2 = build_state(pool.clone(), real_cfg, String::new()).await;
     let (status, created) = req(
         &state2,
         "POST",
@@ -167,7 +167,7 @@ async fn key_creation_and_reveal_without_master_secret_are_fail_closed() {
     let state3 = {
         let mut cfg3 = empty_cfg;
         cfg3.channel_secret = String::new();
-        build_state(pool, cfg3, String::new())
+        build_state(pool, cfg3, String::new()).await
     };
     let (status, body) = req(
         &state3,
@@ -414,7 +414,7 @@ async fn images_generations_end_to_end_bills_by_tokens() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let jwt = access_token(&state, &seed.user_id);
     // CALIBER_V1 D6:按张计价退役,计费 = 统一 token 公式(基准价 10/30/2 USD/1M)
     let _ = &seed;
@@ -493,7 +493,7 @@ async fn zero_priced_model_allows_images_and_bills_zero() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let jwt = access_token(&state, &seed.user_id);
     // RECTIFY_V2 D1:三价全零(免费)→ images 放行,cost 记 0
     let vm_row =
@@ -548,7 +548,7 @@ async fn usage_logs_upstream_endpoint_visible_on_both_surfaces() {
             .unwrap();
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let admin_jwt = access_token(&state, &root.id);
     let jwt = access_token(&state, &seed.user_id);
     let (status, body) = req(
@@ -590,7 +590,7 @@ async fn usage_reports_daily_summary_timeseries() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let jwt = access_token(&state, &seed.user_id);
     // 2 次 chat + 1 次 images(GRANITE_V1 D1:均按 token 计费计量)
     for _ in 0..2 {
@@ -829,7 +829,7 @@ async fn channel_key_reveal_admin_only() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // alice 首注册即 admin
     let admin_jwt = access_token(&state, &seed.user_id);
 
@@ -913,7 +913,7 @@ async fn channel_key_reveal_admin_only() {
 async fn provider_drivers_catalog_only() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let u = hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "h")
         .await
         .unwrap();

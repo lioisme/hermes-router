@@ -27,7 +27,7 @@ through relative path dependencies pinned by
 | `protocol-openai-completions` | Chat Completions codecs, SSE translation and egress scaffolding |
 | `protocol-openai-responses` | Responses codecs and stream translation |
 | `protocol-anthropic-messages` | Anthropic Messages codecs, stream translation and `count_tokens` |
-| `protocol-gemini` | Gemini `generateContent` contract and internal wire; does not register a provider |
+| `protocol-gemini` | Gemini public `generateContent` contract; does not register a provider |
 | `driver-support` | Shared vendor driver base (`VendorDriver`/`VendorSpec`); does not submit a driver registration |
 | `kit` | Single import facade re-exporting the other core crates |
 
@@ -66,6 +66,14 @@ The host owns:
 
 Business vocabulary stays out of the core. A driver manifest names its provider
 and endpoints; the core only defines the field types and mechanical behavior.
+
+The same line applies to provider fingerprints and private wire formats: the
+framework owns generic contracts, while fingerprint headers, private envelopes
+and self-managed transports live in driver crates. A driver that builds its own
+TLS or listener declares `TransportProfile.custom_egress = true`; the
+driver-repository boundary gate allows the transport symbols only after that
+declaration and still rejects host dependencies and unmarked global listeners.
+Core protocol crates therefore carry no vendor-specific internal wire.
 
 ## Dependency direction
 

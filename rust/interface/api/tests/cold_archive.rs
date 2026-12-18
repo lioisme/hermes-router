@@ -368,7 +368,7 @@ async fn archive_management_lists_downloads_and_deletes_safely() {
 
     let (pool, dir) = common::setup_db().await;
     let cfg = common::test_config(&common::pool_path(&dir));
-    let state = common::build_state(pool.clone(), cfg, String::new());
+    let state = common::build_state(pool.clone(), cfg, String::new()).await;
     let root =
         hermes_router_gateway::db::users::register_auto(&pool, "arc-admin", Some("arc@x.com"), "h")
             .await
@@ -492,7 +492,7 @@ async fn archive_thresholds_are_writable_via_settings_patch() {
 
     let (pool, dir) = common::setup_db().await;
     let cfg = common::test_config(&common::pool_path(&dir));
-    let state = common::build_state(pool.clone(), cfg, String::new());
+    let state = common::build_state(pool.clone(), cfg, String::new()).await;
     let root =
         hermes_router_gateway::db::users::register_auto(&pool, "set-admin", Some("set@x.com"), "h")
             .await

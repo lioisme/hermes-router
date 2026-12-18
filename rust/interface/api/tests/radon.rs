@@ -57,7 +57,7 @@ async fn setup() -> (
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let admin = users::register_auto(&pool, "radon-admin", Some("radon@x.com"), "h")
         .await
         .unwrap();
@@ -1257,7 +1257,7 @@ async fn nobelium_instance_creation_does_not_seed_without_snapshot() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
     // custom 驱动 = 用户自带上游,零内置(如实空集)
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let admin = users::register_auto(&pool, "californium-admin", Some("californium@x.com"), "h")
         .await
         .unwrap();

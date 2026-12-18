@@ -66,7 +66,7 @@ struct ListQuery {
 
 async fn page_params(app: &PlatformState, q: &ListQuery) -> Result<(i64, i64, i64), GatewayError> {
     let page = hermes_core_data::clamp_page_depth(q.page.unwrap_or(1));
-    let page_size = crate::db::settings::clamp_page_size(&app.pool, q.page_size).await?;
+    let page_size = app.gateway_settings.load().clamp_page_size(q.page_size);
     Ok((page, page_size, (page - 1) * page_size))
 }
 

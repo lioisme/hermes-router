@@ -88,7 +88,7 @@ async fn success_row_carries_http_200() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -108,7 +108,7 @@ async fn unauthorized_row_carries_frame_code_401() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let _seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
 
     // 无 token = 401(平台自产错误帧;该腿在鉴权闸拒绝,不产生调用记录行 ——
@@ -126,7 +126,7 @@ async fn upstream_5xx_row_carries_transparent_frame_code() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -153,7 +153,7 @@ async fn stream_break_row_keeps_200_with_error_status() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::StreamBreak).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -191,7 +191,7 @@ async fn user_scope_whitelists_http_status_only() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -227,7 +227,7 @@ async fn admin_scope_carries_full_row() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Fail).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let admin = access_token(&state, &seed.user_id);
 
@@ -260,7 +260,7 @@ async fn idempotent_replay_preserves_http_status() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 

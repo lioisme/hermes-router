@@ -11,6 +11,7 @@ hermes-core-primitives.workspace = true
 # UNHEXQUADIUM_V1 TH-WP-06:client/modelvendor/envelope 迁 ai-lexicon 后改指。
 hermes-core-ai-lexicon.workspace = true
 hermes-core-data.workspace = true
+hermes-router-db.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -61,6 +61,8 @@ node scripts/validation/filter_row_budget.mjs .
 node scripts/validation/driver_genericity.mjs .
 node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
+node scripts/validation/spelling.mjs .
+node scripts/validation/sqlite_boundary.mjs .
 node scripts/lobe_assets.mjs --check
 node tools/boundary/check.mjs
 node tools/boundary/check_metadata.mjs

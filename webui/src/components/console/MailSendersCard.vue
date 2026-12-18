@@ -138,7 +138,7 @@ function openEdit(s: MailSenderDto) {
     host: s.host,
     port: s.port,
     username: s.username,
-    // UNTRIHEXIUM_V1 令④(2026-11-19,改判 DARMSTADIUM Q-1「开卡不并行 reveal」):
+    // UNTRIHEXIUM_V1 令④(2026-11-19,改判 DARMSTADTIUM Q-1「开卡不并行 reveal」):
     // 编辑打开即自动 reveal 预填(掩码呈现,眼睛切换明文;禁留空+额外按钮后才填入)
     password: '',
     from_address: s.from_address,

@@ -60,7 +60,7 @@ async fn app() -> (
 ) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let admin = users::register_auto(&pool, "lc-mint-root", Some("root@x.com"), "h")
         .await
         .unwrap();

@@ -75,7 +75,7 @@ async fn raw_req(
 async fn setup() -> (AppState, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();

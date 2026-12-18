@@ -18,10 +18,10 @@ use serde_json::json;
 use tower::ServiceExt;
 
 /// 受信 127.0.0.0/8 的应用状态(其余对端不受信)。
-fn trusted_state(pool: sqlx::SqlitePool, cfg: Config) -> AppState {
+async fn trusted_state(pool: sqlx::SqlitePool, cfg: Config) -> AppState {
     let mut cfg = cfg;
     cfg.trusted_proxies = vec!["127.0.0.0/8".into()];
-    build_state(pool, cfg, String::new())
+    build_state(pool, cfg, String::new()).await
 }
 
 /// 错密码登录一次(触发 `login_failed` auth_event),回读最新事件 ip 落库值。
@@ -69,7 +69,7 @@ async fn login_ip(
 #[tokio::test]
 async fn meitnerium_best_available_recording() {
     let (pool, _dir) = setup_db().await;
-    let state = trusted_state(pool.clone(), test_config(&pool_path(&_dir)));
+    let state = trusted_state(pool.clone(), test_config(&pool_path(&_dir))).await;
     // D9 改判:对端受信(127.0.0.1)但无转发头 ⇒ 记对端地址(best-available;
     // unknown 语义废除 —— 代理/网关地址的归因价值恒高于 unknown)
     assert_eq!(login_ip(&state, "mu1", "127.0.0.1", &[]).await, "127.0.0.1");
@@ -100,7 +100,7 @@ async fn meitnerium_best_available_recording() {
 #[tokio::test]
 async fn meitnerium_cf_header_adopted_only_when_trusted() {
     let (pool, _dir) = setup_db().await;
-    let state = trusted_state(pool.clone(), test_config(&pool_path(&_dir)));
+    let state = trusted_state(pool.clone(), test_config(&pool_path(&_dir))).await;
     // M10:CF-Connecting-IP 受信采纳
     assert_eq!(
         login_ip(
@@ -139,7 +139,7 @@ async fn meitnerium_cf_header_adopted_only_when_trusted() {
 #[tokio::test]
 async fn meitnerium_mapped_v6_canonicalized_end_to_end() {
     let (pool, _dir) = setup_db().await;
-    let state = trusted_state(pool.clone(), test_config(&pool_path(&_dir)));
+    let state = trusted_state(pool.clone(), test_config(&pool_path(&_dir))).await;
     // M11:`::ffff:127.0.0.1` 对端规范化后命中受信 127.0.0.1 ⇒ 进转发头链
     assert_eq!(
         login_ip(
@@ -161,7 +161,7 @@ async fn meitnerium_mapped_v6_canonicalized_end_to_end() {
 #[tokio::test]
 async fn meitnerium_forged_xff_ignored_and_private_direct_is_real() {
     let (pool, _dir) = setup_db().await;
-    let state = trusted_state(pool.clone(), test_config(&pool_path(&_dir)));
+    let state = trusted_state(pool.clone(), test_config(&pool_path(&_dir))).await;
     // 直连不受信:伪造 XFF 链无效果
     assert_eq!(
         login_ip(

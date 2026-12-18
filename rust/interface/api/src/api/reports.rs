@@ -406,10 +406,51 @@ pub fn series_payload(
     json!({ "object": "list", "granularity": granularity, "points": points, "total": total })
 }
 
+/// 分组趋势的「其它/未归因」哨兵(与前端 `OTHER_MODELS_KEY` 同值)。
+/// rollup `virtual_model_id=0`(未归因/模型已删)的 LEFT JOIN NULL、空串与
+/// 字面 `other`/`unknown` 一律归入本键 —— 线上不再出现空 label。
+pub const GROUPED_MODEL_OTHER: &str = "__other_models__";
+
+/// 分组趋势直出的真实模型上限(其余并入「其它」;前端只呈现 Top5+其它)。
+pub const MAX_GROUPED_MODELS: usize = 64;
+
+/// 桶×模型点数硬顶:模型上限按桶数反比收敛,但至少保留 Top5+其它六条线
+/// (桶数本身由 `ensure_bucket_budget` 在 handler 侧 fail-closed 收敛)。
+pub const MAX_GROUPED_POINTS: usize = 12_000;
+
+/// 模型名 → 稳定分组键(空/NULL/哨兵别名 → 其它;其余去首尾空白)。
+fn grouped_model_key(name: Option<&str>) -> &str {
+    let Some(name) = name.map(str::trim).filter(|s| !s.is_empty()) else {
+        return GROUPED_MODEL_OTHER;
+    };
+    if name.eq_ignore_ascii_case("other")
+        || name.eq_ignore_ascii_case("unknown")
+        || name.eq_ignore_ascii_case(GROUPED_MODEL_OTHER)
+    {
+        GROUPED_MODEL_OTHER
+    } else {
+        name
+    }
+}
+
+/// 趋势分组维闭集(当前仅 `model`):越集一律 400,与 summary 的
+/// `invalid_usage_group_by` 同码 —— 静默忽略分组参数 = 图表伪装单值轨。
+pub fn timeseries_group_by(raw: Option<&str>) -> Result<Option<&str>, GatewayError> {
+    match raw {
+        None => Ok(None),
+        Some("model") => Ok(Some("model")),
+        Some(_) => {
+            Err(GatewayError::bad_request("group_by must be model")
+                .with_code("invalid_usage_group_by"))
+        }
+    }
+}
+
 /// WO-141 令⑨:按模型分组的时序载荷(`group_by=model`,趋势图 Top5+其它单源)。
-/// 点位 = 期望桶 × 窗口内出现过的模型(缺失 (桶,模型) 补零,时间轴与单值轨同律
-/// 连续);模型清单按窗口 Token 总量降序随信封出参,前端 Top5+其它聚合与
-/// 图例(带模型图标)单源取此,不再各算一遍。
+/// 点位 = 期望桶 × 直出模型键(缺失 (桶,模型) 补零,时间轴与单值轨同律连续);
+/// 真实模型按窗口 Token 总量降序、哨兵恒末位;超出 [`MAX_GROUPED_MODELS`] 的
+/// 模型与空/NULL 归因同入 [`GROUPED_MODEL_OTHER`]。`total` = 点位**行数**
+/// (桶×模型),不是度量合计。
 pub fn series_payload_grouped(
     cells: Vec<usage_spec::SeriesCell>,
     range: &Range,
@@ -420,41 +461,61 @@ pub fn series_payload_grouped(
     } else {
         Grain::Day
     };
-    // 窗口内出现过的模型(稳定序:Token 总量降序,同量按名升序)
-    let mut totals: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    // ① 规范化模型键(空/哨兵别名 → 其它)后按 Token 总量排序(同量按名升序)
+    let mut totals: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
     for c in &cells {
-        let name = c.name.clone().unwrap_or_default();
-        *totals.entry(name).or_insert(0) += c.total_tokens;
+        *totals
+            .entry(grouped_model_key(c.name.as_deref()))
+            .or_insert(0) += c.total_tokens;
     }
-    let mut models: Vec<String> = totals.keys().cloned().collect();
-    models.sort_by(|a, b| totals[b].cmp(&totals[a]).then_with(|| a.cmp(b)));
-    let by_key: std::collections::HashMap<(String, String), &usage_spec::SeriesCell> = cells
+    let mut ranked: Vec<&str> = totals.keys().copied().collect();
+    ranked.sort_by(|a, b| totals[*b].cmp(&totals[*a]).then_with(|| a.cmp(b)));
+
+    // ② 模型上限:预算按桶数反比收敛 ⇒ Top N 真实模型 + 「其它」共至多 N+1 条线
+    let buckets = expected_buckets(range, granularity);
+    let real_cap = (MAX_GROUPED_POINTS / buckets.len().max(1))
+        .saturating_sub(1)
+        .clamp(5, MAX_GROUPED_MODELS);
+    let real: Vec<&str> = ranked
         .iter()
-        .map(|c| {
-            (
-                (
-                    format_bucket(c.bucket_idx, grain, &range.tz),
-                    c.name.clone().unwrap_or_default(),
-                ),
-                c,
-            )
-        })
+        .copied()
+        .filter(|m| *m != GROUPED_MODEL_OTHER)
         .collect();
-    let mut points: Vec<Value> = Vec::new();
-    for bucket in expected_buckets(range, granularity) {
-        for m in &models {
-            let cell = by_key.get(&(bucket.clone(), m.clone()));
-            let mut v = json!({
-                "model": m,
-                "calls": cell.map(|c| c.calls).unwrap_or(0),
-                "total_tokens": cell.map(|c| c.total_tokens).unwrap_or(0),
-            });
-            if granularity == "hour" {
-                v["datetime"] = json!(bucket);
+    let top: Vec<&str> = real.iter().copied().take(real_cap).collect();
+    let has_other = real.len() > top.len() || ranked.contains(&GROUPED_MODEL_OTHER);
+    let keys: Vec<&str> = top
+        .iter()
+        .copied()
+        .chain(has_other.then_some(GROUPED_MODEL_OTHER))
+        .collect();
+
+    // ③ (桶,键) 聚合:未入 Top 的真实模型与空名/哨兵同归「其它」
+    let mut sums: std::collections::HashMap<(String, &str), (i64, i64)> =
+        std::collections::HashMap::new();
+    for c in &cells {
+        let name = grouped_model_key(c.name.as_deref());
+        let key = if top.contains(&name) {
+            name
+        } else {
+            GROUPED_MODEL_OTHER
+        };
+        let e = sums
+            .entry((format_bucket(c.bucket_idx, grain, &range.tz), key))
+            .or_default();
+        e.0 += c.calls;
+        e.1 += c.total_tokens;
+    }
+
+    // ④ 期望桶 × 键零填充(显式列面:day 只出 `date` / hour 只出 `datetime`)
+    let mut points: Vec<Value> = Vec::with_capacity(buckets.len() * keys.len());
+    for bucket in &buckets {
+        for m in &keys {
+            let (calls, total_tokens) = sums.get(&(bucket.clone(), *m)).copied().unwrap_or((0, 0));
+            points.push(if granularity == "hour" {
+                json!({ "datetime": bucket, "model": m, "calls": calls, "total_tokens": total_tokens })
             } else {
-                v["date"] = json!(bucket);
-            }
-            points.push(v);
+                json!({ "date": bucket, "model": m, "calls": calls, "total_tokens": total_tokens })
+            });
         }
     }
     let total = points.len();
@@ -462,7 +523,7 @@ pub fn series_payload_grouped(
         "object": "list",
         "granularity": granularity,
         "group_by": "model",
-        "models": models,
+        "models": keys,
         "points": points,
         "total": total,
     })

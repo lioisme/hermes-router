@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
-// 本仓 12 家顶级驱动住 rust/drivers/vendors/<name>。
+// 本仓顶级驱动住 rust/drivers/vendors/<name>(集合由 driver_set 钉死 5 家)。
 // 组合根唯一接线点 = rust/drivers/bundle(非厂商驱动,不入 drivers 集合)。
 const VENDORS = 'rust/drivers/vendors'
 const read = (file) => fs.readFileSync(file, 'utf8')
@@ -58,7 +58,7 @@ export function resolveSources(rootDir) {
     if (!crate?.startsWith('hermes-router-')) throw new Error(`source resolver: invalid member package ${rel}`)
     return { crate, dir, rel, logical: rel, external: false }
   })
-  // 驱动集合契约(driver_set)单独校验 12 家。
+  // 驱动集合契约(driver_set)单独校验本仓 5 家。
   const crates = [...members]
   const externalDrivers = drivers.filter(d => d.external)
   if (new Set([...members, ...externalDrivers].map(c => c.crate)).size !== members.length + externalDrivers.length) {

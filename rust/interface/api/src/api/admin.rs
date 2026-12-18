@@ -449,7 +449,7 @@ async fn list_channels(
         q: None,
         vendor: None,
     };
-    let (limit, offset, page, page_size) = page_window(&app.pool, &list_q).await?;
+    let (limit, offset, page, page_size) = page_window(&app.gateway_settings.load(), &list_q);
     let (rows, total) = channels::list_paged(&app.pool, limit, offset).await?;
     // APOGEE_V1 D1.5:页内批量装载(3 次往返,与页宽无关;原为逐行 4-5 次)
     let mut counts = load_channel_page_counts(&app, &rows).await?;
@@ -747,7 +747,7 @@ async fn batch_create_channel_endpoints(
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
     // PROTACTINIUM_V1 D2(令②):批量创建无「内置/自建」之分(护栏退役)
-    let limit = db::settings::batch_limit(&app.pool).await? as usize;
+    let limit = app.gateway_settings.load().batch_limit as usize;
     if body.endpoints.is_empty() || body.endpoints.len() > limit {
         return Err(GatewayError::bad_request(&format!(
             "endpoints batch must contain between 1 and {limit} entries"
@@ -860,7 +860,7 @@ async fn batch_op_channel_endpoints(
     Path(id): Path<i64>,
     Json(body): Json<BatchOpRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let limit = db::settings::batch_limit(&app.pool).await? as usize;
+    let limit = app.gateway_settings.load().batch_limit as usize;
     body.validate(limit)?;
     // 归属校验先行(事务持写锁期间禁用连接池并发读,SQLite busy 陷阱)。
     // PROTACTINIUM_V1 D2(令②):增删改无「内置/自建」之分(护栏退役)。
@@ -1125,7 +1125,7 @@ async fn batch_create_channel_credentials(
             GatewayError::bad_request("channel credentials must belong to a provider instance")
                 .with_code("channel_credential_requires_instance")
         })?;
-    let limit = db::settings::batch_limit(&app.pool).await? as usize;
+    let limit = app.gateway_settings.load().batch_limit as usize;
     if body.credentials.is_empty() || body.credentials.len() > limit {
         return Err(GatewayError::bad_request(&format!(
             "credentials batch must contain between 1 and {limit} entries"
@@ -1214,7 +1214,7 @@ async fn batch_op_channel_credentials(
     Path(id): Path<i64>,
     Json(body): Json<BatchOpRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let limit = db::settings::batch_limit(&app.pool).await? as usize;
+    let limit = app.gateway_settings.load().batch_limit as usize;
     body.validate(limit)?;
     channels::find_by_id(&app.pool, id)
         .await?
@@ -1531,7 +1531,7 @@ async fn list_physical_models(
         q: q.q,
         vendor: None,
     };
-    let (limit, offset, page, page_size) = page_window(&app.pool, &list_q).await?;
+    let (limit, offset, page, page_size) = page_window(&app.gateway_settings.load(), &list_q);
     let (rows, total) = physical_models::list_paged(
         &app.pool,
         list_q.channel_id,
@@ -1563,6 +1563,11 @@ async fn list_physical_models(
         std::collections::HashMap::new()
     };
     let mut out: Vec<Value> = Vec::with_capacity(rows.len());
+    // 批量专业 ID:列表页一次 IN 查询,消除逐行 uid_of N+1。
+    let row_ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
+    let uids = physical_models::uids_of(&app.pool, &row_ids)
+        .await
+        .unwrap_or_default();
     for r in &rows {
         let ch = channel_by_id.get(&r.channel_id);
         let protocols = ch.map_or_else(Vec::new, |ch| effective_protocols_for(&app, "", ch));
@@ -1573,7 +1578,13 @@ async fn list_physical_models(
             Some(c) => manifest_for_channel(&app, c)?.icon_key.map(str::to_string),
             None => None,
         };
-        let mut v = public_physical(&app.pool, r, protocols, ch, icon.as_deref()).await;
+        let mut v = public_physical_with_uid(
+            r,
+            uids.get(&r.id).map(String::as_str).unwrap_or_default(),
+            protocols,
+            ch,
+            icon.as_deref(),
+        );
         if let Some((calls, ok, prompt, completion, cached, client, protection, billing)) =
             stats_by_id.get(&r.id)
         {
@@ -1934,6 +1945,19 @@ async fn public_physical(
     channel: Option<&channels::ChannelRow>,
     channel_vendor_icon: Option<&str>,
 ) -> Value {
+    let uid = physical_models::uid_of(pool, r.id)
+        .await
+        .unwrap_or_default();
+    public_physical_with_uid(r, &uid, protocols, channel, channel_vendor_icon)
+}
+
+fn public_physical_with_uid(
+    r: &physical_models::PhysicalModelRow,
+    uid: &str,
+    protocols: Vec<String>,
+    channel: Option<&channels::ChannelRow>,
+    channel_vendor_icon: Option<&str>,
+) -> Value {
     // XENON_V1 D10/V257(业主第四十次后令⑥):**模型厂商归因随行自带** —— 由上游
     // wire 锚经 `shared::modelvendor` 闭集分类器**单源**派生(纯函数,零 DB 往返
     // ⇒ 列表路径天然零 N+1)。呈现层「声明优先」:模型图标与「谁是作者」都吃这两枚,
@@ -1946,7 +1970,7 @@ async fn public_physical(
         hermes_router_usage_sqlite::vendor_registry::classify_with_name(&r.vendor_model_id);
     json!({
         // DUBNIUM D4(令④):`id` 出参 = 专业 ID(`mdl_<uuidv7>`);int 行 id 退役于 DTO。
-        "id": physical_models::uid_of(pool, r.id).await.unwrap_or_default(),
+        "id": uid,
         "channel_id": r.channel_id,
         "vendor_model_id": r.vendor_model_id,
         "config": r.config_json(), "is_active": r.is_active != 0,
@@ -2455,7 +2479,7 @@ async fn admin_usage_speed(
         q.tz_offset_minutes,
         q.tz_transitions.as_deref(),
         Some(7),
-        db::settings::usage_max_range_days(&app.pool).await?,
+        app.gateway_settings.load().usage_max_range_days,
     )?;
     let (from, to, _tz) = range.as_tuple();
     let from = from.unwrap_or(0);
@@ -2522,7 +2546,7 @@ async fn list_catalog_models(
     _admin: AdminContext,
     Query(q): Query<ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) = page_window(&app.gateway_settings.load(), &q);
     let rows = crate::db::catalog::list_entries(&app.pool, q.q.as_deref(), limit, offset).await?;
     let data: Vec<Value> = rows.iter().map(crate::api::catalog::entry_json).collect();
     Ok(Json(json!({
@@ -2726,7 +2750,7 @@ async fn list_virtual_models(
     _admin: AdminContext,
     Query(q): Query<ListPageQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) = page_window(&app.pool, &q).await?;
+    let (limit, offset, page, page_size) = page_window(&app.gateway_settings.load(), &q);
     // ORION_V1 D6:平台模型列表支持 name 模糊搜索(与上游模型页同范式)。
     // WO-141 令⑬:厂商筛选 = 名称派生归因(vendor_registry 白名单单源);
     // 过滤后内存分页(平台模型量级有界;total = 过滤后计数,与 SQL 分页同形,
@@ -3739,7 +3763,7 @@ async fn batch_routes(
     Path(vm_id): Path<i64>,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let numeric = parse_numeric_ids(ids)?;
     let found = db::virtual_models::existing_route_ids(&app.pool, vm_id, &numeric).await?;
     // 业主令（2026-12-11 第二批）：批量删/停自由，末腿守卫退役。
@@ -3955,7 +3979,7 @@ async fn batch_channels(
     _admin: AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let ids = parse_numeric_ids(ids)?;
     Ok(batch_results!(&app.pool, ids, op, batch_one_channel))
 }
@@ -3978,7 +4002,7 @@ async fn batch_physical_models(
             ids: body.ids,
             op: body.op,
         },
-        db::settings::batch_limit(&app.pool).await?,
+        app.gateway_settings.load().batch_limit,
     )?;
     let mut results: Vec<BatchItem> = Vec::with_capacity(ids.len());
     for uid in &ids {
@@ -4060,7 +4084,7 @@ async fn batch_create_physical_models(
         return Err(GatewayError::bad_request("items must not be empty"));
     }
     // APOGEE_V1 D6.1:批量上限 = settings `batch_limit`(域 10..=2000;原硬编码 500)
-    let batch_limit = db::settings::batch_limit(&app.pool).await?;
+    let batch_limit = app.gateway_settings.load().batch_limit;
     if items.len() as i64 > batch_limit {
         return Err(GatewayError::new(
             axum::http::StatusCode::BAD_REQUEST,
@@ -4203,7 +4227,7 @@ async fn batch_virtual_models(
     _admin: AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let ids = parse_numeric_ids(ids)?;
     Ok(batch_results!(&app.pool, ids, op, batch_one_virtual_model))
 }
@@ -4354,7 +4378,10 @@ async fn admin_usage_logs(
         None => None,
     };
     let page = q.page.unwrap_or(1).max(1) as i64;
-    let page_size = db::settings::clamp_page_size(&app.pool, q.page_size.map(i64::from)).await?;
+    let page_size = app
+        .gateway_settings
+        .load()
+        .clamp_page_size(q.page_size.map(i64::from));
     let vm_id = resolve_vm_id_global(&app, q.virtual_model.as_deref()).await?;
     // ZINC_V1 D2b（令②；ADR-ZN-02 / Q-3 A）：方向轴 = 行属性（有没有生产收入腿）；
     // 不设 = 全量（存量行为逐字节不变）。解析走与用户面同源的闭集尺。
@@ -4583,6 +4610,8 @@ async fn admin_usage_timeseries(
         direction: q.direction,
     };
     let granularity = super::reports::granularity_of(&range_q)?;
+    // 分组维闭集:非 model 不静默忽略(与 summary 的越集同码 400)
+    let group_by = super::reports::timeseries_group_by(q.group_by.as_deref())?;
     // STRATUM_V1 D2(业主要求②):管理端「无日期」= 有界全期,与 logs/summary 同界。
     // SELENIUM_V1 D6(V178):tz 解析一次;`admin_open_range` 直产 epoch 界,
     // 喂 `normalize_range_values`(旧形态回喂字符串再二次解析 = 同一事实两把尺)。
@@ -4595,9 +4624,17 @@ async fn admin_usage_timeseries(
         dto,
         tz,
         None,
-        db::settings::usage_max_range_days(&app.pool).await?,
+        app.gateway_settings.load().usage_max_range_days,
     )?;
     let (from, to, tz) = range.as_tuple();
+    // WO-153 令①(与用户面同尺):管理端趋势同样受桶数预算约束,
+    // hour × 长区间必须 fail-closed,不能只靠前端不向前端承诺。
+    super::reports::ensure_bucket_budget(
+        from,
+        to,
+        super::reports::granularity_bucket_secs(&range_q.granularity),
+        crate::db::now_epoch().epoch(),
+    )?;
     let status = super::reports::validate_status(&range_q.status)?;
     let vm_id = resolve_vm_id_global(&app, range_q.virtual_model.as_deref()).await?;
     let (user_id, username) =
@@ -4621,8 +4658,9 @@ async fn admin_usage_timeseries(
         _ => usage_spec::Grain::Day,
     };
     // WO-141 令⑨:group_by=model ⇒ 桶×模型两维聚合(复用 grouped_series 单源,
-    // 与市场观测/公开榜同一条 SQL 面;Top5+其它聚合在前端按出参 models 序做)。
-    if q.group_by.as_deref() == Some("model") {
+    // 与市场观测/公开榜同一条 SQL 面;后端按 Token 排序并在上限处并入哨兵,
+    // 前端 Top5+其它按当前 metric 重算 —— 契约各半,非「同一份清单」)。
+    if group_by == Some("model") {
         let bucket_div = match grain {
             usage_spec::Grain::Hour => 3600,
             usage_spec::Grain::Day => hermes_core_primitives::time::DAY_SECS,
@@ -4701,7 +4739,7 @@ async fn admin_usage_summary(
         q.tz_offset_minutes,
         q.tz_transitions.as_deref(),
         None,
-        db::settings::usage_max_range_days(&app.pool).await?,
+        app.gateway_settings.load().usage_max_range_days,
     )?;
     let (from, to, tz) = range.as_tuple();
     let status = super::reports::validate_status(&q.status)?;
@@ -4823,7 +4861,7 @@ async fn admin_usage_daily(
         dto,
         tz,
         None,
-        db::settings::usage_max_range_days(&app.pool).await?,
+        app.gateway_settings.load().usage_max_range_days,
     )?;
     let (from, to, tz) = range.as_tuple();
     let status = super::reports::validate_status(&q.status)?;
@@ -5272,7 +5310,7 @@ async fn admin_archive_runs(
         page_size: q.page_size,
         ..ListPageQuery::default()
     };
-    let (limit, offset, page, page_size) = page_window(&app.pool, &list_q).await?;
+    let (limit, offset, page, page_size) = page_window(&app.gateway_settings.load(), &list_q);
     let (table, status) = archive_filters(&q);
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM archive_runs \
@@ -5397,7 +5435,7 @@ async fn admin_archive_batch(
     _admin: AdminContext,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, db::settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     if op != BatchOp::Delete {
         return Err(
             GatewayError::bad_request("archive batch supports op=delete only")
@@ -5764,7 +5802,15 @@ async fn update_error_registry(
         return Err(GatewayError::admin_not_found());
     }
     // 写后热重建:下一请求即生效(与 settings / 发送池同范式)
+    reload_after_write(&app).await;
     Ok(Json(json!({ "updated": true, "code": code })))
+}
+
+/// 错误契约/归因规则写后重载热快照(失败只留痕,不回滚已提交写)。
+async fn reload_after_write(app: &BusinessState) {
+    if let Err(e) = crate::debug_capture::reload_snapshot(app).await {
+        tracing::error!(error = %e, "gateway snapshot reload after error-rule write failed");
+    }
 }
 
 fn public_error_rule(r: &db::routing_policies::ErrorRuleRow) -> Value {
@@ -5915,6 +5961,7 @@ async fn create_error_rule(
         body.client_visible.unwrap_or(None),
     )
     .await?;
+    reload_after_write(&app).await;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "error_rule": public_error_rule(&row) })),
@@ -5966,6 +6013,7 @@ async fn update_error_rule(
     )
     .await?
     .ok_or_else(GatewayError::admin_not_found)?;
+    reload_after_write(&app).await;
     Ok(Json(json!({ "error_rule": public_error_rule(&row) })))
 }
 
@@ -5978,6 +6026,7 @@ async fn delete_error_rule(
     if n == 0 {
         return Err(GatewayError::admin_not_found());
     }
+    reload_after_write(&app).await;
     Ok(Json(json!({ "deleted": n })))
 }
 
@@ -6002,6 +6051,7 @@ async fn reorder_error_rules(
         );
     }
     db::routing_policies::reorder_error_rules(&app.pool, &ids).await?;
+    reload_after_write(&app).await;
     Ok(Json(json!({ "reordered": ids.len() })))
 }
 

@@ -91,7 +91,7 @@ async fn gallium_ttft_anchor_includes_connection_phase() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::StreamSlow).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -142,7 +142,7 @@ async fn gallium_failover_success_row_carries_context() {
     let broken = spawn_mock_upstream(MockMode::Fail).await;
     let healthy = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, broken.base_url.clone());
+    let state = build_state(pool.clone(), cfg, broken.base_url.clone()).await;
     let seed = seed_full(&pool, &broken.base_url, "priority_weight", 1).await;
     let second = add_leg(&pool, seed.virtual_model_id, &healthy.base_url, 1).await;
     let user = access_token(&state, &seed.user_id);
@@ -210,7 +210,7 @@ async fn gallium_usage_estimated_bit_and_contract() {
     let (pool, dir) = setup_db().await;
     let nousage = spawn_mock_upstream(MockMode::NoUsage).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, nousage.base_url.clone());
+    let state = build_state(pool.clone(), cfg, nousage.base_url.clone()).await;
     // root 先于 seed 注册 = 首用户成管(首用户成管策略,iam::store::register)
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
@@ -305,7 +305,7 @@ async fn gallium_failure_row_carries_attempt_duration() {
     // ① inline 落账(非换腿 4xx):latency = 尝试实测(含 mock 的 350ms 延迟段)
     let slow400 = spawn_mock_upstream(MockMode::SlowClient400).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, slow400.base_url.clone());
+    let state = build_state(pool.clone(), cfg, slow400.base_url.clone()).await;
     let seed = seed_full(&pool, &slow400.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -362,7 +362,7 @@ async fn gallium_failure_row_carries_attempt_duration() {
     let (pool2, _dir2) = setup_db().await;
     let failing = spawn_mock_upstream(MockMode::Fail).await;
     let cfg2 = test_config(&pool_path(&_dir2));
-    let state2 = build_state(pool2.clone(), cfg2, failing.base_url.clone());
+    let state2 = build_state(pool2.clone(), cfg2, failing.base_url.clone()).await;
     let seed2 = seed_full(&pool2, &failing.base_url, "priority_weight", 1).await;
     let user2 = access_token(&state2, &seed2.user_id);
     let (status, _) = req(
@@ -437,7 +437,7 @@ async fn gallium_disconnect_bills_delivered_usage() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::StreamHang).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -512,7 +512,7 @@ async fn gallium_disconnect_after_terminal_records_success() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::StreamSlow).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 
@@ -566,7 +566,7 @@ async fn gallium_summary_carries_responsibility_fields() {
     let (pool, dir) = setup_db().await;
     let ok = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, ok.base_url.clone());
+    let state = build_state(pool.clone(), cfg, ok.base_url.clone()).await;
     let seed = seed_full(&pool, &ok.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
     // 第二腿 = 500(上游主责)
@@ -719,7 +719,7 @@ async fn gallium_sources_endpoint_triage() {
     let (pool, dir) = setup_db().await;
     let ok = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, ok.base_url.clone());
+    let state = build_state(pool.clone(), cfg, ok.base_url.clone()).await;
     // root 先于 seed 注册 = 首用户成管
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
@@ -797,7 +797,7 @@ async fn gallium_model_response_three_states() {
     let (pool, dir) = setup_db().await;
     let ok = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, ok.base_url.clone());
+    let state = build_state(pool.clone(), cfg, ok.base_url.clone()).await;
     let seed = seed_full(&pool, &ok.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
 

@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- GitHub binding tokens now persist the complete token snapshot (access,
+  refresh, expiry, granted scope and provider account). Expired access tokens
+  are refreshed transparently; a 401 or decryption failure no longer deletes the
+  only stored row (schema 34 → 35).
+- Usage trend charts bind series to model keys on both the portal and console,
+  reject unsupported `group_by` values instead of silently falling back to the
+  single-series view, and mark unattributed/empty model buckets as “other”.
+- Provider drivers own fingerprint/private wire and self-managed transports;
+  core protocol crates carry only public dialects, and driver dependency gates
+  require `TransportProfile.custom_egress` before allowing self-built TLS or
+  listeners.
+- SQLite execution helpers moved from `hermes-core-data` into the host
+  `hermes-router-db` adapter; the core crate is dialect-neutral and the boundary
+  gate is a ratchet that forbids new SQLite coupling. PostgreSQL is recognized as
+  a DSN but the backend is not enabled in this build.
 - **Breaking:** task verification errors are no longer flattened. Claiming a
   `github_star` task now returns `409 oauth_binding_reauth_required` when the
   GitHub authorization is missing/expired and `502 reward_star_check_failed`

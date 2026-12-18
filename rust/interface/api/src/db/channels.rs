@@ -183,7 +183,7 @@ pub async fn count_models_for(
         "SELECT channel_id, COUNT(*) FROM physical_models{} GROUP BY channel_id",
         f.where_sql()
     );
-    let rows: Vec<(i64, i64)> = hermes_core_data::bind_filter(sqlx::query_as(&sql), &f)
+    let rows: Vec<(i64, i64)> = hermes_router_db::bind_filter(sqlx::query_as(&sql), &f)
         .fetch_all(pool)
         .await?;
     for (id, n) in rows {
@@ -443,7 +443,7 @@ pub async fn list_paged(
     offset: i64,
 ) -> Result<(Vec<ChannelRow>, i64), sqlx::Error> {
     let f = hermes_core_data::Filter::new();
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: "SELECT COUNT(*) FROM channels",

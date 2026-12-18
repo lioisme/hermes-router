@@ -26,7 +26,8 @@ const props = defineProps<{
 const items = computed(() =>
   props.names
     ? props.names.map((n, i) => ({ name: n, color: chartSeriesColor(i) }))
-    : (props.series ?? []).map(s => ({ name: t(s.label), color: s.color })),
+    // 模型维序列的呈现名是纯文本 modelLabel(不可翻译);i18n 键只作兜底。
+    : (props.series ?? []).map(s => ({ name: s.modelLabel ?? t(s.label), color: s.color })),
 )
 </script>
 

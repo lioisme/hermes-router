@@ -42,7 +42,7 @@ async fn chat_completions_success_bills_and_logs() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let resp = chat(
@@ -99,7 +99,7 @@ async fn chat_completions_requires_auth() {
     let (pool, _dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, mock.base_url);
+    let state = build_state(pool, cfg, mock.base_url).await;
     let resp = build_app(state)
         .oneshot(
             Request::builder()
@@ -123,7 +123,7 @@ async fn chat_completions_model_not_in_plan_is_404() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let resp = chat(
@@ -147,7 +147,7 @@ async fn chat_completions_unknown_model_is_404() {
     let (pool, _dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     // 无任何模型种子 → 目录为空 → 未知模型 404(TOPAZ_V1 D2 后不再 403)
     let user = users::register_auto(&pool, "bob", Some("bob@x.com"), "h")
         .await
@@ -168,7 +168,7 @@ async fn streaming_passthrough_and_bills() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let resp = chat(
@@ -243,7 +243,7 @@ async fn failover_retries_next_candidate_on_5xx() {
         .await
         .unwrap();
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, ok.base_url.clone());
+    let state = build_state(pool.clone(), cfg, ok.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     let resp = chat(
@@ -267,7 +267,7 @@ async fn list_models_returns_catalog_virtual_models() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, mock.base_url);
+    let state = build_state(pool, cfg, mock.base_url).await;
     let token = access_token(&state, &seed.user_id);
     let mut req = Request::builder().uri("/v1/models");
     for (k, v) in bearer(&token) {
@@ -293,7 +293,7 @@ async fn list_models_open_catalog_without_subscription() {
     // FERRUM_V1 D5(ADR-FR-10):订阅族 6 表已随 2076 归档-DROP ⇒ 旧「清订阅」
     // 前置动作物理消失;本用例保留为**开放目录**回归位(零订阅概念的目录面)。
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, mock.base_url);
+    let state = build_state(pool, cfg, mock.base_url).await;
     let token = access_token(&state, &seed.user_id);
     let mut req = Request::builder().uri("/v1/models");
     for (k, v) in bearer(&token) {
@@ -320,7 +320,7 @@ async fn chat_completions_without_subscription_is_allowed() {
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     // FERRUM_V1 D5:订阅表归档-DROP(同上一用例);保留为**无授权前置**回归位。
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool, cfg, mock.base_url);
+    let state = build_state(pool, cfg, mock.base_url).await;
     let token = access_token(&state, &seed.user_id);
     let resp = chat(
         &state,

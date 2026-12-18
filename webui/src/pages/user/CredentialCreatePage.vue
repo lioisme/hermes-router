@@ -21,6 +21,7 @@ import {
 import { DriverConfigForm, DriverIcon, DriverWebsiteLink, PageHeader, PasswordInput, UpstreamOAuthFlowPanel } from '@/lib/components'
 import { notifyError, notifySuccess } from '@/lib/notify'
 import { Button } from '@/components/ui/button'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
@@ -61,6 +62,10 @@ const pasteKinds = computed(() =>
 )
 const formUsable = computed(() =>
   !!selectedInstance.value && selectedInstance.value.is_active !== false,
+)
+/** 驱动已链接但既无 OAuth 流也无手贴面:必须显式诊断,不能静默空白。 */
+const noCredentialMethod = computed(() =>
+  formUsable.value && flows.value.length === 0 && pasteKinds.value.length === 0,
 )
 const captchaGated = computed(() =>
   (selectedInstance.value?.credential_acquisition_detail ?? []).some(a => a.kind === 'captcha_gated'),
@@ -224,6 +229,11 @@ async function onOAuthCreated(): Promise<void> {
             {{ t('provider.instanceStopped') }}
           </p>
           <template v-else-if="formUsable">
+            <Alert v-if="noCredentialMethod" variant="destructive" data-testid="credential-method-missing">
+              <AlertDescription>
+                {{ t('provider.credentialMethodMissing', { driver: selectedInstance?.driver_name ?? '' }) }}
+              </AlertDescription>
+            </Alert>
             <div v-if="flows.length > 0 || pasteKinds.length > 0" class="mb-4">
               <DriverWebsiteLink :website="selectedInstance?.website ?? null" />
             </div>

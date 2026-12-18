@@ -63,7 +63,7 @@ struct WithdrawFixture {
 async fn fixture() -> WithdrawFixture {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();

@@ -260,7 +260,7 @@ async fn batch_op_client_whitelist(
     _admin: AdminContext,
     Json(body): Json<WhitelistBatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let limit = crate::db::settings::batch_limit(&app.pool).await?;
+    let limit = app.gateway_settings.load().batch_limit;
     // 归一 + 上限校验单源(与业务面 validate_batch 同一函数;BatchRequest 同形)
     let req = crate::api::params::BatchRequest {
         ids: body.ids,

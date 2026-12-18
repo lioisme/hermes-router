@@ -31,6 +31,7 @@ import { mintTracelessAliyunCaptcha } from '@/lib/aliyun-captcha'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Card, CardContent } from '@/components/ui/card'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -274,6 +275,9 @@ const createKind = ref('')
 // 读端点(serves_vendor 匹配,门面正确;captcha 位 = 驱动目录 credential_acquisition_detail)。
 const createOauth = ref<{ id: string, flows: string[], sms_password_required?: boolean } | null>(null)
 const createOauthFlows = computed<string[]>(() => createOauth.value?.flows ?? [])
+/** 已链接驱动但既无铸造腿也无手贴面:显式诊断,禁止空对话框死路。 */
+const createNoMethod = computed(() =>
+  createOauthFlows.value.length === 0 && createPasteKinds.value.length === 0)
 const createCaptchaGated = computed(() =>
   (createDriver.value?.credential_acquisition_detail ?? []).some(a => a.kind === 'captcha_gated'))
 
@@ -868,6 +872,11 @@ async function runBatch(op: BatchOp) {
         </DialogHeader>
         <form @submit.prevent="submitCreate">
           <FieldGroup>
+            <Alert v-if="createNoMethod" variant="destructive" data-testid="provider-credential-method-missing">
+              <AlertDescription>
+                {{ t('provider.credentialMethodMissing', { driver: createDriver?.name ?? '' }) }}
+              </AlertDescription>
+            </Alert>
             <!-- UNBIQUADIUM D5(WO-122 令④):一键跳官网创建凭证(词面 = 令⑰「前往获取凭证」,S06 Q-S06-1;
                  生效官网 = 实例 config > 驱动内置,后端解析;授权/手贴共用位) -->
             <DriverWebsiteLink :website="createWebsite" />
@@ -931,7 +940,7 @@ async function runBatch(op: BatchOp) {
       </DialogContent>
     </Dialog>
 
-    <!-- DARMSTADIUM Q-1(业主拍板):reveal 明文弹层收敛 KeyPlaintextDialog 单载体
+    <!-- DARMSTADTIUM Q-1(业主拍板):reveal 明文弹层收敛 KeyPlaintextDialog 单载体
          (呈现/复制分离 + 关闭即离态 = 明文摘除,禁裸 pre 驻留) -->
     <KeyPlaintextDialog
       :open="revealOpen"

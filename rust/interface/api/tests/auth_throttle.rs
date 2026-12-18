@@ -67,7 +67,7 @@ async fn set_rpm(pool: &sqlx::SqlitePool, value: i64) {
 async fn setup_db_state() -> (AppState, sqlx::SqlitePool, tempfile::TempDir) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, String::new());
+    let state = build_state(pool.clone(), cfg, String::new()).await;
     (state, pool, dir)
 }
 

@@ -60,7 +60,7 @@ async fn setup() -> (AppState, String) {
     // G2-T1 门面唯一注册后注册名闭集 = opencode-zen/go)+ deepseek(同前)
     let mut drivers = drivers_by_name(&["custom", "deepseek"]);
     drivers.extend(drivers_by_name(&["opencode-zen", "opencode-go"]));
-    let state = build_state_with_drivers(pool.clone(), cfg, drivers);
+    let state = build_state_with_drivers(pool.clone(), cfg, drivers).await;
     let admin = users::register_auto(&pool, "actinium-admin", Some("ac@x.com"), "h")
         .await
         .unwrap();

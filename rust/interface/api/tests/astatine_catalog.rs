@@ -37,7 +37,7 @@ async fn selectable_catalog_hides_zero_leg_models_and_mapping_state() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 零腿模型：活跃但没有任何路由腿。
@@ -96,7 +96,7 @@ async fn catalog_window_hours_request_param() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let _seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &_seed.user_id);
 
     // 缺省 = 设置键出厂 3h

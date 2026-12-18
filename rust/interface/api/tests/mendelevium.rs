@@ -62,7 +62,8 @@ async fn embeddings_missing_model_is_rejected() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     let (status, body) = post(&state, &token, "/v1/embeddings", json!({"input": "hi"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -78,7 +79,8 @@ async fn embeddings_passthrough_bills_prompt_tokens() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     let (status, body) = post(
         &state,
@@ -129,7 +131,8 @@ async fn embeddings_without_route_is_platform_fault() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     let (status, body) = post(
         &state,
@@ -153,7 +156,8 @@ async fn producer_identity_is_credential_submitter() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     // 收购价 > 0(生产腿 cost > 0 才会出现身份)
     let vm = virtual_models::find_by_name(&pool, "my-gpt")
@@ -364,7 +368,8 @@ async fn own_call_success_leaves_only_own_rows() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     seed_own_credential(&pool, &seed).await;
     let (status, body) = post(&state, &token, "/v1/chat/completions", chat_body(false)).await;
@@ -398,7 +403,8 @@ async fn own_call_interrupted_leaves_only_own_rows() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     seed_own_credential(&pool, &seed).await;
     let resp = build_app(state.clone())

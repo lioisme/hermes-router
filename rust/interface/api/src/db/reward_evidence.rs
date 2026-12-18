@@ -160,6 +160,8 @@ fn db_err(error: sqlx::Error) -> DriverError {
 pub struct RewardFactSource<'a> {
     pub pool: &'a SqlitePool,
     pub http: &'a reqwest::Client,
+    /// 身份域 OAuth 注册表(绑定令牌无感续期;不参与证据查询的普通事实)。
+    pub oauth: &'a hermes_router_oauth::OAuthRegistry,
     pub user_id: &'a str,
     pub master_secret: &'a str,
     pub claim_mode: bool,
@@ -244,10 +246,11 @@ impl FactSource for RewardFactSource<'_> {
                     return Ok(FactValue::Unknown);
                 }
                 let repo = arg_str(args, "repo")?;
-                let token = match hermes_router_oauth::binding_token::load(
+                let provider = crate::repo_stats::BINDING_PROVIDER;
+                let mut token = match hermes_router_oauth::binding_token::load(
                     self.pool,
                     self.user_id,
-                    crate::repo_stats::BINDING_PROVIDER,
+                    provider,
                     self.master_secret,
                 )
                 .await
@@ -261,22 +264,17 @@ impl FactSource for RewardFactSource<'_> {
                         ));
                     }
                     Err(hermes_router_oauth::binding_token::BindingTokenError::Crypto(e)) => {
-                        // 旧密钥/旧格式密文不可解：视为绑定失效，删除坏行并引导重新登录。
+                        // 密文不可解 = 主密钥不一致/备份不完整。**不删除** ——
+                        // 删行会让唯一证据永久消失;先修密钥/恢复备份,或让用户重授权。
                         tracing::warn!(
                             error = %e,
                             user_id = self.user_id,
-                            "binding token unreadable; clearing it and requiring GitHub re-auth"
+                            "binding token unreadable; keeping row and requiring GitHub re-auth"
                         );
-                        let _ = hermes_router_oauth::binding_token::delete(
-                            self.pool,
-                            self.user_id,
-                            crate::repo_stats::BINDING_PROVIDER,
-                        )
-                        .await;
                         return Err(DriverError::new(
                             "oauth_binding_reauth_required",
                             409,
-                            "GitHub authorization is stale; sign in with GitHub again",
+                            "GitHub authorization is unreadable; sign in with GitHub again",
                         ));
                     }
                     Err(e) => {
@@ -287,19 +285,70 @@ impl FactSource for RewardFactSource<'_> {
                         ));
                     }
                 };
-                match crate::repo_stats::binding_account_starred(self.http, &token, repo).await {
+                // 过期前主动刷新(GitHub App token 8h;refresh token 无感续期)。
+                let mut refreshed = false;
+                if token.needs_refresh(hermes_core_primitives::time::now_epoch()) {
+                    match self
+                        .oauth
+                        .refresh_binding_token(self.pool, self.user_id, provider)
+                        .await
+                    {
+                        Ok(Some(access)) => {
+                            token.access_token = access;
+                            refreshed = true;
+                        }
+                        Ok(None) => {}
+                        Err(e) => tracing::warn!(
+                            error = %e,
+                            user_id = self.user_id,
+                            "binding token refresh failed; trying the current token"
+                        ),
+                    }
+                }
+                let mut result = crate::repo_stats::binding_account_starred(
+                    self.http,
+                    &token.access_token,
+                    repo,
+                )
+                .await;
+                // 401 时再给 refresh 一次机会(时钟偏差/提前量不足),仍失败则引导
+                // 重授权 —— 绝不删除绑定行。
+                if matches!(result, Err(crate::repo_stats::StarCheckError::InvalidToken))
+                    && !refreshed
+                {
+                    match self
+                        .oauth
+                        .refresh_binding_token(self.pool, self.user_id, provider)
+                        .await
+                    {
+                        Ok(Some(access)) => {
+                            token.access_token = access;
+                            result = crate::repo_stats::binding_account_starred(
+                                self.http,
+                                &token.access_token,
+                                repo,
+                            )
+                            .await;
+                        }
+                        Ok(None) => {}
+                        Err(e) => tracing::warn!(
+                            error = %e,
+                            user_id = self.user_id,
+                            "binding token refresh after 401 failed"
+                        ),
+                    }
+                }
+                match result {
                     Ok(v) => Ok(FactValue::Flag(v)),
                     Err(crate::repo_stats::StarCheckError::InvalidToken) => {
-                        let _ = hermes_router_oauth::binding_token::delete(
-                            self.pool,
-                            self.user_id,
-                            crate::repo_stats::BINDING_PROVIDER,
-                        )
-                        .await;
+                        tracing::warn!(
+                            user_id = self.user_id,
+                            "GitHub rejected the binding token (401); row kept, re-auth required"
+                        );
                         Err(DriverError::new(
                             "oauth_binding_reauth_required",
                             409,
-                            "GitHub authorization is invalid or expired; sign in with GitHub again",
+                            "GitHub authorization is invalid or revoked; sign in with GitHub again",
                         ))
                     }
                     Err(crate::repo_stats::StarCheckError::Unavailable) => Err(DriverError::new(

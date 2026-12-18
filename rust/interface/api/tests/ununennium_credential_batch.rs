@@ -52,7 +52,7 @@ async fn setup() -> (AppState, sqlx::SqlitePool, String, MockUpstream) {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let admin = users::register_auto(&pool, "unn-admin", Some("unn@x.com"), "h")
         .await
         .unwrap();

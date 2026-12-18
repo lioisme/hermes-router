@@ -146,7 +146,8 @@ impl Fixture {
             pool.clone(),
             test_config(&pool_path(&dir)),
             mock.base_url.clone(),
-        );
+        )
+        .await;
         let token = access_token(&state, &seed.user_id);
         let uid: String =
             sqlx::query_scalar("SELECT instance_uid FROM provider_instances WHERE channel_id = ?")

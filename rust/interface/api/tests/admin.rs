@@ -45,7 +45,7 @@ async fn admin_req(
 async fn setup_admin() -> (AppState, sqlx::SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // FERRUM_V1 D3(ADR-FR-03):vendor 名表退役 —— 夹具不再需要驱动目录同步。
     // 渠道默认无凭据(mock 走 base_url;is_active 由迁移播种保证)
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
@@ -157,7 +157,7 @@ async fn full_admin_crud_flow() {
     let route_id = route["id"].as_i64().unwrap();
 
     // 删除路由(CADMIUM_V1 R9:这是该 Offer 的唯一可服务腿 ⇒ 需知情放行;
-    // 守卫本身的三态判据在 tests/cadium_failure.rs::cadium_last_routable_leg_… 里钉)
+    // 守卫本身的三态判据在 tests/cadmium_failure.rs::cadmium_last_routable_leg_… 里钉)
     let (status, _) = admin_req(
         &state,
         "DELETE",

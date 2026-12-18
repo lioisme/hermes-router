@@ -1,4 +1,4 @@
--- Hermes Router schema baseline (generation 32).
+-- Hermes Router schema baseline (generation 35).
 -- Schema single source for brand-new installations; batch revisions edit
 -- this file directly (runtime migration system retired, UNQUADBIUM_V1 令③).
 -- Upgrading an existing database = one-time MANUAL migration, never auto:
@@ -3145,10 +3145,14 @@ CREATE TABLE quota_card_usage (
 -- UNHEXPENTIUM_V1(WO-162 令②):用户绑定平台的访问令牌(GitHub Star 校验用)。
 -- 密文落库(可逆 AEAD;AAD=user+provider),仅受控 reveal 回显;解绑即删;轮换覆盖。
 CREATE TABLE oauth_binding_tokens (
-    user_id      TEXT NOT NULL,
-    provider     TEXT NOT NULL,
-    token_cipher BLOB NOT NULL,
-    updated_at   INTEGER NOT NULL,
+    user_id              TEXT NOT NULL,
+    provider             TEXT NOT NULL,
+    token_cipher         BLOB NOT NULL,
+    refresh_token_cipher BLOB,
+    expires_at           INTEGER,
+    scope                TEXT NOT NULL DEFAULT '',
+    provider_account_id  TEXT NOT NULL DEFAULT '',
+    updated_at           INTEGER NOT NULL,
     PRIMARY KEY (user_id, provider)
 );
 -- table video_tasks

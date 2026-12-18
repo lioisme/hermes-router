@@ -97,7 +97,7 @@ pub async fn exchange(
     code: &str,
     redirect_uri: Option<&str>,
     pkce_verifier: Option<&str>,
-) -> Result<String, OAuthError> {
+) -> Result<crate::OAuthToken, OAuthError> {
     engine::exchange_code(
         http,
         &resolve_endpoint(preset, creds, preset.token_endpoint),
@@ -107,6 +107,24 @@ pub async fn exchange(
         redirect_uri,
         false,
         pkce_verifier,
+    )
+    .await
+}
+
+/// RFC 6749 §6 刷新(GitHub/GitLab 等声明持久化令牌的平台)。
+pub async fn refresh(
+    preset: &GenericPreset,
+    http: &reqwest::Client,
+    creds: &ProviderCredentials,
+    refresh_token: &str,
+) -> Result<crate::OAuthToken, OAuthError> {
+    engine::refresh_token(
+        http,
+        &resolve_endpoint(preset, creds, preset.token_endpoint),
+        &creds.client_id,
+        &creds.client_secret,
+        refresh_token,
+        false,
     )
     .await
 }
@@ -229,8 +247,17 @@ impl OAuthProvider for PresetProvider {
         code: &str,
         redirect_uri: Option<&str>,
         pkce_verifier: Option<&str>,
-    ) -> Result<String, OAuthError> {
+    ) -> Result<crate::OAuthToken, OAuthError> {
         exchange(self.preset, http, creds, code, redirect_uri, pkce_verifier).await
+    }
+
+    async fn refresh(
+        &self,
+        http: &reqwest::Client,
+        creds: &ProviderCredentials,
+        refresh_token: &str,
+    ) -> Result<crate::OAuthToken, OAuthError> {
+        refresh(self.preset, http, creds, refresh_token).await
     }
 
     async fn profile(

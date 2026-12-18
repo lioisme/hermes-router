@@ -51,7 +51,7 @@ pub async fn list_ordered(
             format!("ORDER BY users.username COLLATE NOCASE {dir}, users.id {dir}"),
         ),
     };
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM users{}", f.where_sql()),

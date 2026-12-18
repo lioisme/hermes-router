@@ -57,7 +57,7 @@ async fn call_row(
 async fn cursor_returns_strictly_older_rows_and_emits_next_after_id() {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let row = users::register_auto(&pool, "curium-cursor", Some("c@x.com"), "hash")
         .await
         .unwrap();

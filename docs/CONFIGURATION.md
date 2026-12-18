@@ -47,7 +47,7 @@ Unknown keys are ignored. Environment variables take precedence over the file.
 |---|---|---|
 | `PORT` | `2017` | HTTP listen port |
 | `BIND_ADDR` | `0.0.0.0` | HTTP listen address |
-| `DATABASE_URL` | `hermes-router.db` | SQLite file path |
+| `DATABASE_URL` | `hermes-router.db` | SQLite file path; a PostgreSQL DSN is recognized but the backend is not enabled in this build (startup fails explicitly, no silent SQLite fallback) |
 | `STATIC_DIR` | empty | Filesystem WebUI override; empty uses the embedded build |
 | `JWT_SECRET` | generated | JWT signing key (HS256, 32 bytes); persisted if empty |
 | `JWT_SECRET_OLD` | empty | Previous JWT key accepted during rotation |

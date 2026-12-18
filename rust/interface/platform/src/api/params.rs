@@ -7,7 +7,6 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::db;
 use crate::error::GatewayError;
 
 /// 渠道列表项:汇总计数(接入点/凭据数);明细经 GET 单查嵌入。
@@ -49,13 +48,13 @@ pub struct PhysicalModelsQuery {
     pub stats: Option<String>,
 }
 
-pub async fn page_window(
-    pool: &sqlx::SqlitePool,
+pub fn page_window(
+    snapshot: &crate::db::settings::GatewaySnapshot,
     q: &ListPageQuery,
-) -> Result<(i64, i64, i64, i64), GatewayError> {
+) -> (i64, i64, i64, i64) {
     let page = hermes_core_data::clamp_page_depth(q.page.unwrap_or(1));
-    let page_size = db::settings::clamp_page_size(pool, q.page_size).await?;
-    Ok((page_size, (page - 1) * page_size, page, page_size))
+    let page_size = snapshot.clamp_page_size(q.page_size);
+    (page_size, (page - 1) * page_size, page, page_size)
 }
 
 // ─── 批量管理(PORTAL_V2 §5.4)与用户启停(§5.5)────────────────────────────

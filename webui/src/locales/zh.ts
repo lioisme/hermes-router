@@ -1210,7 +1210,9 @@ view: '查看密钥',
     kpiAvgTpm: '平均 TPM',
     hintAvgWindow: '近 {days} 天平均',
     kpiPeakTokens: '峰值 Token',
-    // WO-141 令⑨:趋势按模型(前五 + 其它)的「其它」图例词
+    // WO-141 令⑨:趋势按模型(前五 + 其它)的图例词;modelLabel 恒为纯文本,
+    // 此键只作类型必需/i18n 兜底(回退时仍可读,不再显示「请求数」)。
+    seriesModel: '模型',
     seriesOtherModels: '其它模型',
     hintPeakTokens: '单日峰值 {n}',
     hintSuccessRate: '平台责任请求 {n}',
@@ -2592,6 +2594,7 @@ sectionDriverParams: '驱动参数',
     oauthManualConfirm: '手动确认完成',
     oauthPasteLabel: '粘贴回跳 URL 或令牌',
     oauthPasteLimit: '该提供商的上游只接受本机回环回调：浏览器与网关同机（或经隧道）时可自动完成；否则请把地址栏完整 URL（或裸令牌）粘贴到此处。',
+    credentialMethodMissing: '驱动 {driver} 在当前部署中没有可用的凭证方式：可能未链接到当前二进制，或未声明 OAuth/手贴能力。请检查部署或提供商管理。',
     // UNBIQUADIUM D5(WO-122 令④):官网 = 底座参数(实例级自定义;解析 = 实例 config.website > 驱动内置)
     visitOfficialSite: '前往获取凭证',
     websiteTitle: '官网',

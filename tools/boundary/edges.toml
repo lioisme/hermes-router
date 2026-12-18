@@ -31,15 +31,18 @@ edges = [
     "http-auth > identity-types",
     "account > mailer",
     "account > oauth",
+    # T4:SQL 执行助手住宿主 db 适配层(原 hermes-core-data 的 SQLite 面)
+    "account > db",
     # PLUTONIUM_V1 D2：钱包/充值/订阅扣款与复式账本同事务
     "commerce > ledger",
+    "commerce > db",
     # BOHRIUM_V1 D9 步骤1(RT-D4 ADR-D4-1):计价单源外迁 hermes-router-pricing
     # (纯算术 crate;commerce pub use 过渡再导出)。
     # BOHRIUM_V1 D9(RT-D4):计价单源 crate —— 纯算术;唯一内部边 = shared
     # (money 半进位交叉验证;零 SQL/data/ledger)。
     # PLUTONIUM_V1 D1(ADR-PL-01):复式账本 = 经济域唯一写钱基座；
     # 只依赖原语层，零业务符号（不认 users/channels/models/call_logs）。
-    # DARMSTADIUM_V1 D1(TG05 时间单源):mailer 测试信时间戳取时钟收编
+    # DARMSTADTIUM_V1 D1(TG05 时间单源):mailer 测试信时间戳取时钟收编
     # shared::time::now_epoch(基础家族边:shared = 原语层,零业务词表)。
     # ── core 家族(NEODYMIUM_V1 ADR-ND-1/2/3;业务核心域,业主令②独立成域;
     # GADOLINIUM_V1 D2 ADR-GD-1:QuotaLedger 端口上移 data,`usage > commerce`
@@ -50,23 +53,23 @@ edges = [
     # UNBIENNIUM P4-⑦:目录归一面 crate(纯内存;行类型随迁,宿主 re-export)
     # UNBIENNIUM P4-④:SQL 执行面 crate(Hermes Router 留守;业务表 JOIN 不入核心)
     # RADON_V1 D2:共享驱动技术底座(非驱动;零 inventory 注册)
-    # DARMSTADIUM_V1 D3(TG05 货币单源):余额面整数算术收编 shared::money
+    # DARMSTADTIUM_V1 D3(TG05 货币单源):余额面整数算术收编 shared::money
     # THORIUM D11(令⑬):bilibili 薄驱动(无 support 依赖)
     # BOHRIUM_V1 D7(令⑧):accio —— drivers-trait 直连(ADK 信封自持,零第二
     # 协议面);dev tokio = oauth 守卫测试执行器。
-    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time(秒/毫秒双面)
+    # DARMSTADTIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time(秒/毫秒双面)
     # COPERNICIUM_V1 S09/G5-T2:主流厂商五家直属新驱动(令④;文献先行)
-    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
-    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
-    # DARMSTADIUM_V1 D1(TG05 时间单源):COSY 中心站日期 RFC1123 契约字面量
+    # DARMSTADTIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
+    # DARMSTADTIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
+    # DARMSTADTIUM_V1 D1(TG05 时间单源):COSY 中心站日期 RFC1123 契约字面量
     # 收编 shared::time::format_rfc1123_utc(12 家 vendor 先例在册)。
     # UNBIQUADIUM_V1 D8(WO-122 令③):豆包网页驱动并仓入册(仅调用面,零 bespoke
     # 传输;OpenAI 帧翻译走协议 crate 单点)。
     # TENNESSINE_V1(2026-11-07):交换腿成功信封改判(code==0 数字判据,业主
     # 「拿到回调无法添加」根修)+ JWT exp→相对秒(供 sweep 主动轮换,杜绝失效)
     # 收编 base64 解码与 shared::time(trae/cline 同款先例)。
-    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
-    # DARMSTADIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
+    # DARMSTADTIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
+    # DARMSTADTIUM_V1 D2(TG05 时间单源):取时钟收编 shared::time
     # GADOLINIUM_V1 D4(ADR-GD-2):通用平台域出 crate —— 呈现半边物理分离;
     # platform 禁 gateway/usage/routing/drivers 反向边(ND-04/GD-01 负控钉死)。
     # UNHEXQUADIUM_V1 TH-WP-02:基础设施半边析出 platform-core(零业务符号);
@@ -75,6 +78,7 @@ edges = [
     "platform-core > ",
     "platform > account",
     "platform > commerce",
+    "platform > db",
     "platform > invite",
     "platform > oauth",
     "platform > mailer",
@@ -90,6 +94,7 @@ edges = [
     "gateway > marketing-drivers",
     "gateway > account",
     "gateway > commerce",
+    "gateway > db",
     "gateway > oauth",
     "gateway > mailer",
     "gateway > iam",
@@ -127,8 +132,12 @@ edges = [
     "ledger > ",
     "mailer > ",
     "oauth > ",
+    "db > ",
+    # db 只依赖 sqlx 与 core-data 中立类型
     "platform-kit > ",
+    "usage-sqlite > db",
     "usage-sqlite > ",
+    "identity-types > db",
     "identity-types > ",
 ]
 

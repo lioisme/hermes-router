@@ -503,7 +503,7 @@ async fn rotate_secret_handler(
     );
     Ok(axum::Json(json!({
         "ok": true,
-        // DARMSTADIUM D6/D7:三新域计数扩位(出参契约扩位;deploy/README 注记随批)
+        // DARMSTADTIUM D6/D7:三新域计数扩位(出参契约扩位;deploy/README 注记随批)
         "rotated": {
             "channel_credentials": report.channel_credentials,
             "api_keys": report.api_keys,

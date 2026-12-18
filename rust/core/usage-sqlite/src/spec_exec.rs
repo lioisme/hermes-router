@@ -33,7 +33,7 @@ impl UsageSpec {
             f.where_sql()
         );
         let facts: Vec<Option<String>> =
-            hermes_core_data::bind_filter(sqlx::query_scalar::<_, Option<String>>(&sql), &f)
+            hermes_router_db::bind_filter(sqlx::query_scalar::<_, Option<String>>(&sql), &f)
                 .fetch_all(&mut *conn)
                 .await?;
         let pairs: Vec<(String, String)> = facts
@@ -150,7 +150,7 @@ async fn sources_from_dim(
     // 六值 + 未归因:失败行才落非空 dim_key(成功行 = 空串)
     let f = spec.where_dim("error_source");
     let dtable = spec.dim_table();
-    let rows: Vec<(String, i64)> = hermes_core_data::bind_filter(
+    let rows: Vec<(String, i64)> = hermes_router_db::bind_filter(
         sqlx::query_as(&format!(
             "SELECT d.dim_key, COALESCE(SUM(d.calls),0) FROM {dtable} d{} \
                  GROUP BY d.dim_key",
@@ -181,7 +181,7 @@ async fn sources_from_dim(
     rs = rs.with_error_source(None);
     let rf = rs.where_rollup();
     let rtable = rs.rollup_table();
-    let (protection_rejected, provider_billing): (i64, i64) = hermes_core_data::bind_filter(
+    let (protection_rejected, provider_billing): (i64, i64) = hermes_router_db::bind_filter(
         sqlx::query_as(&format!(
             "SELECT COALESCE(SUM(r.protection_rejected_calls),0), \
                         COALESCE(SUM(r.billing_error_calls),0) \
@@ -219,11 +219,11 @@ where
         spec.detail_list_sql()
     };
     let total =
-        hermes_core_data::bind_filter(sqlx::query_scalar::<_, i64>(&count_sql), &count_filter)
+        hermes_router_db::bind_filter(sqlx::query_scalar::<_, i64>(&count_sql), &count_filter)
             .fetch_one(&mut *conn)
             .await?;
     let paged_sql = format!("{list_sql} LIMIT ? OFFSET ?");
-    let mut items = hermes_core_data::bind_filter(sqlx::query_as::<_, R>(&paged_sql), &f)
+    let mut items = hermes_router_db::bind_filter(sqlx::query_as::<_, R>(&paged_sql), &f)
         .bind(window.limit)
         .bind(window.offset)
         .fetch_all(&mut *conn)
@@ -314,13 +314,13 @@ impl UsageSpecExec for UsageSpec {
             fill_metrics("r"),
             f.where_sql()
         );
-        let q = hermes_core_data::bind_filter(sqlx::query_as::<_, TotalsRow>(&totals_sql), &f);
+        let q = hermes_router_db::bind_filter(sqlx::query_as::<_, TotalsRow>(&totals_sql), &f);
         let t = q.fetch_one(pool).await?;
 
         // WO-141 令⑥⑦⑧:峰值 Token / 活跃人数 / 峰值活跃人数 —— 与 active_days
         // 同款**本地日桶**(tz offset 同源);人数纪律 = 窗口值 COUNT(DISTINCT)、
         // 峰值 = 逐桶 COUNT(DISTINCT) 的 MAX,禁跨桶求和(重复计人)。
-        let peak_tokens = hermes_core_data::bind_filter(
+        let peak_tokens = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COALESCE(MAX(bt),0) FROM (SELECT SUM(r.total_tokens) AS bt \
                  FROM {table} r LEFT JOIN users u ON u.id = r.user_id{} \
@@ -331,7 +331,7 @@ impl UsageSpecExec for UsageSpec {
         )
         .fetch_one(pool)
         .await?;
-        let peak_requests = hermes_core_data::bind_filter(
+        let peak_requests = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COALESCE(MAX(dc),0) FROM (SELECT SUM(r.calls) AS dc \
                  FROM {table} r LEFT JOIN users u ON u.id = r.user_id{} \
@@ -342,7 +342,7 @@ impl UsageSpecExec for UsageSpec {
         )
         .fetch_one(pool)
         .await?;
-        let active_users = hermes_core_data::bind_filter(
+        let active_users = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COUNT(DISTINCT CASE WHEN r.user_id = '' THEN NULL ELSE r.user_id END) \
                  FROM {table} r LEFT JOIN users u ON u.id = r.user_id{}",
@@ -352,7 +352,7 @@ impl UsageSpecExec for UsageSpec {
         )
         .fetch_one(pool)
         .await?;
-        let peak_active_users = hermes_core_data::bind_filter(
+        let peak_active_users = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COALESCE(MAX(uc),0) FROM (SELECT COUNT(DISTINCT CASE WHEN r.user_id = '' THEN NULL ELSE r.user_id END) AS uc \
                  FROM {table} r LEFT JOIN users u ON u.id = r.user_id{} \
@@ -377,7 +377,7 @@ impl UsageSpecExec for UsageSpec {
             fm.where_sql()
         );
         let by_model_q =
-            hermes_core_data::bind_filter(sqlx::query_as::<_, ModelRaw>(&by_model_sql), &fm)
+            hermes_router_db::bind_filter(sqlx::query_as::<_, ModelRaw>(&by_model_sql), &fm)
                 .bind(by_model_limit);
         let by_model = by_model_q
             .fetch_all(pool)
@@ -446,7 +446,7 @@ impl UsageSpecExec for UsageSpec {
             fill_metrics("r"),
             f.where_sql()
         );
-        let q = hermes_core_data::bind_filter(sqlx::query_as::<_, PointRaw>(&sql), &f);
+        let q = hermes_router_db::bind_filter(sqlx::query_as::<_, PointRaw>(&sql), &f);
         let rows = q.fetch_all(pool).await?;
         Ok(rows
             .into_iter()
@@ -510,7 +510,7 @@ impl UsageSpecExec for UsageSpec {
             "SELECT *, COALESCE(CAST(calls AS REAL) / NULLIF(SUM(calls) OVER (), 0), 0.0) AS share \
              FROM ({inner}) LIMIT ?"
         );
-        let q = hermes_core_data::bind_filter(sqlx::query_as::<_, GroupRaw>(&sql), &f);
+        let q = hermes_router_db::bind_filter(sqlx::query_as::<_, GroupRaw>(&sql), &f);
         let rows = match dim {
             _ if dim_track => q.bind(limit).fetch_all(pool).await?,
             // 回落明细轨的识别维仍需读取期映射(键归一)。
@@ -595,7 +595,7 @@ impl UsageSpecExec for UsageSpec {
                 )
             }
         };
-        let q = hermes_core_data::bind_filter(sqlx::query_as::<_, SeriesCell>(&sql), &f);
+        let q = hermes_router_db::bind_filter(sqlx::query_as::<_, SeriesCell>(&sql), &f);
         match dim {
             _ if dim_track => q.fetch_all(pool).await,
             GroupDim::Client | GroupDim::ModelVendor => {
@@ -636,7 +636,7 @@ impl UsageSpecExec for UsageSpec {
             Track::Dim if dim_track => self.dim_users_window_sql(dim),
             Track::Dim | Track::Detail => self.detail_grouped_sql(dim, None),
         };
-        let q = hermes_core_data::bind_filter(sqlx::query_as::<_, GroupUsersRow>(&sql), &f);
+        let q = hermes_router_db::bind_filter(sqlx::query_as::<_, GroupUsersRow>(&sql), &f);
         match dim {
             _ if dim_track => q.fetch_all(pool).await,
             GroupDim::Client | GroupDim::ModelVendor => {
@@ -670,7 +670,7 @@ impl UsageSpecExec for UsageSpec {
         f.cond("l.record_type = 'consumption'", None);
         f.cond("l.error_source IS NOT NULL", None);
         // 六值恒六行:库内 GROUP BY 缺哪值,Rust 侧补零值行(闭集单源派生)
-        let rows: Vec<(String, i64)> = hermes_core_data::bind_filter(
+        let rows: Vec<(String, i64)> = hermes_router_db::bind_filter(
             sqlx::query_as(&format!(
                 "SELECT l.error_source, COUNT(*) FROM call_logs l \
                  LEFT JOIN users u ON u.id = l.user_id{} GROUP BY l.error_source",
@@ -697,7 +697,7 @@ impl UsageSpecExec for UsageSpec {
         let mut cf = spec.where_terminal_detail();
         cf.cond("l.status = 0", None);
         let slots = PROTECTION_REJECTION_CODES.map(|_| "?").join(", ");
-        let counts: (i64, i64, i64) = hermes_core_data::bind_filter(
+        let counts: (i64, i64, i64) = hermes_router_db::bind_filter(
             sqlx::query_as(&format!(
                 "SELECT COUNT(*), \
                  COALESCE(SUM(CASE WHEN l.error_source IS NULL THEN 1 ELSE 0 END), 0), \
@@ -766,7 +766,7 @@ impl UsageSpecExec for UsageSpec {
             upstream_bytes: i64,
             downstream_bytes: i64,
         }
-        let q = hermes_core_data::bind_filter(sqlx::query_as::<_, ProducedRow>(&sql), &f);
+        let q = hermes_router_db::bind_filter(sqlx::query_as::<_, ProducedRow>(&sql), &f);
         let t = q.fetch_one(pool).await?;
         let denom =
             t.calls - t.client_error_calls - t.protection_rejected_calls - t.billing_error_calls;
@@ -775,7 +775,7 @@ impl UsageSpecExec for UsageSpec {
         // 窗口 = COUNT(DISTINCT),峰值 = 逐桶 MAX,禁跨桶求和。
         let d_off = self.tz().offset_sql("l.created_at");
         let day_expr = format!("CAST((l.created_at + {d_off} * 60) / 86400 AS INTEGER)");
-        let peak_tokens = hermes_core_data::bind_filter(
+        let peak_tokens = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COALESCE(MAX(bt),0) FROM (SELECT SUM(CASE WHEN l.status = 1 THEN l.total_tokens ELSE 0 END) AS bt \
                  FROM call_logs l LEFT JOIN users u ON u.id = l.user_id{} \
@@ -786,7 +786,7 @@ impl UsageSpecExec for UsageSpec {
         )
         .fetch_one(pool)
         .await?;
-        let peak_requests = hermes_core_data::bind_filter(
+        let peak_requests = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COALESCE(MAX(dc),0) FROM (SELECT COUNT(*) AS dc \
                  FROM call_logs l LEFT JOIN users u ON u.id = l.user_id{} \
@@ -797,7 +797,7 @@ impl UsageSpecExec for UsageSpec {
         )
         .fetch_one(pool)
         .await?;
-        let active_users = hermes_core_data::bind_filter(
+        let active_users = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COUNT(DISTINCT CASE WHEN l.user_id = '' THEN NULL ELSE l.user_id END) \
                  FROM call_logs l LEFT JOIN users u ON u.id = l.user_id{}",
@@ -807,7 +807,7 @@ impl UsageSpecExec for UsageSpec {
         )
         .fetch_one(pool)
         .await?;
-        let peak_active_users = hermes_core_data::bind_filter(
+        let peak_active_users = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COALESCE(MAX(uc),0) FROM (SELECT COUNT(DISTINCT CASE WHEN l.user_id = '' THEN NULL ELSE l.user_id END) AS uc \
                  FROM call_logs l LEFT JOIN users u ON u.id = l.user_id{} \
@@ -818,7 +818,7 @@ impl UsageSpecExec for UsageSpec {
         )
         .fetch_one(pool)
         .await?;
-        let active_days = hermes_core_data::bind_filter(
+        let active_days = hermes_router_db::bind_filter(
             sqlx::query_scalar::<_, i64>(&format!(
                 "SELECT COUNT(DISTINCT {day_expr}) \
                  FROM call_logs l LEFT JOIN users u ON u.id = l.user_id{}",
@@ -858,7 +858,7 @@ impl UsageSpecExec for UsageSpec {
             cost_micros: i64,
         }
         let by_model_limit = by_model_limit(pool).await?;
-        let by_model_q = hermes_core_data::bind_filter(
+        let by_model_q = hermes_router_db::bind_filter(
             sqlx::query_as::<_, ProducedModelRow>(&by_model_sql),
             &fm,
         )
@@ -969,7 +969,7 @@ impl UsageSpecExec for UsageSpec {
                     cost_micros
              FROM ({inner})"#
         );
-        let q = hermes_core_data::bind_filter(sqlx::query_as::<_, PointRaw>(&sql), &f);
+        let q = hermes_router_db::bind_filter(sqlx::query_as::<_, PointRaw>(&sql), &f);
         let rows = q.fetch_all(pool).await?;
         Ok(rows
             .into_iter()

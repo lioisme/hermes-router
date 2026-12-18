@@ -87,7 +87,7 @@ async fn patch_config(state: &AppState, token: &str, uid: &str, config: Value) {
 #[tokio::test]
 async fn capacity_config_post_patch_is_strict_atomic_and_preserves_website() {
     let (pool, dir) = setup_db().await;
-    let state = build_state(pool.clone(), test_config(&pool_path(&dir)), String::new());
+    let state = build_state(pool.clone(), test_config(&pool_path(&dir)), String::new()).await;
     let admin = db::users::register_auto(&pool, "capacity-admin", None, "hash")
         .await
         .unwrap();
@@ -434,7 +434,8 @@ async fn runtime_fixture(
         pool.clone(),
         test_config(&pool_path(&dir)),
         mock.base_url.clone(),
-    );
+    )
+    .await;
     // 存量拒绝用例显式关闭排队；AppState 初始为 fallback，写库后必须装载快照。
     db::settings::set(&pool, db::settings::KEY_CAPACITY_QUEUE_WAIT_MS, "0")
         .await
@@ -1096,7 +1097,8 @@ async fn full_high_priority_leg_is_skipped_from_the_first_attempt() {
         pool.clone(),
         test_config(&pool_path(&dir)),
         busy.base_url.clone(),
-    );
+    )
+    .await;
     let token = access_token(&state, &seed.user_id);
     let busy_uid: String =
         sqlx::query_scalar("SELECT instance_uid FROM provider_instances WHERE channel_id = ?")

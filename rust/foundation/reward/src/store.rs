@@ -913,6 +913,58 @@ async fn set_activity_tasks_tx(
 
 // ─── Claims ──────────────────────────────────────────────────────────────────
 
+/// 领取前置限额检查(只读;与 `claim_activity_tx` 同判据的快速预检)。
+///
+/// 为什么需要:任务证据(尤其 GitHub Star)是外部实查,若先核验再发现
+/// 已领完/超限,用户看到的是「授权失效」而不是「已领取/额度用尽」——既
+/// 多打一次上游,又误导用户反复重授权。事务内仍保留权威检查。
+pub async fn claim_limits_exhausted(
+    pool: &SqlitePool,
+    user_id: &str,
+    activity: &ActivityRow,
+    day_start: i64,
+    day_end: i64,
+) -> Result<Option<RewardError>, sqlx::Error> {
+    if let Some(limit) = activity.total_limit {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM activity_claims WHERE activity_id = ?")
+                .bind(activity.id)
+                .fetch_one(pool)
+                .await?;
+        if count >= limit {
+            return Ok(Some(RewardError::TotalLimitReached));
+        }
+    }
+    if let Some(limit) = activity.per_user_limit {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM activity_claims WHERE user_id = ? AND activity_id = ?",
+        )
+        .bind(user_id)
+        .bind(activity.id)
+        .fetch_one(pool)
+        .await?;
+        if count >= limit {
+            return Ok(Some(RewardError::PerUserLimitReached));
+        }
+    }
+    if let Some(limit) = activity.daily_limit.filter(|n| *n > 0) {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM activity_claims \
+             WHERE user_id = ? AND activity_id = ? AND claimed_at >= ? AND claimed_at < ?",
+        )
+        .bind(user_id)
+        .bind(activity.id)
+        .bind(day_start)
+        .bind(day_end)
+        .fetch_one(pool)
+        .await?;
+        if count >= limit {
+            return Ok(Some(RewardError::DailyLimitReached));
+        }
+    }
+    Ok(None)
+}
+
 /// Claim an activity inside the caller's transaction. One pending `gift_issues`
 /// row is inserted per gift; the caller fulfills then marks each issued. Any
 /// error rolls the whole transaction back, so no claim survives a failed

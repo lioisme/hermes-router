@@ -291,7 +291,7 @@ mod tests {
     /// `success_rate` 同尺(一名一值 V21:两者不得一把分子一把分母);
     /// ③ 客户端断连不再把上游/平台的真实故障率稀释成「看起来更差」。
     #[tokio::test]
-    async fn cadium_platform_rate_excludes_client_failures() {
+    async fn cadmium_platform_rate_excludes_client_failures() {
         let (p, _d) = pool().await; // r1 成功 / r2 失败(未归因)/ r3 成功
         for (rid, source, ts) in [
             ("r4", Some("client"), 1_757_103_600i64),
@@ -404,7 +404,7 @@ mod tests {
     /// 人数纪律 = 窗口值 COUNT(DISTINCT)、峰值 = 逐桶 COUNT(DISTINCT) 的 MAX,
     /// **禁跨桶求和**(u1、u2 各活一天 ⇒ 窗口 2 人,单日峰值仍 1 人)。
     #[tokio::test]
-    async fn unquadrium_summary_peak_tokens_and_active_users() {
+    async fn unquadtrium_summary_peak_tokens_and_active_users() {
         let (p, _d) = pool().await; // r1+r2 同日(u1)、r3 次日(u2)
                                     // 业主令⑩:已删除用户的 `''` 哨兵不得被算成一个“活跃用户”。
         sqlx::query(
@@ -1073,5 +1073,32 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(produced.calls, 1, "Produced = 账务腿");
+    }
+
+    /// T2 回归:Credential 维的 `SeriesCell.key` 是 `Option<String>`,
+    /// rollup SQL 旧形直出 `cc.id`(INTEGER)⇒ sqlx ColumnDecode。显式 CAST 文本后
+    /// 分组序列必须可解码,且 name/key 两列各就各位。
+    #[tokio::test]
+    async fn grouped_series_credential_key_decodes_as_text() {
+        let (p, _d) = pool().await; // r1..r3 均挂 credential_id=40(label='cred-40')
+        let cells = admin_spec()
+            .grouped_series(
+                &p,
+                GroupDim::Credential,
+                hermes_core_primitives::time::DAY_SECS,
+            )
+            .await
+            .expect("Credential 维分组必须可解码(INTEGER→String 不得 ColumnDecode)");
+        assert!(!cells.is_empty(), "夹具含 credential 行,不得空集");
+        assert!(
+            cells.iter().all(|c| c.key.as_deref() == Some("40")),
+            "key = 凭证 id 的文本形态: {cells:?}"
+        );
+        assert!(
+            cells.iter().all(|c| c.name.as_deref() == Some("cred-40")),
+            "name = 凭证 label: {cells:?}"
+        );
+        let calls: i64 = cells.iter().map(|c| c.calls).sum();
+        assert!(calls > 0, "度量必须随行出参: {cells:?}");
     }
 }

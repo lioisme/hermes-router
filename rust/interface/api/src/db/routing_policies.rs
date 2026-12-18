@@ -129,27 +129,9 @@ pub async fn resolve_route_kind(
 
 // ─── error_rules(ADR-P3)──────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
-pub struct ErrorRuleRow {
-    pub id: i64,
-    pub name: String,
-    pub priority: i64,
-    pub match_status: Option<i64>,
-    pub match_code: Option<String>,
-    pub match_keyword: Option<String>,
-    pub failure_class: String,
-    /// HYDRARGYUM_V1 D6d(令③ / 审计 V-009/V-015):命中即把上游原码**归一**为该稳定码
-    /// (`None`/空 = 不改写 —— 列可空即回滚位)。
-    pub stable_code: Option<String>,
-    /// 命中即覆盖客户端**语义位**文案(`None`/空 = 用平台渲染轨)。
-    pub message_override: Option<String>,
-    /// `0` = 该错误对客户端只出通用文案且丢弃上游原文(台账不受影响);`None`/1 = 现行为。
-    pub client_visible: Option<i64>,
-    pub is_active: i64,
-    pub hit_count: i64,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
+// 行类型与「活跃规则」查询下沉 platform 层(供 GatewaySnapshot 热路径消费);
+// 本层只保留管理端 CRUD 与全量列表。
+pub use hermes_router_platform::db::error_rules::ErrorRuleRow;
 
 /// 全量规则行(priority 升序 = 匹配先序;D6 优先级拖拽语义同 client_whitelist)。
 pub async fn list_error_rules(pool: &SqlitePool) -> Result<Vec<ErrorRuleRow>, sqlx::Error> {
@@ -158,18 +140,6 @@ pub async fn list_error_rules(pool: &SqlitePool) -> Result<Vec<ErrorRuleRow>, sq
          failure_class, stable_code, message_override, client_visible, \
          is_active, hit_count, created_at, updated_at \
          FROM error_rules ORDER BY priority, id",
-    )
-    .fetch_all(pool)
-    .await
-}
-
-/// 匹配期活跃规则行(调用期热路径;priority,id 序)。
-pub async fn active_error_rules(pool: &SqlitePool) -> Result<Vec<ErrorRuleRow>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT id, name, priority, match_status, match_code, match_keyword, \
-         failure_class, stable_code, message_override, client_visible, \
-         is_active, hit_count, created_at, updated_at \
-         FROM error_rules WHERE is_active = 1 ORDER BY priority, id",
     )
     .fetch_all(pool)
     .await

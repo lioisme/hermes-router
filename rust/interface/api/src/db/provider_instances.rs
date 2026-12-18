@@ -113,7 +113,7 @@ pub async fn list_paged(
         driver.map(|d| hermes_core_data::Bind::Text(d.to_string())),
     );
     let mut tx = pool.begin().await?;
-    let page = hermes_core_data::run_paged_tx(&mut tx, hermes_core_data::PagedArgs {
+    let page = hermes_router_db::run_paged_tx(&mut tx, hermes_core_data::PagedArgs {
         count_sql: &format!("SELECT COUNT(*) {PROVIDER_INSTANCE_FROM}{}", filter.where_sql()),
         list_sql: &format!("SELECT {PROVIDER_INSTANCE_COLS} {PROVIDER_INSTANCE_FROM}{} ORDER BY pi.display_name COLLATE NOCASE, pi.id", filter.where_sql()),
         filter: &filter,
@@ -263,7 +263,7 @@ pub async fn configs_for_instances(
         "SELECT id, config FROM provider_instances{}",
         filter.where_sql()
     );
-    use hermes_core_data::BindOne;
+    use hermes_router_db::BindOne;
     let mut query = sqlx::query_as(&sql);
     for value in filter.binds() {
         query = query.bind_one(value.clone());
@@ -793,7 +793,7 @@ pub async fn list_models_paged(
             vec![hermes_core_data::Bind::Text(pat)],
         );
     }
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM physical_models{}", f.where_sql()),
@@ -834,7 +834,7 @@ pub async fn list_models_all_paged(
     }
     let joins =
         " FROM physical_models pm JOIN provider_instances pi ON pi.channel_id = pm.channel_id";
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!(

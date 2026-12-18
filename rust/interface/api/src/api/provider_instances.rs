@@ -577,7 +577,7 @@ async fn list_instances(
         vendor: None,
     };
     let (limit, offset, page, page_size) =
-        crate::api::params::page_window(&app.pool, &list_q).await?;
+        crate::api::params::page_window(&app.gateway_settings.load(), &list_q);
     let (rows, total) =
         provider_instances::list_paged(&app.pool, q.driver.as_deref(), limit, offset).await?;
     // RADON_V1 D5:逐实例模型数/凭证数各一条 GROUP BY,列表页零 N+1。
@@ -1600,7 +1600,7 @@ async fn list_all_instance_models(
     // FERMIUM_V1 D5(业主令⑥):平台模型同档 —— q 模糊 + 服务端分页(窗口钳制
     // 单源 `page_window`)。
     let (limit, offset, page, page_size) = crate::api::params::page_window(
-        &app.pool,
+        &app.gateway_settings.load(),
         &crate::api::params::ListPageQuery {
             page: q.page,
             page_size: q.page_size,
@@ -1608,8 +1608,7 @@ async fn list_all_instance_models(
             q: None,
             vendor: None,
         },
-    )
-    .await?;
+    );
     let instance_row_id = match q.instance_uid.as_deref() {
         Some(u) => provider_instances::find_by_uid(&app.pool, u)
             .await?
@@ -1669,7 +1668,7 @@ async fn list_instance_models(
     let id = inst.id;
     // FERMIUM_V1 D5(业主令⑥):平台模型同档 —— q 模糊 + 服务端分页。
     let (limit, offset, page, page_size) = crate::api::params::page_window(
-        &app.pool,
+        &app.gateway_settings.load(),
         &crate::api::params::ListPageQuery {
             page: q.page,
             page_size: q.page_size,
@@ -1677,8 +1676,7 @@ async fn list_instance_models(
             q: None,
             vendor: None,
         },
-    )
-    .await?;
+    );
     let (rows, total) =
         provider_instances::list_models_paged(&app.pool, id, q.q.as_deref(), limit, offset).await?;
     let refs = provider_instances::model_ref_counts(&app.pool, id).await?;

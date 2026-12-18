@@ -294,7 +294,7 @@ pub async fn list_mine_paged(
             ],
         );
     }
-    let page = hermes_core_data::run_paged::<_, ProviderCredentialView>(
+    let page = hermes_router_db::run_paged::<_, ProviderCredentialView>(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!(
@@ -353,7 +353,7 @@ pub async fn list_for_instance_paged(
         "pc.instance_id = ?",
         Some(hermes_core_data::Bind::I64(instance_id)),
     );
-    let page = hermes_core_data::run_paged::<_, ProviderCredentialView>(
+    let page = hermes_router_db::run_paged::<_, ProviderCredentialView>(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!(
@@ -1187,7 +1187,7 @@ pub async fn list_admin_filtered_paged(
             Some(hermes_core_data::Bind::Text(uid.to_string())),
         );
     }
-    let page = hermes_core_data::run_paged::<_, ProviderCredentialView>(
+    let page = hermes_router_db::run_paged::<_, ProviderCredentialView>(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!(

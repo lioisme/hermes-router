@@ -98,7 +98,7 @@ async fn model_sync_status_shape_and_retired_routes() {
     let (pool, dir) = setup_db().await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     // seed_full 的首用户 = 初始管理员
     let token = access_token(&state, &seed.user_id);
 
@@ -178,7 +178,7 @@ async fn usage_speed_follows_filters() {
         .unwrap();
     seed_speed_rows(&pool, &seed.user_id, &bob.id, seed.virtual_model_id, vm2.id).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 缺省(无筛选)= 近 7 天窗:A1 + B1 合格(C1 在 10 天前窗外;A2 无首字)
@@ -249,7 +249,7 @@ async fn instance_cooldown_reset_endpoint() {
             .await
             .unwrap();
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let token = access_token(&state, &seed.user_id);
 
     let (status, body) = request_json(
@@ -280,7 +280,7 @@ async fn settings_auto_sync_patch_roundtrip_and_bounds() {
     let (pool, dir) = setup_db().await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 往返:两轨开关 + 目录间隔落库

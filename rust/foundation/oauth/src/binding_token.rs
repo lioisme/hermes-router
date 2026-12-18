@@ -1,15 +1,20 @@
-//! 用户绑定平台的访问令牌(WO-162 令②:GitHub Star 校验)。
+//! 用户绑定平台的令牌快照(WO-162 令②:GitHub Star 校验)。
 //!
-//! 为什么需要:GitHub 登录/绑定的 access_token 原流程「用完即弃」,无法在领取奖励时
-//! 代表用户校验 Star。本模块把令牌**密文**落 `oauth_binding_tokens`;是否持久化
-//! 由**提供方声明位**决定(`OAuthProvider::persists_access_token`,T8),解绑即删;
-//! 回显走受控 reveal(AAD 绑定 user+provider)。
+//! 为什么需要:GitHub 登录/绑定的 access_token 原流程「用完即弃」,无法在领取
+//! 奖励时代表用户校验 Star。本模块把令牌**密文**落 `oauth_binding_tokens`;
+//! 是否持久化由**提供方声明位**决定(`OAuthProvider::persists_access_token`,T8),
+//! 解绑即删;回显走受控 reveal(AAD 绑定 user+provider)。
+//!
+//! 2026-12-18:完整保存 RFC 6749 §5.1 token 快照 —— `refresh_token`/`expires_at`/
+//! 授予 scope 不再丢弃。GitHub App / 启用过期令牌的 OAuth App 只发 8 小时
+//! access token,refresh token 是「一次授权长期可用」的唯一凭据。
 //!
 //! 安全:
 //! * AEAD 单源 = `hermes_core_primitives::crypto`(库内其余凭证域同源);
 //! * AAD = `hermes-router:oauthuser:{user_id}:{provider}`(跨用户/跨平台不可换用);
-//! * 不可解密 = fail-closed(错误上抛,不静默返空);
-//! * 主密钥轮换必须覆盖本域(`db::secrets` 注册器)。
+//! * 不可解密 = fail-closed(错误上抛,不静默返空);**不删除坏行** ——
+//!   先修主密钥/恢复备份,删行会让唯一证据永久消失;
+//! * 主密钥轮换必须覆盖 access 与 refresh 两列(`db::secrets` 注册器)。
 //!
 //! 边界:本模块只读写 `oauth_binding_tokens`,零业务符号。
 
@@ -22,6 +27,29 @@ pub enum BindingTokenError {
     Crypto(#[from] CryptoError),
     #[error(transparent)]
     Sql(#[from] sqlx::Error),
+}
+
+/// 可长期使用的绑定证据快照(access + refresh + 到期 + 授予 scope + 账号)。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BindingToken {
+    pub access_token: String,
+    /// GitHub/GitLab 等平台会轮换 refresh token;每次刷新后必须整行覆盖。
+    pub refresh_token: Option<String>,
+    /// epoch 秒;None = 平台声明非过期 token。
+    pub expires_at: Option<i64>,
+    /// token 响应实际授予 scope(空格分隔;空串 = 响应未回传)。
+    pub scope: String,
+    /// provider 内的账号 id(同 provider 多身份时用于呈现/排歧)。
+    pub provider_account_id: String,
+}
+
+impl BindingToken {
+    /// 是否需要在领取前刷新(默认提前 5 分钟,避免网络往返中过期)。
+    pub fn needs_refresh(&self, now: i64) -> bool {
+        const SKEW_SECS: i64 = 5 * 60;
+        self.expires_at
+            .is_some_and(|expires_at| expires_at <= now + SKEW_SECS)
+    }
 }
 
 fn aad(user_id: &str, provider: &str) -> String {
@@ -59,30 +87,48 @@ pub fn rotate_cipher(
     crypto::rotate(old_secret, new_secret, &aad(user_id, provider), cipher)
 }
 
-/// 幂等写入/刷新(登录与绑定每次回调都会携带新令牌)。
+/// 幂等写入/刷新(登录、绑定、刷新每次回调都会携带新快照)。
 pub async fn store(
     pool: &SqlitePool,
     user_id: &str,
     provider: &str,
-    token: &str,
+    token: &BindingToken,
     secret: &str,
     now: i64,
 ) -> Result<(), BindingTokenError> {
-    let cipher = seal(secret, user_id, provider, token)?;
+    let access_cipher = seal(secret, user_id, provider, &token.access_token)?;
+    let refresh_cipher = match token.refresh_token.as_deref() {
+        Some(refresh) => Some(seal(secret, user_id, provider, refresh)?),
+        None => None,
+    };
     sqlx::query(
-        "INSERT INTO oauth_binding_tokens (user_id, provider, token_cipher, updated_at) \
-         VALUES (?, ?, ?, ?) \
+        "INSERT INTO oauth_binding_tokens \
+             (user_id, provider, token_cipher, refresh_token_cipher, expires_at, scope, \
+              provider_account_id, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
          ON CONFLICT(user_id, provider) DO UPDATE SET \
-           token_cipher = excluded.token_cipher, updated_at = excluded.updated_at",
+           token_cipher = excluded.token_cipher, \
+           refresh_token_cipher = excluded.refresh_token_cipher, \
+           expires_at = excluded.expires_at, \
+           scope = excluded.scope, \
+           provider_account_id = excluded.provider_account_id, \
+           updated_at = excluded.updated_at",
     )
     .bind(user_id)
     .bind(provider)
-    .bind(cipher)
+    .bind(access_cipher)
+    .bind(refresh_cipher)
+    .bind(token.expires_at)
+    .bind(&token.scope)
+    .bind(&token.provider_account_id)
     .bind(now)
     .execute(pool)
     .await?;
     Ok(())
 }
+
+/// `load` 的列面:access 密文 / refresh 密文 / 到期 / scope / 账号 id。
+type BindingTokenRow = (Vec<u8>, Option<Vec<u8>>, Option<i64>, String, String);
 
 /// 读取并解密;无行 = `Ok(None)`。
 pub async fn load(
@@ -90,21 +136,33 @@ pub async fn load(
     user_id: &str,
     provider: &str,
     secret: &str,
-) -> Result<Option<String>, BindingTokenError> {
-    let cipher: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT token_cipher FROM oauth_binding_tokens WHERE user_id = ? AND provider = ?",
+) -> Result<Option<BindingToken>, BindingTokenError> {
+    let row: Option<BindingTokenRow> = sqlx::query_as(
+        "SELECT token_cipher, refresh_token_cipher, expires_at, scope, provider_account_id \
+         FROM oauth_binding_tokens WHERE user_id = ? AND provider = ?",
     )
     .bind(user_id)
     .bind(provider)
     .fetch_optional(pool)
     .await?;
-    match cipher {
-        None => Ok(None),
-        Some(c) => Ok(Some(open(secret, user_id, provider, &c)?)),
-    }
+    let Some((access_cipher, refresh_cipher, expires_at, scope, provider_account_id)) = row else {
+        return Ok(None);
+    };
+    let access_token = open(secret, user_id, provider, &access_cipher)?;
+    let refresh_token = match refresh_cipher.as_deref() {
+        Some(cipher) => Some(open(secret, user_id, provider, cipher)?),
+        None => None,
+    };
+    Ok(Some(BindingToken {
+        access_token,
+        refresh_token,
+        expires_at,
+        scope,
+        provider_account_id,
+    }))
 }
 
-/// 绑定令牌的可用性判定：只有「有行且可解密」才算可用。
+/// 绑定令牌的可用性判定:只有「有行且可解密」才算可用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BindingTokenState {
     Missing,
@@ -197,46 +255,74 @@ mod tests {
         (pool, dir)
     }
 
+    fn sample(access: &str) -> BindingToken {
+        BindingToken {
+            access_token: access.to_string(),
+            refresh_token: Some("ghr_456".to_string()),
+            expires_at: Some(1_700_000_000),
+            scope: "read:user user:email".to_string(),
+            provider_account_id: "42".to_string(),
+        }
+    }
+
     #[tokio::test]
     async fn store_load_rotate_delete_roundtrip() {
         let (pool, _d) = setup().await;
         let secret = "test-master-key";
-        store(&pool, "u1", "github", "gho_123", secret, 10)
+        store(&pool, "u1", "github", &sample("gho_123"), secret, 10)
             .await
             .unwrap();
-        assert_eq!(
-            load(&pool, "u1", "github", secret)
-                .await
-                .unwrap()
-                .as_deref(),
-            Some("gho_123")
-        );
-        // 密文入库(明文不可见)
-        let raw: Vec<u8> =
-            sqlx::query_scalar("SELECT token_cipher FROM oauth_binding_tokens WHERE user_id='u1'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert!(!raw.windows(7).any(|w| w == b"gho_123"));
-        // 轮换重密封
-        let rotated = rotate_cipher(secret, "new-key", "u1", "github", &raw).unwrap();
-        sqlx::query("UPDATE oauth_binding_tokens SET token_cipher=? WHERE user_id='u1'")
-            .bind(rotated)
-            .execute(&pool)
-            .await
-            .unwrap();
+        let loaded = load(&pool, "u1", "github", secret).await.unwrap().unwrap();
+        assert_eq!(loaded, sample("gho_123"));
+        // 密文入库(明文两列都不可见)
+        let raw: (Vec<u8>, Option<Vec<u8>>) = sqlx::query_as(
+            "SELECT token_cipher, refresh_token_cipher FROM oauth_binding_tokens WHERE user_id='u1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(!raw.0.windows(7).any(|w| w == b"gho_123"));
+        assert!(!raw
+            .1
+            .as_deref()
+            .unwrap_or_default()
+            .windows(7)
+            .any(|w| w == b"ghr_456"));
+        // 轮换重密封(两列)
+        let access = rotate_cipher(secret, "new-key", "u1", "github", &raw.0).unwrap();
+        let refresh =
+            rotate_cipher(secret, "new-key", "u1", "github", raw.1.as_deref().unwrap()).unwrap();
+        sqlx::query(
+            "UPDATE oauth_binding_tokens SET token_cipher=?, refresh_token_cipher=? \
+             WHERE user_id='u1'",
+        )
+        .bind(access)
+        .bind(refresh)
+        .execute(&pool)
+        .await
+        .unwrap();
         assert!(load(&pool, "u1", "github", secret).await.is_err());
         assert_eq!(
             load(&pool, "u1", "github", "new-key")
                 .await
                 .unwrap()
-                .as_deref(),
-            Some("gho_123")
+                .unwrap(),
+            sample("gho_123")
         );
         // 跨平台 AAD 不可换用
-        assert!(open(secret, "u1", "gitlab", &raw).is_err());
+        assert!(open(secret, "u1", "gitlab", &raw.0).is_err());
         // 解绑删除
         assert_eq!(delete(&pool, "u1", "github").await.unwrap(), 1);
         assert!(load(&pool, "u1", "github", secret).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn refresh_window_is_five_minutes() {
+        let mut token = sample("x");
+        token.expires_at = Some(1000);
+        assert!(!token.needs_refresh(500));
+        assert!(token.needs_refresh(701));
+        token.expires_at = None;
+        assert!(!token.needs_refresh(i64::MAX));
     }
 }

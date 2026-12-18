@@ -44,7 +44,7 @@ async fn get_me(state: &AppState, token: &str) -> (StatusCode, Value) {
 async fn cache_hit_then_instant_revocation() {
     let (pool, _dir) = setup_db().await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let row = users::register_auto(&pool, "curium-auth", Some("curium-auth@x.com"), "hash")
         .await
         .unwrap();

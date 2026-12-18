@@ -165,11 +165,11 @@ pub mod api_key_secret {
     }
 }
 
-/// 上游 OAuth 在途流载荷 AAD 前缀(DARMSTADIUM_V1 D6/TG06:轮换域单源 ——
+/// 上游 OAuth 在途流载荷 AAD 前缀(DARMSTADTIUM_V1 D6/TG06:轮换域单源 ——
 /// api::db::upstream_flows 写读面与本仓轮换面共用此常量,禁两处手搓)。
 pub const UPSTREAM_FLOW_AAD_PREFIX: &str = "hermes-router:upstreamflow:";
 
-/// 钱包兑换码 AEAD(DARMSTADIUM_V1 D7/TG06 F4):AAD 绑定
+/// 钱包兑换码 AEAD(DARMSTADTIUM_V1 D7/TG06 F4):AAD 绑定
 /// `hermes-router:redeem:{code_hash}`(hash = 插入前已知的唯一身份 —— AUTOINCREMENT
 /// id 插入前不可知,故域绑定 hash;hash 本身入列不泄密)。明文唯一出口 =
 /// 创建响应一次 + reveal 端点;**hash 仅核销查表索引,非口令哈希语义**。

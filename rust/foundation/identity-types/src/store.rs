@@ -268,6 +268,12 @@ pub async fn delete_user_tx(
     conn: &mut sqlx::SqliteConnection,
     id: &str,
 ) -> Result<bool, sqlx::Error> {
+    // oauth_binding_tokens 无外键(历史洁癖:删表重建代价);删户显式清理,
+    // 否则孤儿密文行会永久留库且仍可被主密钥解密。
+    sqlx::query("DELETE FROM oauth_binding_tokens WHERE user_id = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
     let res = sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(id)
         .execute(&mut *conn)
@@ -410,7 +416,7 @@ pub async fn list(
     // APOGEE_V1 D1.5:两段式分页收口 `hermes-core-data` 单源(AP16;此前本 crate
     // 声明 data 依赖却零引用 = 死依赖,现转为真实消费)。
     let f = list_filter(q, oauth_provider, status, email_domain_filter);
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM users{}", f.where_sql()),
@@ -528,6 +534,17 @@ mod tests {
              admin_role TEXT NOT NULL DEFAULT 'none', \
              last_login_ip TEXT NOT NULL DEFAULT '', last_login_at INTEGER, \
              created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // 2026-12-18:删户显式清理绑定令牌(无外键域);单测最小表面同步。
+        sqlx::query(
+            "CREATE TABLE IF NOT EXISTS oauth_binding_tokens (\
+             user_id TEXT NOT NULL, provider TEXT NOT NULL, token_cipher BLOB NOT NULL, \
+             refresh_token_cipher BLOB, expires_at INTEGER, scope TEXT NOT NULL DEFAULT '', \
+             provider_account_id TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL, \
+             PRIMARY KEY (user_id, provider))",
         )
         .execute(&pool)
         .await
@@ -794,7 +811,7 @@ pub async fn list_auth_events(
         "user_id = ?",
         Some(hermes_core_data::Bind::Text(user_id.to_string())),
     );
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM auth_events{}", f.where_sql()),

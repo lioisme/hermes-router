@@ -1193,7 +1193,9 @@ intro: 'Backoff formula, tolerance window, half-open probes, same-line retry and
     kpiAvgTpm: 'Average TPM',
     hintAvgWindow: 'Last {days}-day average',
     kpiPeakTokens: 'Peak tokens',
-    // WO-141 令⑨:趋势按模型(前五 + 其它)的「其它」图例词
+    // WO-141 令⑨:趋势按模型(前五 + 其它)的图例词;modelLabel 恒为纯文本,
+    // 此键只作类型必需/i18n 兜底(回退时仍可读,不再显示「请求数」)。
+    seriesModel: 'Model',
     seriesOtherModels: 'Other models',
     hintPeakTokens: 'Single-day peak {n}',
     hintSuccessRate: '{n} platform-responsible calls',
@@ -2557,6 +2559,7 @@ sectionDriverParams: 'Driver parameters',
     oauthManualConfirm: 'Confirm manually',
     oauthPasteLabel: 'Paste redirect URL or token',
     oauthPasteLimit: 'This provider only accepts a loopback callback: auto-completion works when the browser runs on the gateway host (or through a tunnel); otherwise paste the full address-bar URL (or the bare token) here.',
+    credentialMethodMissing: 'Driver {driver} exposes no credential method in this deployment: it may not be linked into this binary, or it declares neither OAuth nor a paste field. Check the deployment or provider management.',
     visitOfficialSite: 'Get your credentials',
     websiteTitle: 'Official site',
     websiteNone: 'No built-in site for this driver',

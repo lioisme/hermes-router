@@ -650,8 +650,10 @@ async fn list_orders(
     _admin: AdminContext,
     Query(q): Query<OrdersQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) =
-        crate::api::params::page_window(&app.pool, &page_query(q.page, q.page_size)).await?;
+    let (limit, offset, page, page_size) = crate::api::params::page_window(
+        &app.gateway_settings.load(),
+        &page_query(q.page, q.page_size),
+    );
     let statuses: Vec<&str> = q.status.as_deref().into_iter().collect();
     let (rows, total) = topup::list_topups_paged(
         &app.pool,
@@ -851,8 +853,10 @@ async fn list_attempts(
     _admin: AdminContext,
     Query(q): Query<AttemptsQuery>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (limit, offset, page, page_size) =
-        crate::api::params::page_window(&app.pool, &page_query(q.page, q.page_size)).await?;
+    let (limit, offset, page, page_size) = crate::api::params::page_window(
+        &app.gateway_settings.load(),
+        &page_query(q.page, q.page_size),
+    );
     let (rows, total) = topup::list_attempts_paged(
         &app.pool,
         q.provider_id,

@@ -54,7 +54,7 @@ async fn req(
 async fn admin_state() -> (AppState, SqlitePool, tempfile::TempDir, String) {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let user = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -161,7 +161,7 @@ async fn client_stats_keyed_by_identity_and_rename_only_changes_shell() {
     let (pool, dir) = setup_db().await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 识别规则:命中自定义 UA 事实

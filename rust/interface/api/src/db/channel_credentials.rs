@@ -127,7 +127,7 @@ pub async fn count_active_for(
         "SELECT channel_id, COUNT(*) FROM channel_credentials{} GROUP BY channel_id",
         f.where_sql()
     );
-    let rows: Vec<(i64, i64)> = hermes_core_data::bind_filter(sqlx::query_as(&sql), &f)
+    let rows: Vec<(i64, i64)> = hermes_router_db::bind_filter(sqlx::query_as(&sql), &f)
         .fetch_all(pool)
         .await?;
     for (id, n) in rows {

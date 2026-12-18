@@ -53,7 +53,7 @@ async fn setup_custom() -> (
     // 提交面 validate_secret 会真连上游目录(/models) ⇒ 夹具走 mock 上游。
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let admin = users::register_auto(&pool, "g7l-admin", Some("g7l@x.com"), "h")
         .await
         .unwrap();

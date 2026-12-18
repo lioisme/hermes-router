@@ -513,7 +513,7 @@ pub async fn list_transactions(
         "user_id = ?",
         Some(hermes_core_data::Bind::Text(user_id.to_string())),
     );
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM wallet_transactions{}", f.where_sql()),
@@ -556,7 +556,7 @@ pub async fn list_all_transactions(
             .map(|u| hermes_core_data::Bind::Text(u.clone()))
             .collect(),
     );
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM wallet_transactions{}", f.where_sql()),

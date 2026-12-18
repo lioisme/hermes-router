@@ -457,30 +457,39 @@ pub(crate) async fn oauth_callback(
     }
 }
 
-/// WO-162(令②):持久化绑定平台访问令牌(是否持久化 = 提供方声明位,T8 令⑧;
-/// 密文落库)。失败不阻断登录/绑定(奖励领取时按「令牌缺失」fail-closed 提示重新授权)。
-async fn persist_binding_token(iam: &IamState, user_id: &str, provider: &str, token: &str) {
-    if !hermes_router_oauth::persists_access_token(provider) {
-        return;
+/// WO-162(令②):持久化绑定平台令牌(是否持久化 = 提供方声明位,T8 令⑧;
+/// 密文落库)。返回错误让绑定/建号路径 fail-closed —— 静默吞错会让 UI 显示
+/// 「绑定成功」而领取时立刻 409,是最难定位的坏态。登录路径仅在日志告警
+/// (登录本身不应因奖励证据面失败而失败)。
+async fn persist_binding_token(
+    iam: &IamState,
+    user_id: &str,
+    provider: &str,
+    provider_account_id: &str,
+    token: &hermes_router_oauth::OAuthToken,
+    persists: bool,
+) -> Result<(), hermes_router_oauth::binding_token::BindingTokenError> {
+    if !persists {
+        return Ok(());
     }
     let secret = iam.master_key.read().clone();
-    if let Err(e) = hermes_router_oauth::binding_token::store(
+    hermes_router_oauth::binding_token::store(
         &iam.pool,
         user_id,
         provider,
-        token,
+        &hermes_router_oauth::binding_token::BindingToken {
+            access_token: token.access_token.clone(),
+            refresh_token: token.refresh_token.clone(),
+            expires_at: token
+                .expires_in
+                .map(|secs| hermes_core_primitives::time::now_epoch() + secs),
+            scope: token.scope.clone().unwrap_or_default(),
+            provider_account_id: provider_account_id.to_string(),
+        },
         &secret,
         hermes_core_primitives::time::now_epoch(),
     )
     .await
-    {
-        tracing::warn!(
-            error = %e,
-            user_id,
-            provider,
-            "binding token persist failed; star reward will require re-auth"
-        );
-    }
 }
 
 async fn oauth_callback_inner(
@@ -573,7 +582,7 @@ async fn oauth_callback_inner(
         .await
         .map_err(map_oauth_error)?;
     let profile = p
-        .profile(iam.oauth.http(), &creds, &token)
+        .profile(iam.oauth.http(), &creds, &token.access_token)
         .await
         .map_err(map_oauth_error)?;
     let resp = if mode == "link" {
@@ -613,8 +622,24 @@ async fn oauth_callback_inner(
                     .map_err(map_oauth_error)?;
             }
         }
-        // WO-162(令②):GitHub Star 校验所需令牌(密文落库;其余平台零持久化)
-        persist_binding_token(iam, &user.id, &provider, &token).await;
+        // WO-162(令②):GitHub Star 校验所需令牌(密文落库;其余平台零持久化)。
+        // 绑定是证据面的唯一入口 —— 写失败必须 fail-closed,不能返回 linked=true。
+        persist_binding_token(
+            iam,
+            &user.id,
+            &provider,
+            &profile.provider_account_id,
+            &token,
+            p.persists_access_token(),
+        )
+        .await
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "oauth_binding_token_store_failed",
+                e.to_string(),
+            )
+        })?;
         // FORGE_V1 D9(V-OAT-05):绑定事件(审计旁路,失败不阻断)
         store::record_auth_event(
             &iam.pool,
@@ -662,8 +687,25 @@ async fn oauth_callback_inner(
             .get("user-agent")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        // WO-162:每次登录刷新令牌(令牌可能轮换;失败不阻断登录)
-        persist_binding_token(iam, &user.id, &provider, &token).await;
+        // WO-162:每次登录刷新令牌(令牌可能轮换;登录本身不因证据面失败而失败,
+        // 但必须留 WARN —— 静默会让「登录成功、领取 409」再次成为无头案)
+        if let Err(e) = persist_binding_token(
+            iam,
+            &user.id,
+            &provider,
+            &profile.provider_account_id,
+            &token,
+            p.persists_access_token(),
+        )
+        .await
+        {
+            tracing::warn!(
+                error = %e,
+                user_id = %user.id,
+                provider = %provider,
+                "binding token persist failed; star reward may require re-auth"
+            );
+        }
         // 每次登录都刷新第三方资料快照，避免绑定信息陈旧/不可用。
         if let Err(e) =
             hermes_router_oauth::update_profile_snapshot(&iam.pool, &user.id, &provider, &profile)
@@ -734,8 +776,23 @@ async fn oauth_callback_inner(
         hermes_router_oauth::link_identity(&iam.pool, &user.id, &provider, &profile)
             .await
             .map_err(map_oauth_error)?;
-        // WO-162:建号即登录也持久化令牌(与绑定/登录两径同律)
-        persist_binding_token(iam, &user.id, &provider, &token).await;
+        // WO-162:建号即登录也持久化令牌(与绑定/登录两径同律;失败 fail-closed)
+        persist_binding_token(
+            iam,
+            &user.id,
+            &provider,
+            &profile.provider_account_id,
+            &token,
+            p.persists_access_token(),
+        )
+        .await
+        .map_err(|e| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "oauth_binding_token_store_failed",
+                e.to_string(),
+            )
+        })?;
         tracing::info!(
             user_id = %user.id,
             provider = %provider,

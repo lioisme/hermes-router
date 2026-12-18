@@ -69,7 +69,7 @@ async fn usage_is_scoped_to_current_user() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let alice = access_token(&state, &seed.user_id);
 
     // alice 调 2 次
@@ -108,7 +108,7 @@ async fn usage_logs_filter_by_model() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let alice = access_token(&state, &seed.user_id);
     chat(&state, &alice).await;
     state.business.reporter.flush().await.unwrap();
@@ -138,7 +138,7 @@ async fn client_request_id_cannot_suppress_billing() {
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&_dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let token = access_token(&state, &seed.user_id);
 
     for _ in 0..2 {

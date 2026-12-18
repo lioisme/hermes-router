@@ -228,7 +228,7 @@ impl OAuthProvider for GenericProvider {
         code: &str,
         redirect_uri: Option<&str>,
         pkce_verifier: Option<&str>,
-    ) -> Result<String, OAuthError> {
+    ) -> Result<crate::OAuthToken, OAuthError> {
         engine::exchange_code(
             http,
             &self.cfg.token_url,
@@ -238,6 +238,23 @@ impl OAuthProvider for GenericProvider {
             redirect_uri,
             self.basic_auth(),
             pkce_verifier,
+        )
+        .await
+    }
+
+    async fn refresh(
+        &self,
+        http: &reqwest::Client,
+        creds: &ProviderCredentials,
+        refresh_token: &str,
+    ) -> Result<crate::OAuthToken, OAuthError> {
+        engine::refresh_token(
+            http,
+            &self.cfg.token_url,
+            &creds.client_id,
+            &creds.client_secret,
+            refresh_token,
+            self.basic_auth(),
         )
         .await
     }

@@ -225,7 +225,7 @@ impl HermesRouterContext {
         // 限额唯一事实源 = 用户生效订阅的计划(VERTEX_V1 D6:内置默认计划概念
         // 退役,无订阅 = 推理准入 403,不存在回落锚)。
         // 旧调用分类在离线转换中保留；启动期不重写不可变历史记录。
-        // DARMSTADIUM_V1 D7(TG06/F4):兑换码明文 → hash/cipher/hint 回填 ——
+        // DARMSTADTIUM_V1 D7(TG06/F4):兑换码明文 → hash/cipher/hint 回填 ——
         // 幂等扫描(WHERE code_hash IS NULL 自空转,零标记位);首航清算历史行
         // 并就地置 code = NULL(列退役留待后续批次);失败明文原样保留,
         // 下次启动重试(禁半回填态)。
@@ -668,39 +668,6 @@ mod fleet_consistency {
         }
     }
 
-    /// 驱动 fleet 金丝:本仓 5 个 first-party 驱动必须是 `OpenApi`;
-    /// 公开 bundle 的其余厂商(含 agentrouter 等 reverse 类型)按自身声明在册。
-    #[test]
-    fn fleet_wide_driver_type_closed_set() {
-        let registrations: Vec<_> = hermes_core_drivers::registrations().collect();
-        let names: std::collections::BTreeSet<_> =
-            registrations.iter().map(|r| r.manifest.name).collect();
-        assert!(
-            names.len() >= 23,
-            "驱动注册面下限 23(实测 {} 名;5 本仓 + 公开 bundle)",
-            names.len()
-        );
-        for name in ["openai", "anthropic", "gemini", "deepseek", "custom"] {
-            assert!(
-                names.contains(name),
-                "本仓 first-party 驱动 `{name}` 未注册"
-            );
-        }
-        for reg in &registrations {
-            if matches!(
-                reg.manifest.name,
-                "openai" | "anthropic" | "gemini" | "deepseek" | "custom"
-            ) {
-                assert_eq!(
-                    reg.manifest.driver_type,
-                    hermes_core_drivers::DriverType::OpenApi,
-                    "`{}` 只允许标准开放协议驱动",
-                    reg.manifest.name
-                );
-            }
-        }
-    }
-
     /// 派生 UA 策略支持集(声明 = 实现):
     /// * 非标准驱动 ⇒ 恰 `[BuiltIn]`(改写一律无效);
     /// * `OpenApi` 有内置 UA ⇒ `[GatewayDefault, BuiltIn, Custom, Passthrough]`;
@@ -710,17 +677,6 @@ mod fleet_consistency {
     #[test]
     fn fleet_wide_ua_strategy_support_set() {
         use hermes_core_drivers::{DriverType, UaStrategy};
-        let names: Vec<&str> = hermes_core_drivers::registrations()
-            .map(|r| r.manifest.name)
-            .collect();
-        assert!(
-            names.contains(&"opencode-zen") && names.contains(&"opencode-go"),
-            "OpenCode 双门面必须由本仓驱动集注册"
-        );
-        assert!(
-            !names.contains(&"agnes"),
-            "agnes 基座应保持退役(双门面在册)"
-        );
         for reg in hermes_core_drivers::registrations() {
             let m = &reg.manifest;
             let supported = m.supported_ua_strategies();

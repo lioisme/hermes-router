@@ -6,9 +6,9 @@
 //! * `mail_senders.password_cipher` → `hermes-router:mailsender:{id}`(account::senders);
 //! * `oauth_providers.client_secret_cipher` → `hermes-router:oauth:{provider}`(account::oauth);
 //! * `payment_providers.secret_cipher`+`private_key_cipher` → `hermes-router:payment:{id}`(crypto::payment_secret;BISMUTH 第五域);
-//! * `upstream_oauth_flows.payload` → `hermes-router:upstreamflow:{id}`(crypto::UPSTREAM_FLOW_AAD_PREFIX;DARMSTADIUM D6/F3 漏注册补齐 —— 漏注册 = 轮换后挂起流不可解);
-//! * `mail_outbox.payload` → `hermes-router:mailoutbox:{id}`(account::mail_outbox::PAYLOAD_AAD_PREFIX;DARMSTADIUM D6/F3 扩面 —— 验证码载荷);
-//! * `gift_codes.code_cipher` → `hermes-router:redeem:{code_hash}`(crypto::redeem_secret;DARMSTADIUM D7/F4 兑换码密文化 —— hash 仅查表索引)。
+//! * `upstream_oauth_flows.payload` → `hermes-router:upstreamflow:{id}`(crypto::UPSTREAM_FLOW_AAD_PREFIX;DARMSTADTIUM D6/F3 漏注册补齐 —— 漏注册 = 轮换后挂起流不可解);
+//! * `mail_outbox.payload` → `hermes-router:mailoutbox:{id}`(account::mail_outbox::PAYLOAD_AAD_PREFIX;DARMSTADTIUM D6/F3 扩面 —— 验证码载荷);
+//! * `gift_codes.code_cipher` → `hermes-router:redeem:{code_hash}`(crypto::redeem_secret;DARMSTADTIUM D7/F4 兑换码密文化 —— hash 仅查表索引)。
 //!
 //! 纪律:
 //! * **事务内执行**——任一行旧钥解密失败即整体回滚(fail-closed,零半迁移态);
@@ -31,11 +31,11 @@ pub struct RotateReport {
     pub oauth_providers: usize,
     /// BISMUTH_V1 第五密文域(出参契约扩位;deploy/README 升级注记在册)
     pub payment_providers: usize,
-    /// DARMSTADIUM_V1 D6/F3:上游 OAuth 在途流载荷域(出参契约扩位)
+    /// DARMSTADTIUM_V1 D6/F3:上游 OAuth 在途流载荷域(出参契约扩位)
     pub upstream_oauth_flows: usize,
-    /// DARMSTADIUM_V1 D6/F3:邮件出站载荷域(出参契约扩位)
+    /// DARMSTADTIUM_V1 D6/F3:邮件出站载荷域(出参契约扩位)
     pub mail_outbox: usize,
-    /// DARMSTADIUM_V1 D7/F4:钱包兑换码域(出参契约扩位)
+    /// DARMSTADTIUM_V1 D7/F4:钱包兑换码域(出参契约扩位)
     pub gift_codes: usize,
     /// WO-162 令②:用户绑定平台访问令牌域(出参契约扩位)
     pub oauth_binding_tokens: usize,
@@ -277,7 +277,7 @@ impl CipherDomainRotator for PaymentProvidersDomain {
     }
 }
 
-/// 域 6:上游 OAuth 在途流载荷(DARMSTADIUM_V1 D6/F3:漏注册 = 轮换后挂起流
+/// 域 6:上游 OAuth 在途流载荷(DARMSTADTIUM_V1 D6/F3:漏注册 = 轮换后挂起流
 /// 不可解 ⇒ 设备码/授权码流程数据丢失)。仅转**未过期**行 —— 过期行载荷已无
 /// 消费语义,corrupt 死行不再阻断轮换(fail-closed 语义 = 存量**未过期**密文必须可解)。
 struct UpstreamOAuthFlowsDomain;
@@ -326,7 +326,7 @@ impl CipherDomainRotator for UpstreamOAuthFlowsDomain {
     }
 }
 
-/// 域 7:邮件出站载荷(DARMSTADIUM_V1 D6/F3 扩面:验证码载荷密文;AAD 单源 =
+/// 域 7:邮件出站载荷(DARMSTADTIUM_V1 D6/F3 扩面:验证码载荷密文;AAD 单源 =
 /// account::mail_outbox::PAYLOAD_AAD_PREFIX)。全行转 —— queued/sent/dead 同域
 /// 同钥,终态行 7 天保留窗内仍须可解(管理面取证)。
 struct MailOutboxDomain;
@@ -375,7 +375,7 @@ impl CipherDomainRotator for MailOutboxDomain {
     }
 }
 
-/// 域 8:礼品兑换码(DARMSTADIUM_V1 D7/F4:明文列退役 → hash+cipher;AAD =
+/// 域 8:礼品兑换码(DARMSTADTIUM_V1 D7/F4:明文列退役 → hash+cipher;AAD =
 /// `hermes-router:redeem:{code_hash}`,hash 插入前已知唯一身份)。NULL 密文行 =
 /// 回填钩子未及(fail-closed 明文保留态),跳过不视为失败(与 api_keys NULL 同律;
 /// 回填钩子 serving 前清账,serving 态无 NULL)。
@@ -433,14 +433,14 @@ impl CipherDomainRotator for OAuthBindingTokensDomain {
         old_secret: &str,
         new_secret: &str,
     ) -> Result<usize, RotateError> {
-        let rows: Vec<(String, String, Vec<u8>)> = sqlx::query_as(
-            "SELECT user_id, provider, token_cipher FROM oauth_binding_tokens \
-             ORDER BY user_id, provider",
+        let rows: Vec<(String, String, Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT user_id, provider, token_cipher, refresh_token_cipher \
+             FROM oauth_binding_tokens ORDER BY user_id, provider",
         )
         .fetch_all(&mut **tx)
         .await?;
         let mut n = 0;
-        for (user_id, provider, cipher) in rows {
+        for (user_id, provider, cipher, refresh_cipher) in rows {
             let resealed = hermes_router_oauth::binding_token::rotate_cipher(
                 old_secret, new_secret, &user_id, &provider, &cipher,
             )
@@ -448,10 +448,25 @@ impl CipherDomainRotator for OAuthBindingTokensDomain {
                 domain: self.domain(),
                 row: format!("{user_id}/{provider}"),
             })?;
+            // refresh token 与 access token 同域同 AAD;漏转 = 过期后无法续期。
+            let resealed_refresh = match refresh_cipher.as_deref() {
+                Some(cipher) => Some(
+                    hermes_router_oauth::binding_token::rotate_cipher(
+                        old_secret, new_secret, &user_id, &provider, cipher,
+                    )
+                    .map_err(|_| RotateError::Undecryptable {
+                        domain: self.domain(),
+                        row: format!("{user_id}/{provider}/refresh"),
+                    })?,
+                ),
+                None => None,
+            };
             sqlx::query(
-                "UPDATE oauth_binding_tokens SET token_cipher = ? WHERE user_id = ? AND provider = ?",
+                "UPDATE oauth_binding_tokens SET token_cipher = ?, refresh_token_cipher = ? \
+                 WHERE user_id = ? AND provider = ?",
             )
             .bind(&resealed)
+            .bind(resealed_refresh)
             .bind(&user_id)
             .bind(&provider)
             .execute(&mut **tx)
@@ -506,7 +521,7 @@ pub async fn rotate_all(
 }
 
 /// 存量密文行总量(密文域 UNION;CURIUM_V1 D1 令① / CU-04 密钥丢失预判的
-/// 判据输入;DARMSTADIUM D6 扩 flows/mail_outbox 两域)。只读;零 = 新库或
+/// 判据输入;DARMSTADTIUM D6 扩 flows/mail_outbox 两域)。只读;零 = 新库或
 /// 已全轮换,> 0 = 存量密文等待密钥匹配。
 pub async fn count_cipher_rows(pool: &sqlx::SqlitePool) -> sqlx::Result<i64> {
     sqlx::query_scalar(
@@ -542,7 +557,7 @@ mod count_tests {
             "CREATE TABLE upstream_oauth_flows (id TEXT PRIMARY KEY, payload BLOB, expires_at INTEGER)",
             "CREATE TABLE mail_outbox (id TEXT PRIMARY KEY, payload BLOB, status TEXT)",
             "CREATE TABLE gift_codes (id INTEGER PRIMARY KEY, code_hash TEXT, code_cipher BLOB)",
-            "CREATE TABLE oauth_binding_tokens (user_id TEXT, provider TEXT, token_cipher BLOB, updated_at INTEGER, PRIMARY KEY (user_id, provider))",
+            "CREATE TABLE oauth_binding_tokens (user_id TEXT, provider TEXT, token_cipher BLOB, refresh_token_cipher BLOB, expires_at INTEGER, scope TEXT NOT NULL DEFAULT '', provider_account_id TEXT NOT NULL DEFAULT '', updated_at INTEGER, PRIMARY KEY (user_id, provider))",
         ] {
             sqlx::query(ddl).execute(&pool).await.expect("ddl");
         }
@@ -590,10 +605,13 @@ mod count_tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO oauth_binding_tokens VALUES ('u1', 'github', x'09', 1)")
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO oauth_binding_tokens (user_id, provider, token_cipher, updated_at) \
+             VALUES ('u1', 'github', x'09', 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         assert_eq!(count_cipher_rows(&pool).await.unwrap(), 9);
     }
 }

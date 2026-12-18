@@ -87,6 +87,9 @@ pub struct PlatformState {
     /// 写后热交换 + 60s 维护兜底,请求路径零回源。settings 域 = 平台半边;
     /// 业务半边经 Arc 克隆共享(BusinessState.gateway_settings)。
     pub gateway_settings: std::sync::Arc<arc_swap::ArcSwap<crate::db::settings::GatewaySnapshot>>,
+    /// 匿名公开配置整响应缓存(60s TTL + 单飞重建;写后 invalidate)。
+    /// 把 `/public/config` 的 25-30 次点查降为每分钟一次。
+    pub public_config: std::sync::Arc<crate::cache::TtlCache<serde_json::Value>>,
     /// 主密钥热换持位(四密文域共享;轮换注册制 D14)。
     pub master_secret: std::sync::Arc<parking_lot::RwLock<zeroize::Zeroizing<String>>>,
     pub jwt: hermes_router_account::jwt::JwtService,
@@ -160,5 +163,7 @@ impl PlatformState {
                 "gateway settings snapshot reload failed; keeping previous snapshot"
             ),
         }
+        // 设置写/维护 reconcile 后公开配置缓存同步失效(下一次读重建)。
+        self.public_config.invalidate().await;
     }
 }

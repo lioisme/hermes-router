@@ -2165,6 +2165,7 @@ pub struct GatewaySnapshot {
     pub brand_name: String,
     pub usage_max_range_days: i64,
     pub page_size_max: i64,
+    pub batch_limit: i64,
     pub uptime_window_days: i64,
     pub catalog_window_hours: i64,
     pub leg_cooldown_secs: i64,
@@ -2203,6 +2204,10 @@ pub struct GatewaySnapshot {
     pub debug_capture_limit: i64,
     pub debug_capture_body_max_kb: i64,
     pub debug_capture_total_mb: i64,
+    /// 热路径错误契约登记簿与归因规则(管理写/60s reconcile 后 reload;
+    /// 推理与失败路径零回源)。
+    pub error_registry: std::sync::Arc<crate::db::error_registry::ErrorRegistry>,
+    pub error_rules: std::sync::Arc<Vec<crate::db::error_rules::ErrorRuleRow>>,
 }
 
 impl GatewaySnapshot {
@@ -2234,6 +2239,7 @@ impl GatewaySnapshot {
             brand_name: String::new(),
             usage_max_range_days: USAGE_MAX_RANGE_DAYS_DEFAULT,
             page_size_max: PAGE_SIZE_MAX_DEFAULT,
+            batch_limit: BATCH_LIMIT_DEFAULT,
             uptime_window_days: UPTIME_WINDOW_DAYS_DEFAULT,
             catalog_window_hours: CATALOG_WINDOW_HOURS_DEFAULT,
             leg_cooldown_secs: LEG_COOLDOWN_DEFAULT,
@@ -2265,6 +2271,8 @@ impl GatewaySnapshot {
             debug_capture_limit: DEBUG_CAPTURE_LIMIT_DEFAULT,
             debug_capture_body_max_kb: DEBUG_CAPTURE_BODY_MAX_KB_DEFAULT,
             debug_capture_total_mb: DEBUG_CAPTURE_TOTAL_MB_DEFAULT,
+            error_registry: std::sync::Arc::new(crate::db::error_registry::ErrorRegistry::default()),
+            error_rules: std::sync::Arc::new(Vec::new()),
         }
     }
 }
@@ -2286,6 +2294,20 @@ pub async fn load_gateway_snapshot(pool: &SqlitePool) -> Result<GatewaySnapshot,
     let config_str = |r: Result<String, ConfigError>| {
         r.map_err(|e| sqlx::Error::Protocol(format!("gateway snapshot: {e}")))
     };
+    let error_registry = crate::db::error_registry::ErrorRegistry::load(pool)
+        .await
+        .map(std::sync::Arc::new)
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "error_registry snapshot load failed; using empty registry");
+            std::sync::Arc::new(crate::db::error_registry::ErrorRegistry::default())
+        });
+    let error_rules = crate::db::error_rules::active_error_rules(pool)
+        .await
+        .map(std::sync::Arc::new)
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "error_rules snapshot load failed; using empty rules");
+            std::sync::Arc::new(Vec::new())
+        });
     Ok(GatewaySnapshot {
         protocol_enabled: protocols,
         protocol_conversion_enabled: config_bool(protocol_conversion_enabled(pool).await)?,
@@ -2297,6 +2319,7 @@ pub async fn load_gateway_snapshot(pool: &SqlitePool) -> Result<GatewaySnapshot,
         brand_name: config_str(hermes_router_account::settings::brand_name(pool).await)?,
         usage_max_range_days: usage_max_range_days(pool).await?,
         page_size_max: page_size_max(pool).await?,
+        batch_limit: batch_limit(pool).await?,
         uptime_window_days: uptime_window_days(pool).await?,
         catalog_window_hours: catalog_window_hours(pool).await?,
         leg_cooldown_secs: leg_cooldown_secs(pool).await?,
@@ -2368,6 +2391,8 @@ pub async fn load_gateway_snapshot(pool: &SqlitePool) -> Result<GatewaySnapshot,
         capacity_busy_ttl_secs: capacity_busy_ttl_secs(pool).await?,
         rematch_max_attempts: rematch_max_attempts(pool).await?,
         rematch_on_empty: config_bool(rematch_on_empty(pool).await)?,
+        error_registry,
+        error_rules,
     })
 }
 

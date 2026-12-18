@@ -49,7 +49,7 @@ async fn moscovium_upstream_400_rematches_and_trail_lands() {
     let bad = spawn_mock_upstream(MockMode::Client400).await;
     let healthy = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, bad.base_url.clone());
+    let state = build_state(pool.clone(), cfg, bad.base_url.clone()).await;
     let seed = seed_full(&pool, &bad.base_url, "priority_weight", 1).await;
     add_leg(&pool, seed.virtual_model_id, &healthy.base_url, 1).await;
     let user = access_token(&state, &seed.user_id);
@@ -111,7 +111,7 @@ async fn moscovium_exhausted_non200_returns_last_upstream_error() {
     let bad1 = spawn_mock_upstream(MockMode::Client400).await;
     let bad2 = spawn_mock_upstream(MockMode::Client400).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, bad1.base_url.clone());
+    let state = build_state(pool.clone(), cfg, bad1.base_url.clone()).await;
     let seed = seed_full(&pool, &bad1.base_url, "priority_weight", 1).await;
     add_leg(&pool, seed.virtual_model_id, &bad2.base_url, 1).await;
     let user = access_token(&state, &seed.user_id);

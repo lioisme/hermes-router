@@ -71,6 +71,23 @@ pub async fn uid_of(pool: &sqlx::SqlitePool, id: i64) -> Option<String> {
         .flatten()
 }
 
+/// 批量专业 ID(列表页零 N+1;空集零查询)。
+pub async fn uids_of(
+    pool: &sqlx::SqlitePool,
+    ids: &[i64],
+) -> Result<std::collections::HashMap<i64, String>, sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let marks = vec!["?"; ids.len()].join(",");
+    let sql = format!("SELECT id, model_uid FROM physical_models WHERE id IN ({marks})");
+    let mut query = sqlx::query_as::<_, (i64, String)>(&sql);
+    for id in ids {
+        query = query.bind(id);
+    }
+    Ok(query.fetch_all(pool).await?.into_iter().collect())
+}
+
 /// DUBNIUM_V1 D4:按专业 ID 寻址(REST Path 换轨后的唯一外部寻址形态)。
 pub async fn find_by_uid(
     pool: &sqlx::SqlitePool,
@@ -497,7 +514,7 @@ pub async fn list_paged(
             ))),
         );
     }
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM physical_models{}", f.where_sql()),

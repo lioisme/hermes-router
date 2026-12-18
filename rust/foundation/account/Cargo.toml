@@ -34,6 +34,7 @@ email-address-parser.workspace = true
 mailchecker.workspace = true
 hermes-router-mailer.workspace = true
 hermes-core-data.workspace = true
+hermes-router-db.workspace = true
 hermes-router-oauth.workspace = true
 # HARMONY_V1 D6/D9:时间单源(shared::time)与限流原语面(shared::ratelimit)
 hermes-core-primitives.workspace = true

@@ -337,6 +337,24 @@ describe('CredentialsPage 实例可见性与停用呈现 (WO-111 G9-T2 令㉑ ·
     is_public: true,
   }
 
+  it('驱动既无 OAuth 流也无手贴面:凭证卡出显式诊断,不再静默空白', async () => {
+    apiMock.providerInstancesApi.userInstances.mockResolvedValue([
+      {
+        ...instance,
+        driver_name: 'unlinked-fixture',
+        accepts_paste_credentials: false,
+        credential_acquisition_detail: [],
+        oauth: null,
+      },
+    ])
+    const w = await mountCreate()
+    const notice = document.body.querySelector('[data-testid="credential-method-missing"]')
+    expect(notice, '空凭证卡必须是显式诊断而非空白').toBeTruthy()
+    expect(document.body.textContent).toContain('unlinked-fixture')
+    w.unmount()
+    document.body.innerHTML = ''
+  })
+
   it('整停但接收中的实例:可选中(可选性判据 = accepting),出停用提示不渲染提交表单', async () => {
     apiMock.providerInstancesApi.userInstances.mockResolvedValue([stoppedInstance])
     const w = await mountCreate()

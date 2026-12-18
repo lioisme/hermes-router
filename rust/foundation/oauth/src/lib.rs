@@ -59,6 +59,22 @@ impl ProviderCredentials {
     }
 }
 
+/// RFC 6749 §5.1 token 响应的完整快照。
+///
+/// 为什么不能只留 access_token:GitHub App / 启用「过期用户令牌」的 OAuth App
+/// 只发 8 小时 access token,`refresh_token` 是唯一无感续期凭据;把它丢弃等于
+/// 把「一次授权长期可用」变成「每 8 小时重新授权」。
+#[derive(Debug, Clone, Default)]
+pub struct OAuthToken {
+    pub access_token: String,
+    /// 可空 = 平台不发 refresh token(经典非过期 OAuth token)。
+    pub refresh_token: Option<String>,
+    /// access token 剩余秒数;None = 非过期 token。
+    pub expires_in: Option<i64>,
+    /// 实际授予 scope(token 响应为准,不是授权请求的静态声明)。
+    pub scope: Option<String>,
+}
+
 /// 驱动声明的可配置字段 schema(管理台泛化渲染,前端零 provider 具名感知;
 /// 文案键 `oauth.field.${key}` 命中时用四语标签,未命中回退 label 原文)。
 #[derive(Debug, Clone, Serialize)]
@@ -287,7 +303,8 @@ pub trait OAuthProvider: Send + Sync {
         redirect_uri: Option<&str>,
         pkce_verifier: Option<&str>,
     ) -> String;
-    /// 授权码换 access_token(RFC 6749 §4.1.3;`pkce_verifier` 配对校验)
+    /// 授权码换 token(RFC 6749 §4.1.3;`pkce_verifier` 配对校验)。
+    /// 返回完整 token 快照 —— access/refresh/expiry/scope 不允许在域边界丢弃。
     async fn exchange(
         &self,
         http: &reqwest::Client,
@@ -295,7 +312,20 @@ pub trait OAuthProvider: Send + Sync {
         code: &str,
         redirect_uri: Option<&str>,
         pkce_verifier: Option<&str>,
-    ) -> Result<String, OAuthError>;
+    ) -> Result<OAuthToken, OAuthError>;
+
+    /// RFC 6749 §6:refresh token 换新 access token(可轮换 refresh token)。
+    /// 缺省不支持;只有声明 `persists_access_token` 的平台需要实现。
+    async fn refresh(
+        &self,
+        _http: &reqwest::Client,
+        _creds: &ProviderCredentials,
+        _refresh_token: &str,
+    ) -> Result<OAuthToken, OAuthError> {
+        Err(OAuthError::Exchange(
+            "refresh token not supported by this provider".into(),
+        ))
+    }
     /// 拉取归一化身份(携凭据 —— self-hosted 的 userinfo 与 token 同源)
     async fn profile(
         &self,
@@ -344,6 +374,18 @@ pub fn persists_access_token(provider_id: &str) -> bool {
 }
 
 // ─── 错误 ────────────────────────────────────────────────────────────────────
+
+/// 绑定令牌无感续期的错误面(与登录/绑定错误分开:领取路径据此决定
+/// 「稍后重试」还是「重新授权」)。
+#[derive(Debug, thiserror::Error)]
+pub enum BindingRefreshError {
+    #[error(transparent)]
+    Token(#[from] binding_token::BindingTokenError),
+    #[error(transparent)]
+    OAuth(#[from] OAuthError),
+    #[error("oauth provider is not configured: {0}")]
+    ProviderUnavailable(String),
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum OAuthError {
@@ -535,6 +577,56 @@ impl OAuthRegistry {
 
     pub fn credentials(&self, id: &str) -> Option<ProviderCredentials> {
         self.credentials.read().get(id).cloned()
+    }
+
+    /// 用已持久化的 refresh token 无感续期,成功后整行覆盖新快照。
+    ///
+    /// 返回 `Ok(None)` = 没有绑定行或没有 refresh token(经典非过期 token);
+    /// 返回 `Err` = 刷新被平台拒绝/网络失败,调用方应提示重授权或稍后重试,
+    /// **不得删除绑定行**。
+    pub async fn refresh_binding_token(
+        &self,
+        pool: &SqlitePool,
+        user_id: &str,
+        provider: &str,
+    ) -> Result<Option<String>, BindingRefreshError> {
+        // 先把密钥快照拷出:parking_lot 读锁 guard 不可跨 await(否则 future !Send)。
+        let secret = self.master_key.read().clone();
+        let Some(mut token) = binding_token::load(pool, user_id, provider, &secret).await? else {
+            return Ok(None);
+        };
+        let Some(refresh_token) = token.refresh_token.clone() else {
+            return Ok(None);
+        };
+        let p = self
+            .provider(provider)
+            .ok_or_else(|| BindingRefreshError::ProviderUnavailable(provider.to_string()))?;
+        let creds = self
+            .credentials(provider)
+            .ok_or_else(|| BindingRefreshError::ProviderUnavailable(provider.to_string()))?;
+        let next = p.refresh(&self.http, &creds, &refresh_token).await?;
+        token.access_token = next.access_token;
+        // 平台可能轮换 refresh token;未回传时保留旧值(RFC 6749 §6 允许)。
+        token.refresh_token = match next.refresh_token {
+            Some(rotated) => Some(rotated),
+            None => Some(refresh_token),
+        };
+        token.expires_at = next
+            .expires_in
+            .map(|secs| hermes_core_primitives::time::now_epoch() + secs);
+        if let Some(scope) = next.scope {
+            token.scope = scope;
+        }
+        binding_token::store(
+            pool,
+            user_id,
+            provider,
+            &token,
+            &secret,
+            hermes_core_primitives::time::now_epoch(),
+        )
+        .await?;
+        Ok(Some(token.access_token))
     }
 
     /// HARMONY_V1 F14:管理员显式停用位(端点 403 分码依据)。
@@ -1087,4 +1179,168 @@ pub async fn create_user_for_oauth(
     Ok(port
         .register_user(pool, &username, email.as_deref())
         .await?)
+}
+
+#[cfg(test)]
+mod refresh_binding_tests {
+    use super::*;
+
+    struct MockProvider;
+    struct NoopSecretBox;
+
+    impl OAuthSecretBox for NoopSecretBox {
+        fn seal(&self, _k: &str, _p: &str, plain: &str) -> Result<Vec<u8>, String> {
+            Ok(plain.as_bytes().to_vec())
+        }
+        fn unseal(&self, _k: &str, _p: &str, cipher: &[u8]) -> Result<String, String> {
+            String::from_utf8(cipher.to_vec()).map_err(|e| e.to_string())
+        }
+        fn rotate(&self, _o: &str, _n: &str, _p: &str, cipher: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(cipher.to_vec())
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl OAuthProvider for MockProvider {
+        fn id(&self) -> &str {
+            "github"
+        }
+        fn scope(&self) -> &str {
+            "read:user"
+        }
+        fn persists_access_token(&self) -> bool {
+            true
+        }
+        fn authorize_url(
+            &self,
+            _c: &ProviderCredentials,
+            _s: &str,
+            _r: Option<&str>,
+            _p: Option<&str>,
+        ) -> String {
+            String::new()
+        }
+        async fn exchange(
+            &self,
+            _h: &reqwest::Client,
+            _c: &ProviderCredentials,
+            _code: &str,
+            _r: Option<&str>,
+            _p: Option<&str>,
+        ) -> Result<OAuthToken, OAuthError> {
+            unreachable!()
+        }
+        async fn refresh(
+            &self,
+            _h: &reqwest::Client,
+            _c: &ProviderCredentials,
+            refresh: &str,
+        ) -> Result<OAuthToken, OAuthError> {
+            assert_eq!(refresh, "refresh-old");
+            Ok(OAuthToken {
+                access_token: "access-new".into(),
+                refresh_token: Some("refresh-new".into()),
+                expires_in: Some(3600),
+                scope: Some("read:user".into()),
+            })
+        }
+        async fn profile(
+            &self,
+            _h: &reqwest::Client,
+            _c: &ProviderCredentials,
+            _t: &str,
+        ) -> Result<OAuthProfile, OAuthError> {
+            unreachable!()
+        }
+    }
+
+    async fn pool() -> SqlitePool {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(include_str!("../../../db/schema_baseline.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool
+    }
+
+    #[tokio::test]
+    async fn refresh_uses_stored_refresh_token_and_rotates_it() {
+        let pool = pool().await;
+        let secret = "master-key";
+        binding_token::store(
+            &pool,
+            "u1",
+            "github",
+            &binding_token::BindingToken {
+                access_token: "access-old".into(),
+                refresh_token: Some("refresh-old".into()),
+                expires_at: Some(1),
+                scope: "read:user".into(),
+                provider_account_id: "42".into(),
+            },
+            secret,
+            10,
+        )
+        .await
+        .unwrap();
+        let mut creds = HashMap::new();
+        creds.insert(
+            "github".to_string(),
+            ProviderCredentials::new("client", "secret"),
+        );
+        let registry = OAuthRegistry::new(
+            reqwest::Client::new(),
+            Arc::new(NoopSecretBox),
+            vec![Arc::new(MockProvider)],
+            creds,
+        )
+        .with_master_key(secret);
+        let access = registry
+            .refresh_binding_token(&pool, "u1", "github")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(access, "access-new");
+        let stored = binding_token::load(&pool, "u1", "github", secret)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.access_token, "access-new");
+        assert_eq!(stored.refresh_token.as_deref(), Some("refresh-new"));
+        assert_eq!(stored.provider_account_id, "42");
+        assert!(stored.expires_at.unwrap() > 10);
+    }
+
+    #[tokio::test]
+    async fn no_refresh_token_is_not_an_error() {
+        let pool = pool().await;
+        binding_token::store(
+            &pool,
+            "u1",
+            "github",
+            &binding_token::BindingToken {
+                access_token: "access-old".into(),
+                refresh_token: None,
+                expires_at: None,
+                scope: String::new(),
+                provider_account_id: "42".into(),
+            },
+            "master-key",
+            10,
+        )
+        .await
+        .unwrap();
+        let registry = OAuthRegistry::new(
+            reqwest::Client::new(),
+            Arc::new(NoopSecretBox),
+            vec![Arc::new(MockProvider)],
+            HashMap::new(),
+        )
+        .with_master_key("master-key");
+        assert!(registry
+            .refresh_binding_token(&pool, "u1", "github")
+            .await
+            .unwrap()
+            .is_none());
+    }
 }

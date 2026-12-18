@@ -12,6 +12,7 @@ describes the classes, encryption rules, lifecycle and permissions.
 | Payment secret | `payment_providers` | PSP key, PID, callback secret |
 | Mail secret | `mail_senders` | SMTP password or token |
 | Identity OAuth secret | `oauth_providers` | Client id/secret for GitHub, GitLab, Google, Telegram or generic OIDC |
+| User binding token | `oauth_binding_tokens` | Reversible user-delegated GitHub access/refresh token, expiry and granted scope; evidence for star rewards |
 | Gift code ciphertext | `gift_codes` | Encrypted code payload for administrator reveal |
 | Master key | `hermes-router.secret` | AES-256-GCM key |
 | JWT key | `hermes-router.jwt-secret` | HS256 signing key |
@@ -28,7 +29,12 @@ describes the classes, encryption rules, lifecycle and permissions.
 - The master key is never returned by an API and never written to logs.
 - `POST /api/v1/admin/rotate-secret` re-encrypts ciphertexts under a new master
   key. It is restricted to the initial administrator. Keep a backup of the old
-  key until rotation completes.
+  key until rotation completes. The rotation covers both ciphertext columns of
+  `oauth_binding_tokens` (access and refresh); missing the refresh column would
+  silently turn a working binding into a forced re-authorization at expiry.
+- A binding token is never deleted automatically when a provider returns 401 or
+  when decryption fails. Only an explicit unbind (or account deletion) removes
+  the row; keeping it lets an operator restore the correct master key or backup.
 - JWT rotation accepts `JWT_SECRET_OLD` so existing tokens verify until they
   expire.
 

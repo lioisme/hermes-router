@@ -95,7 +95,7 @@ async fn catalog_embeds_uptime_series_and_retired_endpoint_404s() {
     insert_quarter(&pool, seed.virtual_model_id, cur_quarter - 1, 20, 18).await;
 
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let token = access_token(&state, &seed.user_id);
 
     let (status, body) = get(&state, "/api/v1/catalog/models", &token).await;
@@ -132,7 +132,7 @@ async fn uptime_window_follows_setting_and_selectable_strips_it() {
     let (pool, dir) = setup_db().await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let token = access_token(&state, &seed.user_id);
 
     // 令⑨:目录状态窗管理面 = catalog_window_hours(热生效;uptime_window_days

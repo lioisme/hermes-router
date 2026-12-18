@@ -59,7 +59,7 @@ struct OrionSeed {
 async fn seed_orion() -> OrionSeed {
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into());
+    let state = build_state(pool.clone(), cfg, "http://127.0.0.1:1".into()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -698,7 +698,7 @@ async fn apogee_capacity_and_timeout_settings_parity_and_bounds() {
 /// R1:被管理员停用的平台模型 = `503 model_withdrawn`,不再是那句为假的 404;
 /// R2:它同时从目录里消失(目录判据 == 调用判据)。
 #[tokio::test]
-async fn cadium_withdrawn_offer_is_503_model_withdrawn() {
+async fn cadmium_withdrawn_offer_is_503_model_withdrawn() {
     let s = seed_orion().await;
     sqlx::query("UPDATE virtual_models SET is_active = 0 WHERE name = 'my-gpt'")
         .execute(&s.state.platform.pool)
@@ -778,7 +778,7 @@ async fn cadium_withdrawn_offer_is_503_model_withdrawn() {
 
 /// R2:活跃但**零活跃腿**的平台模型 —— 目录不列(V140/V16),调用期 503 归位。
 #[tokio::test]
-async fn cadium_unroutable_offer_is_neither_advertised_nor_callable() {
+async fn cadmium_unroutable_offer_is_neither_advertised_nor_callable() {
     let s = seed_orion().await;
     sqlx::query("UPDATE virtual_model_routes SET is_active = 0")
         .execute(&s.state.platform.pool)
@@ -843,7 +843,7 @@ async fn cadium_unroutable_offer_is_neither_advertised_nor_callable() {
 
 /// R1 四端对等:新文案键可定制、空串恢复内置默认(与既有 13 键同规)。
 #[tokio::test]
-async fn cadium_model_withdrawn_copy_admin_configurable_and_resettable() {
+async fn cadmium_model_withdrawn_copy_admin_configurable_and_resettable() {
     let s = seed_orion().await;
     let (status, body) = req(
         &s.state,
@@ -917,7 +917,7 @@ async fn unbioctium_instance_openness_does_not_leak_into_model_visibility() {
     let upstream = spawn_mock_upstream(MockMode::Ok).await;
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, upstream.base_url.clone());
+    let state = build_state(pool.clone(), cfg, upstream.base_url.clone()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();
@@ -1018,7 +1018,7 @@ async fn copernicium_ghost_leg_instance_serving_gate() {
     let upstream = spawn_mock_upstream(MockMode::Ok).await;
     let (pool, dir) = setup_db().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, upstream.base_url.clone());
+    let state = build_state(pool.clone(), cfg, upstream.base_url.clone()).await;
     let root = users::register_auto(&pool, "root", Some("root@x.com"), "hash")
         .await
         .unwrap();

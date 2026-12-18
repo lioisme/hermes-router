@@ -135,6 +135,7 @@ async fn create_line(
     let line = ingress_lines::insert(&app.pool, &origin, &name, &note)
         .await
         .map_err(map_err)?;
+    app.public_config.invalidate().await;
     Ok((StatusCode::CREATED, Json(json!({ "line": line }))).into_response())
 }
 
@@ -158,6 +159,7 @@ async fn update_line(
     .await
     .map_err(map_err)?
     .ok_or_else(GatewayError::admin_not_found)?;
+    app.public_config.invalidate().await;
     Ok(Json(json!({ "line": line })))
 }
 
@@ -187,6 +189,7 @@ async fn reorder_lines(
     let lines = ingress_lines::reorder(&app.pool, &body.ids)
         .await
         .map_err(|_| GatewayError::server())?;
+    app.public_config.invalidate().await;
     Ok(Json(json!({ "lines": lines, "total": lines.len() })))
 }
 
@@ -202,6 +205,7 @@ async fn delete_line(
     {
         return Err(GatewayError::admin_not_found());
     }
+    app.public_config.invalidate().await;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -211,7 +215,7 @@ async fn batch_lines(
     State(app): State<BusinessState>,
     Json(body): Json<BatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let (ids, op) = validate_batch(&body, settings::batch_limit(&app.pool).await?)?;
+    let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let numeric = parse_numeric_ids(ids)?;
     let existing = ingress_lines::existing_ids(&app.pool, &numeric).await?;
     let op_str = match op {
@@ -220,6 +224,7 @@ async fn batch_lines(
         BatchOp::Disable => "disable",
     };
     ingress_lines::batch_apply(&app.pool, &numeric, op_str).await?;
+    app.public_config.invalidate().await;
     let results = numeric
         .into_iter()
         .map(|id| {

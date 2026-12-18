@@ -108,7 +108,7 @@ async fn batch_op_model_vendor_rules(
     _admin: AdminContext,
     Json(body): Json<VendorRuleBatchRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let limit = crate::db::settings::batch_limit(&app.pool).await?;
+    let limit = app.gateway_settings.load().batch_limit;
     let req = crate::api::params::BatchRequest {
         ids: body.ids,
         op: body.op,

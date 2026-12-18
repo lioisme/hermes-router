@@ -91,7 +91,7 @@ async fn upstream_error_detail_is_stored_in_full() {
     let (pool, dir) = setup_db().await;
     let (base, _h) = spawn_long_body_upstream().await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, base.clone());
+    let state = build_state(pool.clone(), cfg, base.clone()).await;
     let seed = seed_full(&pool, &base, "priority_weight", 1).await;
     let token = access_token(&state, &seed.user_id);
 
@@ -128,7 +128,7 @@ async fn success_rows_carry_no_upstream_detail() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let token = access_token(&state, &seed.user_id);
 

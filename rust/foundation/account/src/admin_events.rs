@@ -80,7 +80,7 @@ pub async fn list(
     if let Some(m) = method.filter(|s| !s.trim().is_empty()) {
         f.cond_if(true, "method = ?", Some(Bind::Text(m.to_string())));
     }
-    let result = hermes_core_data::run_paged(
+    let result = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM admin_events{}", f.where_sql()),

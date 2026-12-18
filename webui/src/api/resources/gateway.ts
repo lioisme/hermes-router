@@ -80,13 +80,16 @@ export const gatewayApi = {
     )
     return data
   },
-  /** 趋势序列新形态(granularity=day|hour;今天=hour,PORTAL_V1 §8.5) */
+  /** 趋势序列新形态(granularity=day|hour;今天=hour,PORTAL_V1 §8.5)。
+   *  wire 参数名 = `group_by`(后端只认 snake_case;直接透传 camelCase `groupBy`
+   *  会被 `qs` 原样发出 ⇒ 分组静默失效,图表退回单值轨)。 */
   async usageSeries(
     range: UsageRange & { granularity: 'day' | 'hour'; groupBy?: 'model' },
     signal?: AbortSignal,
   ): Promise<UsageSeries | UsageModelSeries> {
+    const { groupBy, ...rest } = range
     const { data } = await http.get<UsageSeries>(
-      `${endpoints.gatewayUsageTimeseries}${qs(range)}`,
+      `${endpoints.gatewayUsageTimeseries}${qs({ ...rest, group_by: groupBy })}`,
       { signal },
     )
     return data

@@ -12,6 +12,7 @@ authors.workspace = true
 hermes-core-pricing.workspace = true
 hermes-core-primitives.workspace = true
 hermes-core-data.workspace = true
+hermes-router-db.workspace = true
 # PLUTONIUM_V1 D2：经济域写钱必须落复式账本（与钱包同事务）
 hermes-router-ledger.workspace = true
 serde.workspace = true

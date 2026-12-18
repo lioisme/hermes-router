@@ -67,7 +67,7 @@ async fn error_rule_outputs_normalize_code_and_control_client_face() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::NonEnvelope).await;
     let cfg = test_config(&pool_path(&dir));
-    let state = build_state(pool.clone(), cfg, mock.base_url.clone());
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let admin = access_token(&state, &seed.user_id);
 

@@ -255,7 +255,7 @@ pub const STATUSES: [&str; 3] = ["queued", "sent", "dead"];
 /// 但**管理面的语义是「按发生时间倒排」** ⇒ 不依赖 id 形态的巧合(测试夹具
 /// 刻意让 id 序与时间序相反,以钉住这条判据)。
 ///
-/// 实现走 `hermes_core_data::run_paged`(AP16/V4 两段式分页单源);
+/// 实现走 `hermes_router_db::run_paged`(AP16/V4 两段式分页单源);
 /// 列清单**不含 payload** —— 载荷密文连读取面都不进(零解密由构造保证,
 /// 而非靠端点自觉)。
 pub async fn list_paged(
@@ -270,7 +270,7 @@ pub async fn list_paged(
         "status = ?",
         status.map(|s| hermes_core_data::Bind::Text(s.to_string())),
     );
-    let page = hermes_core_data::run_paged(
+    let page = hermes_router_db::run_paged(
         pool,
         hermes_core_data::PagedArgs {
             count_sql: &format!("SELECT COUNT(*) FROM mail_outbox{}", f.where_sql()),
