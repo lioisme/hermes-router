@@ -885,6 +885,23 @@ async fn upgrade_legacy_generation(conn: &mut sqlx::SqliteConnection) -> Result<
             "adopted schema 34 (many gifts per activity/code batch)"
         );
     }
+    // 2026-12-18: v35 adds the refreshable binding-token snapshot. Shape-gated on
+    // the new column so a drift repair already at v35 is not migrated twice.
+    let binding_token_has_refresh: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('oauth_binding_tokens') \
+         WHERE name = 'refresh_token_cipher'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if binding_token_has_refresh == 0 {
+        sqlx::raw_sql(UPGRADE_34_TO_35_SQL)
+            .execute(&mut *conn)
+            .await?;
+        info!(
+            from = version,
+            "adopted schema 35 (refreshable GitHub binding token)"
+        );
+    }
     Ok(())
 }
 
@@ -2073,5 +2090,67 @@ mod backend_guard_tests {
                 .contains("postgres backend is not enabled in this build"),
             "unexpected error for postgres DSN: {err}"
         );
+    }
+}
+
+#[cfg(test)]
+mod binding_token_migration_tests {
+    use super::*;
+
+    /// 34 -> 35: an existing database must gain the refresh-token columns and
+    /// pass parity. This is the gate the real test-leg DB exposed: the step was
+    /// registered in `MIGRATION_STEPS` but missing from `upgrade_legacy_generation`.
+    #[tokio::test]
+    async fn v34_database_is_adopted_onto_v35() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v34.db");
+        let config = crate::tests_support::test_config(&path.to_string_lossy());
+        init_fresh_database(&config).await.unwrap();
+
+        let mut conn =
+            sqlx::SqliteConnection::connect_with(&baseline_connect_options(&config, false))
+                .await
+                .unwrap();
+        sqlx::raw_sql(
+            "PRAGMA foreign_keys=OFF; \
+             CREATE TABLE _old_binding AS SELECT user_id, provider, token_cipher, updated_at \
+                 FROM oauth_binding_tokens; \
+             DROP TABLE oauth_binding_tokens; \
+             CREATE TABLE oauth_binding_tokens (\
+                 user_id TEXT NOT NULL, provider TEXT NOT NULL, token_cipher BLOB NOT NULL, \
+                 updated_at INTEGER NOT NULL, PRIMARY KEY (user_id, provider)); \
+             INSERT INTO oauth_binding_tokens SELECT * FROM _old_binding; \
+             DROP TABLE _old_binding; \
+             PRAGMA user_version=34;",
+        )
+        .execute(&mut conn)
+        .await
+        .unwrap();
+        conn.close().await.unwrap();
+
+        migrate_existing_database(&config).await.unwrap();
+
+        let mut conn =
+            sqlx::SqliteConnection::connect_with(&baseline_connect_options(&config, false))
+                .await
+                .unwrap();
+        let generation: i64 = sqlx::query_scalar("PRAGMA user_version")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(generation, SCHEMA_GENERATION);
+        let cols: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM pragma_table_info('oauth_binding_tokens')")
+                .fetch_all(&mut conn)
+                .await
+                .unwrap();
+        for col in [
+            "refresh_token_cipher",
+            "expires_at",
+            "scope",
+            "provider_account_id",
+        ] {
+            assert!(cols.iter().any(|c| c == col), "missing {col}: {cols:?}");
+        }
     }
 }

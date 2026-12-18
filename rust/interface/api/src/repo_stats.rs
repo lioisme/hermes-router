@@ -78,7 +78,18 @@ pub(crate) async fn binding_account_starred(
         .timeout(std::time::Duration::from_secs(10))
         .send()
         .await
-        .map_err(|_| StarCheckError::Unavailable)?;
+        .map_err(|e| {
+            // 失败必须留痕:否则「star 校验 502」只能是无可归因的黑盒。
+            tracing::warn!(error = ?e, url = %url, "GitHub star check request failed");
+            StarCheckError::Unavailable
+        })?;
+    if !matches!(resp.status().as_u16(), 204 | 404) {
+        tracing::warn!(
+            status = resp.status().as_u16(),
+            url = %url,
+            "GitHub star check returned a non-verdict status"
+        );
+    }
     interpret_star_status(resp.status().as_u16())
 }
 
