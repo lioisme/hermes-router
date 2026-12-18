@@ -57,7 +57,7 @@ pinned by `.github/hermes-core-revision`.
 2. Resolve the master key and JWT signing key.
 3. Complete any pending restore takeover.
 4. Run the data-fork guard.
-5. Verify `PRAGMA user_version` equals `SCHEMA_GENERATION` (34).
+5. Verify `PRAGMA user_version` equals `SCHEMA_GENERATION` (35).
 6. Open the SQLite pool and seal the installation marker.
 7. Rebuild the error-contract registry.
 8. Ensure the ledger system categories and record administrator policy.
@@ -118,7 +118,7 @@ policy. See [CORE_BOUNDARY.md](CORE_BOUNDARY.md).
 ## Persistence
 
 The schema baseline is `rust/db/schema_baseline.sql`; the generation constant is
-`SCHEMA_GENERATION = 34` in `rust/interface/api/src/db_init.rs`. An empty
+`SCHEMA_GENERATION = 35` in `rust/interface/api/src/db_init.rs`. An empty
 database is initialized from the baseline and seeds. An existing database must
 match the generation exactly; upgrade SQL is applied only through the migration
 command. Generations 30→31 (promotion tables: gifts, tasks, activities, gift

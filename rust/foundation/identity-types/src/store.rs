@@ -268,6 +268,12 @@ pub async fn delete_user_tx(
     conn: &mut sqlx::SqliteConnection,
     id: &str,
 ) -> Result<bool, sqlx::Error> {
+    // oauth_binding_tokens 无外键(历史洁癖:删表重建代价);删户显式清理,
+    // 否则孤儿密文行会永久留库且仍可被主密钥解密。
+    sqlx::query("DELETE FROM oauth_binding_tokens WHERE user_id = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
     let res = sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(id)
         .execute(&mut *conn)

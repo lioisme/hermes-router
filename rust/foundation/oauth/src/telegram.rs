@@ -119,11 +119,14 @@ impl OAuthProvider for TelegramProvider {
         code: &str,
         _redirect_uri: Option<&str>,
         _pkce_verifier: Option<&str>,
-    ) -> Result<String, OAuthError> {
+    ) -> Result<crate::OAuthToken, OAuthError> {
         let payload: Value = serde_json::from_str(code)
             .map_err(|_| OAuthError::Profile("telegram widget payload is not valid JSON".into()))?;
         verify_payload(&payload, &creds.client_secret)?;
-        Ok(code.to_string())
+        Ok(crate::OAuthToken {
+            access_token: code.to_string(),
+            ..Default::default()
+        })
     }
 
     async fn profile(
@@ -273,7 +276,10 @@ mod tests {
             .exchange(&http, &creds, &code, None, None)
             .await
             .unwrap();
-        let profile = provider.profile(&http, &creds, &token).await.unwrap();
+        let profile = provider
+            .profile(&http, &creds, &token.access_token)
+            .await
+            .unwrap();
         assert_eq!(profile.provider_account_id, "987654321");
         assert_eq!(profile.username, "adatele");
         assert!(profile.email.is_none());

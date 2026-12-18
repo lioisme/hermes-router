@@ -333,7 +333,13 @@ async fn github_star_claim_preserves_verification_error_codes() {
         &pool,
         &alice_row.id,
         "github",
-        "gho_test_token",
+        &hermes_router_oauth::binding_token::BindingToken {
+            access_token: "gho_test_token".to_string(),
+            refresh_token: None,
+            expires_at: None,
+            scope: String::new(),
+            provider_account_id: "test-gh".to_string(),
+        },
         secret.as_str(),
         hermes_core_primitives::time::now_epoch(),
     )
@@ -399,7 +405,13 @@ async fn github_star_claim_reports_task_not_met_then_succeeds() {
         &pool,
         &alice_row.id,
         "github",
-        "gho_test_token",
+        &hermes_router_oauth::binding_token::BindingToken {
+            access_token: "gho_test_token".to_string(),
+            refresh_token: None,
+            expires_at: None,
+            scope: String::new(),
+            provider_account_id: "test-gh".to_string(),
+        },
         secret.as_str(),
         hermes_core_primitives::time::now_epoch(),
     )
@@ -421,6 +433,161 @@ async fn github_star_claim_reports_task_not_met_then_succeeds() {
     let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
     std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
     assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// 2026-12-18 根因回归:GitHub 401 不得删除绑定行。
+/// 旧实现「401 → DELETE → 409」让用户第二次领取永久失败,只能重新授权。
+#[tokio::test]
+async fn github_star_401_keeps_binding_token_and_repeat_claim_is_still_reauth() {
+    let _github_env = GITHUB_ENV_LOCK.lock().await;
+    let app = axum::Router::new().route(
+        "/user/starred/{owner}/{repo}",
+        axum::routing::get(|| async { axum::http::StatusCode::UNAUTHORIZED }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let (state, pool, _dir) = setup().await;
+    let (admin, _alice, _bob) = admin_and_users(&state, &pool).await;
+    let alice_row = users::register_auto(&pool, "promo-star-401", Some("star-401@x.com"), "h")
+        .await
+        .unwrap();
+    let alice = access_token(&state, &alice_row.id);
+    let gift = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"star gift","amount_micros":1_000_000,"valid_days":0}),
+    )
+    .await;
+    let task = create_task(&state, &admin, "github_star", json!({"repo":"acme/app"})).await;
+    let activity = create_activity(&state, &admin, gift, &[task], 1).await;
+    let secret = state.master_secret();
+    hermes_router_oauth::binding_token::store(
+        &pool,
+        &alice_row.id,
+        "github",
+        &hermes_router_oauth::binding_token::BindingToken {
+            access_token: "gho_revoked".to_string(),
+            refresh_token: None,
+            expires_at: None,
+            scope: String::new(),
+            provider_account_id: "test-gh".to_string(),
+        },
+        secret.as_str(),
+        hermes_core_primitives::time::now_epoch(),
+    )
+    .await
+    .unwrap();
+    std::env::set_var("HERMES_ROUTER_GITHUB_API_BASE", format!("http://{addr}"));
+    let claim_uri = format!("/api/v1/rewards/activities/{activity}/claim");
+
+    for _ in 0..2 {
+        let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(
+            body["error"]["code"],
+            json!("oauth_binding_reauth_required"),
+            "{body}"
+        );
+    }
+    std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
+
+    // 行仍在且仍可解密 —— 不是“删掉唯一证据”。
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM oauth_binding_tokens WHERE user_id = ? AND provider = 'github'",
+    )
+    .bind(&alice_row.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    let kept =
+        hermes_router_oauth::binding_token::load(&pool, &alice_row.id, "github", secret.as_str())
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(kept.access_token, "gho_revoked");
+}
+
+/// 2026-12-18:限额预检必须先于 GitHub 实查 —— 已用尽额度时不得再打上游,
+/// 更不得把「已领取」显示成「授权失效」。
+#[tokio::test]
+async fn exhausted_limit_is_reported_before_github_check() {
+    let _github_env = GITHUB_ENV_LOCK.lock().await;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let app = axum::Router::new().route(
+        "/user/starred/{owner}/{repo}",
+        axum::routing::get(move || {
+            let counter = counter.clone();
+            async move {
+                counter.fetch_add(1, Ordering::SeqCst);
+                axum::http::StatusCode::NO_CONTENT
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let (state, pool, _dir) = setup().await;
+    let (admin, _alice, _bob) = admin_and_users(&state, &pool).await;
+    let alice_row = users::register_auto(&pool, "promo-star-limit", Some("star-limit@x.com"), "h")
+        .await
+        .unwrap();
+    let alice = access_token(&state, &alice_row.id);
+    let gift = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"star gift","amount_micros":1_000_000,"valid_days":0}),
+    )
+    .await;
+    let task = create_task(&state, &admin, "github_star", json!({"repo":"acme/app"})).await;
+    let activity = create_activity(&state, &admin, gift, &[task], 1).await;
+    let secret = state.master_secret();
+    hermes_router_oauth::binding_token::store(
+        &pool,
+        &alice_row.id,
+        "github",
+        &hermes_router_oauth::binding_token::BindingToken {
+            access_token: "gho_limit".to_string(),
+            refresh_token: None,
+            expires_at: None,
+            scope: String::new(),
+            provider_account_id: "test-gh".to_string(),
+        },
+        secret.as_str(),
+        hermes_core_primitives::time::now_epoch(),
+    )
+    .await
+    .unwrap();
+    std::env::set_var("HERMES_ROUTER_GITHUB_API_BASE", format!("http://{addr}"));
+    let claim_uri = format!("/api/v1/rewards/activities/{activity}/claim");
+
+    let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    let (status, body) = call(&state, "POST", &claim_uri, Some(&alice), None).await;
+    std::env::remove_var("HERMES_ROUTER_GITHUB_API_BASE");
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        body["error"]["code"],
+        json!("reward_per_user_limit_reached"),
+        "{body}"
+    );
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "GitHub must not be called after the limit is exhausted"
+    );
 }
 
 #[tokio::test]

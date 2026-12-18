@@ -257,6 +257,23 @@ async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
     assert_eq!(root.is_initial_admin, 1);
     let ((cred_id, key_id, sender_id, channel_id), flow_id, outbox_id, redeem_plain) =
         seed_domains(&pool, &root.id).await;
+    // 2026-12-18:第 9 密文域(绑定令牌 access + refresh 两列)必须在轮换闭包内。
+    hermes_router_oauth::binding_token::store(
+        &pool,
+        &root.id,
+        "github",
+        &hermes_router_oauth::binding_token::BindingToken {
+            access_token: "gho-rotate".into(),
+            refresh_token: Some("ghr-rotate".into()),
+            expires_at: Some(9_999_999_999),
+            scope: "read:user".into(),
+            provider_account_id: "42".into(),
+        },
+        OLD,
+        hermes_core_primitives::time::now_epoch(),
+    )
+    .await
+    .unwrap();
     let token = access_token(&state, &root.id);
 
     let (status, body) = post_json(
@@ -276,6 +293,7 @@ async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
     assert_eq!(body["rotated"]["upstream_oauth_flows"], json!(1));
     assert_eq!(body["rotated"]["mail_outbox"], json!(1));
     assert_eq!(body["rotated"]["gift_codes"], json!(1));
+    assert_eq!(body["rotated"]["oauth_binding_tokens"], json!(1));
 
     // 1) 渠道凭据:新钥可解、旧钥必败(DUBNIUM D8:credential 域按凭据行 id)
     let row = channel_credentials::find_by_id(&pool, channel_id, cred_id)
@@ -361,6 +379,19 @@ async fn rotate_happy_path_reseals_all_domains_and_swaps_memory() {
     );
     assert!(raw_crypto::open(NEW, &outbox_aad, &outbox_cipher).is_ok());
     assert!(raw_crypto::open(OLD, &outbox_aad, &outbox_cipher).is_err());
+
+    // 9) 绑定令牌:access + refresh 两列都随轮换重密封(漏一列 = 过期后无法续期)
+    let rotated = hermes_router_oauth::binding_token::load(&pool, &root.id, "github", NEW)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rotated.access_token, "gho-rotate");
+    assert_eq!(rotated.refresh_token.as_deref(), Some("ghr-rotate"));
+    assert!(
+        hermes_router_oauth::binding_token::load(&pool, &root.id, "github", OLD)
+            .await
+            .is_err()
+    );
 
     let (code_hash, code_cipher): (String, Vec<u8>) = sqlx::query_as(
         "SELECT code_hash, code_cipher FROM gift_codes WHERE code_cipher IS NOT NULL",

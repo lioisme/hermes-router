@@ -188,6 +188,9 @@ pub struct BusinessState {
         Arc<arc_swap::ArcSwap<hermes_router_platform::db::settings::GatewaySnapshot>>,
     /// 匿名公开配置缓存(与 PlatformState 同一实例;ingress/OAuth 写后失效)。
     pub public_config: Arc<hermes_router_platform::cache::TtlCache<serde_json::Value>>,
+    /// 身份域 OAuth 注册表(绑定令牌续期;与 PlatformState 同一实例)。
+    // owner: Shared(身份域凭据快照)
+    pub oauth: Arc<hermes_router_oauth::OAuthRegistry>,
     // owner: Shared(进程配置)
     pub config: Config,
     // owner: Shared(四密文域共享)
@@ -242,6 +245,7 @@ impl axum::extract::FromRef<AppState> for BusinessState {
         BusinessState {
             gateway_settings: app.business.gateway_settings.clone(),
             public_config: app.business.public_config.clone(),
+            oauth: app.business.oauth.clone(),
             pool: app.business.pool.clone(),
             config: app.business.config.clone(),
             master_secret: app.business.master_secret.clone(),
@@ -421,7 +425,7 @@ impl AppState {
                 template_overlay,
                 auth: auth.clone(),
                 metrics: metrics.clone(),
-                oauth,
+                oauth: std::sync::Arc::clone(&oauth),
                 oauth_port,
                 http: http.clone(),
                 // PALLADIUM_V1 D10b:与 flows 同层的进程内态(身份域 OAuth 在途 state)
@@ -457,6 +461,7 @@ impl AppState {
             business: BusinessState {
                 gateway_settings: std::sync::Arc::clone(&gateway_settings),
                 public_config: std::sync::Arc::clone(&public_config),
+                oauth: std::sync::Arc::clone(&oauth),
                 pool,
                 config,
                 master_secret,

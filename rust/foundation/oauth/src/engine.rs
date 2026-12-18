@@ -196,10 +196,10 @@ pub async fn exchange_code(
     redirect_uri: Option<&str>,
     basic_auth: bool,
     pkce_verifier: Option<&str>,
-) -> Result<String, OAuthError> {
+) -> Result<crate::OAuthToken, OAuthError> {
     use oauth2::{
         AuthType, AuthorizationCode, ClientId, ClientSecret, PkceCodeVerifier, RedirectUrl,
-        TokenResponse, TokenUrl,
+        TokenUrl,
     };
     let client = oauth2::basic::BasicClient::new(ClientId::new(client_id.to_string()))
         .set_client_secret(ClientSecret::new(client_secret.to_string()))
@@ -223,8 +223,65 @@ pub async fn exchange_code(
                 |e| OAuthError::Exchange(format!("invalid redirect uri: {e}")),
             )?));
     }
-    match req.request_async(http).await {
-        Ok(token) => Ok(token.access_token().secret().to_string()),
+    token_result(req.request_async(http).await)
+}
+
+/// RFC 6749 §6:refresh token 换新 token。GitHub/GitLab 等平台会同时轮换
+/// refresh token,因此返回完整快照 —— 调用方必须覆盖旧 refresh cipher。
+pub async fn refresh_token(
+    http: &reqwest::Client,
+    token_url: &str,
+    client_id: &str,
+    client_secret: &str,
+    refresh_token: &str,
+    basic_auth: bool,
+) -> Result<crate::OAuthToken, OAuthError> {
+    use oauth2::{AuthType, ClientId, ClientSecret, RefreshToken, TokenUrl};
+    let client = oauth2::basic::BasicClient::new(ClientId::new(client_id.to_string()))
+        .set_client_secret(ClientSecret::new(client_secret.to_string()))
+        .set_token_uri(
+            TokenUrl::new(token_url.to_string())
+                .map_err(|e| OAuthError::Exchange(format!("invalid token endpoint: {e}")))?,
+        )
+        .set_auth_type(if basic_auth {
+            AuthType::BasicAuth
+        } else {
+            AuthType::RequestBody
+        });
+    token_result(
+        client
+            .exchange_refresh_token(&RefreshToken::new(refresh_token.to_string()))
+            .request_async(http)
+            .await,
+    )
+}
+
+/// 把 oauth2 crate 的成功/失败响应收敛为域内 `OAuthToken` / `OAuthError`。
+fn token_result<T>(
+    result: Result<
+        T,
+        oauth2::RequestTokenError<
+            oauth2::HttpClientError<reqwest::Error>,
+            oauth2::StandardErrorResponse<oauth2::basic::BasicErrorResponseType>,
+        >,
+    >,
+) -> Result<crate::OAuthToken, OAuthError>
+where
+    T: oauth2::TokenResponse,
+{
+    match result {
+        Ok(token) => Ok(crate::OAuthToken {
+            access_token: token.access_token().secret().to_string(),
+            refresh_token: token.refresh_token().map(|t| t.secret().to_string()),
+            expires_in: token.expires_in().map(|d| d.as_secs() as i64),
+            scope: token.scopes().map(|scopes| {
+                scopes
+                    .iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }),
+        }),
         Err(oauth2::RequestTokenError::ServerResponse(err)) => Err(OAuthError::Exchange(
             err.error_description()
                 .cloned()

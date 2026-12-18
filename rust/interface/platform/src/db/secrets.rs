@@ -433,14 +433,14 @@ impl CipherDomainRotator for OAuthBindingTokensDomain {
         old_secret: &str,
         new_secret: &str,
     ) -> Result<usize, RotateError> {
-        let rows: Vec<(String, String, Vec<u8>)> = sqlx::query_as(
-            "SELECT user_id, provider, token_cipher FROM oauth_binding_tokens \
-             ORDER BY user_id, provider",
+        let rows: Vec<(String, String, Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT user_id, provider, token_cipher, refresh_token_cipher \
+             FROM oauth_binding_tokens ORDER BY user_id, provider",
         )
         .fetch_all(&mut **tx)
         .await?;
         let mut n = 0;
-        for (user_id, provider, cipher) in rows {
+        for (user_id, provider, cipher, refresh_cipher) in rows {
             let resealed = hermes_router_oauth::binding_token::rotate_cipher(
                 old_secret, new_secret, &user_id, &provider, &cipher,
             )
@@ -448,10 +448,25 @@ impl CipherDomainRotator for OAuthBindingTokensDomain {
                 domain: self.domain(),
                 row: format!("{user_id}/{provider}"),
             })?;
+            // refresh token 与 access token 同域同 AAD;漏转 = 过期后无法续期。
+            let resealed_refresh = match refresh_cipher.as_deref() {
+                Some(cipher) => Some(
+                    hermes_router_oauth::binding_token::rotate_cipher(
+                        old_secret, new_secret, &user_id, &provider, cipher,
+                    )
+                    .map_err(|_| RotateError::Undecryptable {
+                        domain: self.domain(),
+                        row: format!("{user_id}/{provider}/refresh"),
+                    })?,
+                ),
+                None => None,
+            };
             sqlx::query(
-                "UPDATE oauth_binding_tokens SET token_cipher = ? WHERE user_id = ? AND provider = ?",
+                "UPDATE oauth_binding_tokens SET token_cipher = ?, refresh_token_cipher = ? \
+                 WHERE user_id = ? AND provider = ?",
             )
             .bind(&resealed)
+            .bind(resealed_refresh)
             .bind(&user_id)
             .bind(&provider)
             .execute(&mut **tx)
@@ -542,7 +557,7 @@ mod count_tests {
             "CREATE TABLE upstream_oauth_flows (id TEXT PRIMARY KEY, payload BLOB, expires_at INTEGER)",
             "CREATE TABLE mail_outbox (id TEXT PRIMARY KEY, payload BLOB, status TEXT)",
             "CREATE TABLE gift_codes (id INTEGER PRIMARY KEY, code_hash TEXT, code_cipher BLOB)",
-            "CREATE TABLE oauth_binding_tokens (user_id TEXT, provider TEXT, token_cipher BLOB, updated_at INTEGER, PRIMARY KEY (user_id, provider))",
+            "CREATE TABLE oauth_binding_tokens (user_id TEXT, provider TEXT, token_cipher BLOB, refresh_token_cipher BLOB, expires_at INTEGER, scope TEXT NOT NULL DEFAULT '', provider_account_id TEXT NOT NULL DEFAULT '', updated_at INTEGER, PRIMARY KEY (user_id, provider))",
         ] {
             sqlx::query(ddl).execute(&pool).await.expect("ddl");
         }
@@ -590,10 +605,13 @@ mod count_tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO oauth_binding_tokens VALUES ('u1', 'github', x'09', 1)")
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO oauth_binding_tokens (user_id, provider, token_cipher, updated_at) \
+             VALUES ('u1', 'github', x'09', 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         assert_eq!(count_cipher_rows(&pool).await.unwrap(), 9);
     }
 }

@@ -62,10 +62,14 @@ referenced objects before storing the row. The built-in drivers are:
 
 `github_star` is verified against GitHub at claim time. The user list marks such
 a task `verification_required` and exposes `action: "binding_token"`; the claim
-endpoint performs the authoritative check. A missing or undecryptable stored
-token returns 409 `oauth_binding_reauth_required`, and the client offers a
-re-authorization action. GitHub 403/429 responses leave the token intact and
-return the retryable 502 `reward_star_check_failed`; 401 invalidates the token.
+endpoint performs the authoritative check. The binding stores the complete
+RFC 6749 token snapshot (access token, refresh token, expiry, granted scope and
+provider account id), all encrypted. Before checking, an expired access token is
+refreshed transparently; a GitHub 401 triggers one refresh attempt and only then
+returns 409 `oauth_binding_reauth_required`. A stored token is **never deleted
+automatically** — 401, decryption failure and refresh rejection keep the row so
+an operator can restore the master key or the user can re-authorize explicitly.
+GitHub 403/429 responses return the retryable 502 `reward_star_check_failed`.
 
 Unknown or invalid stored drivers never crash the user list: the task is shown
 as unknown and blocks claiming until an administrator fixes it.
@@ -241,7 +245,7 @@ with `gift` retained as the first item for compatibility.
 | `binding_token_missing` | 404 | No GitHub binding token is stored |
 | `binding_token_unreadable` | 500 | The stored token cannot be decrypted |
 | `quota_card_not_found` | 404 | Card does not exist or belongs to another user |
-| `oauth_binding_reauth_required` | 409 | The bound third-party token is missing or invalid; re-authorize |
+| `oauth_binding_reauth_required` | 409 | The bound third-party token is missing, revoked or unreadable after a refresh attempt; re-authorize |
 | `reward_star_check_failed` | 502 | GitHub star check is temporarily unavailable; retry |
 
 ## Validation and idempotency

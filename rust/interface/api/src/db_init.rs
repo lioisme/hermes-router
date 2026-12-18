@@ -38,7 +38,7 @@ use crate::config::Config;
 /// v16(WO-166 令③⑤):任务条件归门槛(`reward_task_gates`)+ flow 配对轨 token 列;
 /// 存量库须按对应发行说明一次性迁移后 `migrate` 封印,
 /// `migrate` 自动跑一次 rollup 重建回填 tokens(识别维需 Rust 归一)。
-pub const SCHEMA_GENERATION: i64 = 34;
+pub const SCHEMA_GENERATION: i64 = 35;
 
 /// <18 → 18:MAGPIE 批在未 bump 代次的情况下改了结构(模型标签表 / vendor_key /
 /// 价格源 check 收窄)。存量 v1.0.0 库 user_version=16 而结构与 17/18 基线不同,迁移前
@@ -61,6 +61,7 @@ const UPGRADE_30_TO_31_REPAIR_SQL: &str = include_str!("db/upgrade_30_to_31_repa
 const UPGRADE_31_TO_32_SQL: &str = include_str!("db/upgrade_31_to_32.sql");
 const UPGRADE_32_TO_33_SQL: &str = include_str!("db/upgrade_32_to_33.sql");
 const UPGRADE_33_TO_34_SQL: &str = include_str!("db/upgrade_33_to_34.sql");
+const UPGRADE_34_TO_35_SQL: &str = include_str!("db/upgrade_34_to_35.sql");
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
@@ -178,6 +179,12 @@ pub const MIGRATION_STEPS: &[MigrationStep] = &[
         version: 34,
         name: "upgrade_33_to_34",
         sql: UPGRADE_33_TO_34_SQL,
+        repair_sql: None,
+    },
+    MigrationStep {
+        version: 35,
+        name: "upgrade_34_to_35",
+        sql: UPGRADE_34_TO_35_SQL,
         repair_sql: None,
     },
 ];

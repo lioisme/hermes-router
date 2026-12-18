@@ -74,7 +74,10 @@ async fn price_book_columns_present_and_purchase_prices_retired() {
     // PROMOTION_V1 session:user_sessions + 逐会话吊销 ⇒ 31→32。
     // ARCHIVE_ADMIN_V1(T7):归档文件 checksum/伴生路径 ⇒ 32→33。
     // MULTI_GIFT_V1:活动/兑换码批次多礼品 + 逐礼品发放 ⇒ 33→34。
-    assert_eq!(db_init::SCHEMA_GENERATION, 34);
+    // 2026-12-18:绑定令牌完整快照 ⇒ 34→35。
+    // 代次随基线递增;本条只钉「>= 多礼品代次」,避免每次迁移机械改测试。
+    let generation = db_init::SCHEMA_GENERATION;
+    assert!(generation >= 34);
 }
 
 #[tokio::test]

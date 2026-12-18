@@ -742,6 +742,7 @@ async fn list_activities(
     let source = reward_evidence::RewardFactSource {
         pool: &app.pool,
         http: &app.http,
+        oauth: &app.oauth,
         user_id: &auth.user_id,
         master_secret: &secret,
         claim_mode: false,
@@ -925,11 +926,30 @@ async fn claim_activity(
             tasks.push(task);
         }
     }
+    // 先查限额再核验任务证据:已领完/超限时返回额度错误,不再打 GitHub
+    // (旧顺序会把「已领取」伪装成「授权失效」,诱使用户反复重授权)。
+    let (day_start, day_end) = reward_day_window(now);
+    let refused = hermes_router_reward::claim_limits_exhausted(
+        &app.pool,
+        &auth.user_id,
+        &activity,
+        day_start,
+        day_end,
+    )
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, activity_id = activity.id, "claim limit preflight failed");
+        GatewayError::server()
+    })?;
+    if let Some(refused) = refused {
+        return Err(reward_write_error(refused));
+    }
     let facts = reward_evidence::load_facts(&app.pool, &auth.user_id, now).await?;
     let secret = app.master_secret.read().clone();
     let source = reward_evidence::RewardFactSource {
         pool: &app.pool,
         http: &app.http,
+        oauth: &app.oauth,
         user_id: &auth.user_id,
         master_secret: &secret,
         claim_mode: true,
@@ -1401,7 +1421,14 @@ async fn reveal_binding_token(
     }
     Ok((
         [(CACHE_CONTROL, HeaderValue::from_static("no-store"))],
-        Json(json!({ "provider": crate::repo_stats::BINDING_PROVIDER, "token": token })),
+        Json(json!({
+            "provider": crate::repo_stats::BINDING_PROVIDER,
+            "token": token.access_token,
+            "provider_account_id": token.provider_account_id,
+            "expires_at": token.expires_at,
+            "scope": token.scope,
+            "refreshable": token.refresh_token.is_some(),
+        })),
     )
         .into_response())
 }
