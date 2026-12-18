@@ -22,6 +22,14 @@ The driver trait and manifest types come from the sibling `hermes-core`
 repository (`hermes-core-drivers`). Protocol adapters live in
 `hermes-core-protocol-*`.
 
+The framework owns generic contracts only. Provider fingerprints, private wire
+formats and self-managed transports stay inside driver crates: core protocol
+adapters translate public dialects, while a driver may add its own private
+envelope/stream code. A driver that opens its own TLS or listener must declare
+`TransportProfile.custom_egress = true`; the driver-repository boundary gate
+permits the transport symbols only with that declaration, still forbids host
+dependencies and flags unmarked `OnceCell` plus listener globals.
+
 ## The 5 first-party drivers
 
 | Registered name | Crate | Protocols | `list_models` | `query_balance` | Built-in endpoint(s) |
@@ -63,7 +71,7 @@ operations:
 | `credential_schema` | Fields that travel with each user credential |
 | `egress_proxy_allowed` | Whether a credential-level egress proxy may be used |
 | `user_agent_policy` | `Driver`, `Locked` or `Passthrough` (see User-Agent) |
-| `transport` | Optional transport profile; `None` uses the shared clients |
+| `transport` | Optional transport profile; `None` uses the shared clients. `custom_egress` marks self-managed transport (fingerprint TLS, local listener); it gates the driver-repo boundary check, not host behavior |
 | `client_envelope` / `response_envelope` | Envelope rewrites; `None` means none |
 
 The optional live catalog declaration is returned by the `Driver::catalog()`
@@ -138,7 +146,7 @@ Other drivers return `balance_unsupported`.
 6. Add contract tests under `rust/drivers/vendors/<name>/tests/contract.rs`.
 7. Run `node scripts/validation/driver_set.mjs .` and the workspace tests.
 
-The set gate enforces the exact 12-driver set, bundle wiring, five-language
+The set gate enforces the exact 5-driver set, bundle wiring, five-language
 resources, inventory registration and the absence of non-standard driver
 vocabulary.
 

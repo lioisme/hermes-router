@@ -431,7 +431,7 @@ jobs:
       - name: license consistency (AGPL-3.0-only)
         run: node scripts/validation/license_consistency.mjs .
 
-      # 驱动集合契约:本仓 12 家;bundle 接线与依赖等值。
+      # 驱动集合契约:本仓 5 家;bundle 接线与依赖等值。
       - name: driver set (5 first-party drivers)
         run: node scripts/validation/driver_set.mjs .
 
