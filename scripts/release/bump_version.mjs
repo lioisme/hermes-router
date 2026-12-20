@@ -37,6 +37,12 @@ function parseVersion(value, what) {
   return m.slice(1).map(Number)
 }
 
+/** 语义化版本比较:-1 / 0 / 1 */
+function compare(a, b) {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number))
+  return Math.sign(x[0] - y[0] || x[1] - y[1] || x[2] - y[2])
+}
+
 function read(file) {
   if (!fs.existsSync(file)) die(`missing file: ${path.relative(ROOT, file)}`)
   return fs.readFileSync(file, 'utf8')
@@ -157,6 +163,11 @@ if (check) {
   if (!new RegExp(`^## \\[${current.replace(/\./g, '\\.')}\\]`, 'm').test(changelogText)) {
     failures.push(`CHANGELOG.md: no "## [${current}]" section`)
   }
+  // 发行段落不得领先于工作区版本(0.0.5 段落配 0.0.3 工作区 = 曾被擅自升版的现场)。
+  const newer = [...changelogText.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)]
+    .map(([, v]) => v)
+    .filter((v) => compare(v, current) > 0)
+  for (const v of newer) failures.push(`CHANGELOG.md: section [${v}] is newer than the workspace version ${current}`)
   if (failures.length > 0) {
     for (const failure of failures) console.error(`FAIL  ${failure}`)
     die(`${failures.length} inconsistency(ies) at ${current}`)
@@ -186,10 +197,17 @@ const insertAt =
   nextHeading === null
     ? changelogText.length
     : unreleased.index + unreleased[0].length + nextHeading.index
+// Keep a Changelog 惯例:`[Unreleased]` 下累积的内容整体成为新版本的发行段落,
+// 其上留一个空的 `[Unreleased]`。旧做法只插入一个"See GitHub release notes."
+// 空段、正文永远留在 Unreleased,发行段落因此长期名存实亡。
 const date = new Date().toISOString().slice(0, 10)
+const unreleasedBody = changelogText
+  .slice(unreleased.index + unreleased[0].length, insertAt)
+  .trim()
+const releaseBody = unreleasedBody || 'See GitHub release notes.'
 const bumpedChangelog =
-  changelogText.slice(0, insertAt) +
-  `## [${next}] - ${date}\n\nSee GitHub release notes.\n\n` +
+  changelogText.slice(0, unreleased.index) +
+  `## [Unreleased]\n\n## [${next}] - ${date}\n\n${releaseBody}\n\n` +
   changelogText.slice(insertAt)
 
 fs.writeFileSync(CARGO, bumpCargo(cargoText, next))
@@ -204,7 +222,7 @@ const changes = [
   `Cargo.toml: ${cargoPins.length} internal dependency pin(s) -> ${next}`,
   `Cargo.lock: ${lockVersions.length} internal package(s) -> ${next}`,
   ...READMES.map((rel) => `${rel}: release badge -> v${next}`),
-  `CHANGELOG.md: added [${next}] - ${date}`,
+  `CHANGELOG.md: [Unreleased] content became [${next}] - ${date}; new empty [Unreleased] on top`,
 ]
 for (const change of changes) console.log(`  ${change}`)
 console.log(`bump_version: ${current} -> ${next} (${changes.length} carrier(s))`)

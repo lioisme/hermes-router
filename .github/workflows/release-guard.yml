@@ -1,0 +1,90 @@
+name: Release guard
+
+# 发行治理(业主要求 7/8):
+# * 版本号是"最近一次发行的版本",只随业主指令的 release 提交变化;
+# * 没有任何工作流自动打 tag 或自动发行 —— tag 由业主手动推送并触发 Release;
+# * 本守卫在 push 与 PR 两条路径上都跑:实际合并是本地 merge 后直推 main,
+#   只盯 PR 的守卫从未覆盖真实合并路径。
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: version changes only in a release commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+          fetch-depth: 0
+
+      - name: Carriers agree; a changed version needs an owner release commit
+        working-directory: hermes-router
+        env:
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          zero=0000000000000000000000000000000000000000
+
+          version_at() {
+            git show "$1:Cargo.toml" \
+              | sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' \
+              | head -1
+          }
+
+          # 1) 单一事实源内部一致:Cargo.toml 的 pin、Cargo.lock、五语徽章、CHANGELOG。
+          node scripts/release/bump_version.mjs --check
+          head_version=$(version_at HEAD)
+
+          # 2) 版本是否在本批提交里发生变化。新分支首跑无基点时按 origin/main 取。
+          if [ -n "$PR_BASE" ]; then base="$PR_BASE"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then base="$BEFORE"
+          else base="origin/main"
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || base=""
+          if [ -z "$base" ]; then
+            echo "release guard OK: $head_version (no comparison base)"
+            exit 0
+          fi
+          base_version=$(version_at "$base")
+          echo "base=$base_version head=$head_version ($base..HEAD)"
+          if [ "$base_version" = "$head_version" ]; then
+            echo "release guard OK: $head_version unchanged"
+            exit 0
+          fi
+
+          # 3) 版本变了:区间内必须有主题恰为 chore(release): v<新版本> 的提交
+          #    (升版与纠偏回退同一口径;是否升版、升到多少只由业主决定)。
+          subject=$(git log -1 --format=%s --fixed-strings \
+            --grep="chore(release): v$head_version" "$base..HEAD" || true)
+          if [ -z "$subject" ]; then
+            echo "::error::version changed $base_version -> $head_version without a 'chore(release): v$head_version' commit; the version only changes when the owner asks for a release"
+            exit 1
+          fi
+          # 主题必须整体等于约定串,前缀相同但版本不同的不算。
+          if [ "$subject" != "chore(release): v$head_version" ]; then
+            echo "::error::release commit subject is '$subject', expected 'chore(release): v$head_version'"
+            exit 1
+          fi
+
+          # 4) 仅升版时要求新版本尚未发行过(回退到已发行版本属纠偏,不适用)。
+          node -e '
+            const [b, h] = [process.argv[1], process.argv[2]].map(v => v.split(".").map(Number))
+            const cmp = (h[0] - b[0]) || (h[1] - b[1]) || (h[2] - b[2])
+            process.exit(cmp > 0 ? 0 : 1)
+          ' "$base_version" "$head_version" || {
+            echo "release guard OK: $base_version -> $head_version is an owner-directed realignment"
+            exit 0
+          }
+          if git ls-remote --tags --refs origin "refs/tags/v$head_version" | grep -q .; then
+            echo "::error::tag v$head_version already exists; v$head_version is already released, pick a fresh version"
+            exit 1
+          fi
+          echo "release guard OK: $base_version -> $head_version (release commit present, tag free)"

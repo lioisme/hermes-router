@@ -121,6 +121,37 @@ jobs:
           path: hermes-router/webui/dist
           retention-days: 1
 
+  # 提交身份门禁:新增提交的作者与提交者必须同时是业主本人。本地钩子可被
+  # --no-verify 绕过,这里是兜底。存量历史中的非业主提交已在 main 祖先链上,
+  # 不计入检查区间(新分支的首跑按 origin/main..HEAD 取增量)。
+  identity:
+    name: Committer identity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+          fetch-depth: 0
+      - name: Every new commit is authored and committed by the owner
+        env:
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          zero=0000000000000000000000000000000000000000
+          if [ -n "$PR_BASE" ]; then range="$PR_BASE..HEAD"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then range="$BEFORE..HEAD"
+          else range="origin/main..HEAD"; fi
+          want='lioisme <lioisme@users.noreply.github.com>'
+          bad=$(git log "$range" --format='%an <%ae>|%cn <%ce>' \
+            | awk -F'|' -v w="$want" '$1 != w || $2 != w' | sort -u)
+          if [ -n "$bad" ]; then
+            echo "::error::commits not authored and committed by the owner in $range:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "identity OK: $(git rev-list --count "$range") commit(s)"
+
   rust:
     name: Rust (fmt / clippy / test)
     runs-on: ubuntu-latest
@@ -683,7 +714,7 @@ jobs:
     name: gate
     if: always()
     runs-on: ubuntu-latest
-    needs: [webui, rust, memory, library-kit, e2e-perf, e2e, audit, functional, smoke, docker]
+    needs: [identity, webui, rust, memory, library-kit, e2e-perf, e2e, audit, functional, smoke, docker]
     defaults:
       run:
         working-directory: .

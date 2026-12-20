@@ -122,23 +122,34 @@ Adding a workspace member or an internal dependency requires updating
 
 ## CI and release
 
-CI runs frontend checks, Rust checks, memory, library-kit build, e2e,
-functional matrix, smoke, public gates and Docker. It runs on pushes to `dev`
-and `main`, and on pull requests.
+CI runs the committer-identity guard, frontend checks, Rust checks, memory,
+library-kit build, e2e, functional matrix, smoke, public gates and Docker. It
+runs on pushes to `dev` and `main`, on pull requests, nightly and on demand.
+`release-guard.yml` runs on the same pushes and on pull requests: the version
+carriers must agree, and `[workspace.package].version` may change only inside a
+commit whose subject is exactly `chore(release): vX.Y.Z`.
 
-`dev` is the integration branch; `main` is release-only. A pull request to
-`main` is guarded by `version-guard.yml`: the head
-`[workspace.package].version` must exceed the base version and `v<head>` must
-not already exist. After the `main` CI run succeeds, `tag-on-main.yml` tags that
-commit as `v<version>` (skipping when the tag already exists), which triggers the
-release workflow.
+`dev` is the integration branch. `main` is release-only: it receives merges
+from `dev` when the owner asks for them, after the `dev` CI run is green.
+Nobody commits to or pushes `main` directly.
+
+### Release procedure (owner only)
+
+1. Decide the next version and ask for the release commit.
+2. Run `node scripts/release/bump_version.mjs --to X.Y.Z` on `dev`. It updates
+   `[workspace.package].version`, the internal dependency pins, `Cargo.lock`,
+   the README release badges and `CHANGELOG.md`: everything under
+   `[Unreleased]` becomes `[X.Y.Z]` and a new empty `[Unreleased]` is placed on
+   top. `--check` verifies the carriers without writing. Commit the result with
+   the subject `chore(release): vX.Y.Z`.
+3. Merge `dev` into `main` and wait for the `main` CI run to be green.
+4. Push an annotated tag `vX.Y.Z` on that commit. The tag triggers the release
+   workflow; no workflow creates tags.
 
 Release tags `v*` build the eight binary targets (Linux, macOS, Windows and
 Android, x86_64/arm64), two Magisk modules and multi-arch images. A `kit-v*` tag
 builds a source bundle of the host, core and public driver repositories.
 
 The version has one source: `[workspace.package].version` in the root
-`Cargo.toml`. Run `node scripts/release/bump_version.mjs` (patch by default, or
-`--to x.y.z`) to update it together with the internal dependency pins,
-`Cargo.lock`, README release badges and `CHANGELOG.md`. `--check` verifies the
-carriers without writing. A release tag must match the version.
+`Cargo.toml`. It equals the latest released version and stays there between
+releases. A release tag must match the version.

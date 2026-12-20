@@ -106,16 +106,28 @@ threshold, delete a test, or invent a baseline to make a gate green.
 
 ## Git and commits
 
-- Work on `dev` by default. `main` is the release branch and receives merges
-  from `dev` only after the `dev` CI run is fully green.
-- A merge to `main` must raise `[workspace.package].version`; `main` pushes
-  create the release tag automatically. See `docs/DEVELOPMENT.md`.
+- Commit identity is the owner's and nobody else's: `user.name` must be
+  `lioisme` and `user.email` `lioisme@users.noreply.github.com` (global Git
+  config). Never pass `-c user.name`/`-c user.email` or `--author`, never set
+  `GIT_AUTHOR_*`/`GIT_COMMITTER_*`, never write repository-level identity
+  config. If `git config user.email` is not the owner's, stop and ask.
+- Enable the hooks once per clone: `git config core.hooksPath .githooks`.
+  `.githooks/commit-msg` rejects any commit whose author or committer is not
+  the owner; the CI `identity` job rejects the same on every push.
+- Work on `dev`. `main` is the release branch; it receives merges from `dev`
+  only after the `dev` CI run is fully green and only when the owner asks for
+  the merge. Nobody commits to or pushes `main` directly.
+- `[workspace.package].version` equals the latest released version. It changes
+  only in a release commit the owner asked for, with the subject
+  `chore(release): vX.Y.Z`. Do not bump the version for any other reason.
+  The owner pushes the annotated tag `vX.Y.Z`; no workflow creates tags.
+  See `docs/DEVELOPMENT.md`.
 - Stage files by name; do not use `git add -A`.
 - Do not bypass hooks with `--no-verify`, rewrite pushed history with
   `--force`, or run `git reset --hard`.
-- Use a temporary identity for commits if the machine has no global Git
-  identity; do not write repository-level identity config.
-- Pushing and tagging are outward-facing actions; make sure they are intended.
+- Pushing and tagging are outward-facing actions: push `dev` only when the
+  task calls for it; never push `main` or a tag without the owner's explicit
+  instruction.
 
 ## Documentation map
 

@@ -67,8 +67,19 @@ node tools/boundary/check.mjs
 4. Write clear commit messages (imperative mood, e.g. `fix: guard empty route
    list in invoker`).
 5. Fill out the pull request template and link related issues.
-6. `dev` is merged to `main` only after its CI run is green, and the merge
-   raises the workspace version.
+6. `dev` is merged to `main` only after its CI run is green, and only when the
+   repository owner asks for the merge.
+
+## Commit identity and versions
+
+- Every commit must be authored and committed by the owner (`lioisme`). Do not
+  pass `-c user.name`, `--author` or `GIT_AUTHOR_*`/`GIT_COMMITTER_*`
+  overrides; a `commit-msg` hook and a CI job reject other identities. Enable
+  the hook once per clone with `git config core.hooksPath .githooks`.
+- `[workspace.package].version` is the latest released version. It changes
+  only in a release commit the owner asked for (`chore(release): vX.Y.Z`);
+  the owner then pushes the `vX.Y.Z` tag. Never bump the version to make a
+  check pass.
 
 ## Reporting bugs
 
