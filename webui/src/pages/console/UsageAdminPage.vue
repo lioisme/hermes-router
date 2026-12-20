@@ -162,7 +162,7 @@ const logsHandle = useAsyncData(signal => usageAdminApi.usageLogs({
   // 30s + tanstack `refetchIntervalInBackground: false`(composable 定档)=
   // document.hidden 自动暂停;进行时呼吸点的实时性取舍 → 30s 粒度(状态词面
   // 不变,已耗时粒度随之放宽,与告警窗同量级)。
-  refetchInterval: 30_000,
+  refetchInterval: 60_000,
 })
 
 const rows = computed(() => logsHandle.data.value?.items ?? [])

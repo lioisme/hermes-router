@@ -132,7 +132,7 @@ describe('CapacityStatus (S05 G6 T3)', () => {
     const query = queryClient.getQueryCache().find({ queryKey: key! })!
     // runtime 容量数据仍随凭证 DTO 单源下发(不反查实例 config)
     expect((query.state.data as { provider_credentials: typeof credential[] }).provider_credentials[0]!.capacity).toEqual(capacity)
-    expect(query.observers[0]!.options.refetchInterval).toBe(5000)
+    expect(query.observers[0]!.options.refetchInterval).toBe(30000)
     expect(query.observers[0]!.options.refetchIntervalInBackground).toBe(false)
     const method = mode === 'admin' ? 'allCredentialsPaged' : 'myCredentialsPaged'
     vi.mocked(providerInstancesApi[method]).mockRejectedValueOnce(new Error('runtime read failed'))

@@ -965,13 +965,13 @@ view: 'Ver chave',
     topupEnabledLabel: 'Ativar entrada de recarga',
     withdrawEnabledLabel: 'Ativar entrada de saque',
 
+
     // UNTRIHEXIUM_V1 令⑪:调用资金冻结
 
     holdEnabledLabel: 'Congelamento de fundos',
 
 
     holdTtlLabel: 'TTL da reserva (segundos)',
-
       orderTtl: 'Validade da recarga (segundos)',
       maxPendingLabel: 'Máximo de pedidos pendentes',
       createRpmLabel: 'Taxa de criação (por minuto)',
@@ -1294,7 +1294,7 @@ view: 'Ver chave',
     title: 'Manutenção de dados',
     subtitle: 'Faça uma cópia de segurança da base de dados inteira ou restaure a partir de uma (produz efeito após reiniciar o serviço)',
     masterKeyWarning: 'A cópia de segurança não inclui a chave-mestra (channel_secret). Antes de restaurar noutra instância tem de migrar o ficheiro da chave-mestra, caso contrário as credenciais a montante dos provedores e as chaves de API dos utilizadores não poderão ser decifradas.',
-    pendingRestart: 'Restauro preparado: produz efeito automaticamente após reiniciar o serviço.',
+    pendingRestart: 'Restauro preparado: pare o serviço e execute `hermes-router restore` offline.',
     backupAction: 'Copiar e transferir',
     backupDone: 'A transferência da cópia de segurança começou',
     restoreAction: 'Carregar e restaurar',
@@ -1973,6 +1973,7 @@ view: 'Ver chave',
   errCodes: {
     invalid_reward_config: "Configuração da tarefa de recompensa inválida",
     oauth_binding_reauth_required: "A autorização do GitHub está ausente ou expirou; autorize novamente",
+    oauth_binding_token_store_failed: "Não foi possível salvar a vinculação da conta. Tente novamente.",
     oauth_profile_refresh_failed: "Não foi possível atualizar o perfil do provedor. Tente novamente.",
     reward_daily_limit_reached: "Limite diário de resgate atingido",
     legal_not_enabled: "Esta página legal não está ativada",

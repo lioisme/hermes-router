@@ -378,19 +378,8 @@ pub async fn upstream_attempt_cap(pool: &SqlitePool) -> Result<i64, sqlx::Error>
 // `error_source=platform` 429(100% `billing_tier='standard'`,出厂 TPM 窗被
 // 代理型流量单分钟打穿)。按量档自此**只定档定价、不拦停**；禁回潮臂 = HG-01。
 
-// ─── POLONIUM_V1 D8e(第七十二次业主令⑥;ADR-PO-06)→ UNTRIHEXIUM_V1 令⑪改判 ──
-//
-// 预扣四键中**二键已复活**:`wallet_hold_enabled`(冻结总开关,164 播种 'true')与
-// `wallet_hold_ttl_secs`(TTL,164 播种 900)随业主 2026-11-19 令⑪回归 —— 见下方
-// 「UNTRIHEXIUM_V1:调用资金冻结设置」段;**仍退役二键** =
-// `wallet_hold_default_completion_tokens` / `wallet_hold_prompt_bound_tokens`
-// (`settings_seed_parity::obsidian_retired_wallet_hold_keys_are_gone` 钉零残留)。
-//
-// 只读余额闸仍需一个「缺 `max_tokens` 时的补全假设」与「提示词上界假设」,取值 =
-// 原出厂缺省(8192 / 4096),载体住代码常量
-// (`router::invoker::WALLET_GATE_PROMPT_BOUND_TOKENS` /
-// `WALLET_GATE_DEFAULT_COMPLETION_TOKENS`)—— 管理员可管性不需要:它只决定
-// 「放不放行」(402 误拒面);冻结额度本身即由该上界经价格书报价。
+// 预扣 / hold 相关设置已随请求终态结算退役：只读余额闸仍使用代码内的
+// 估算上界常量（`router::invoker::WALLET_GATE_*`）。
 
 // ─── PRASEODYMIUM_V1 D3(ADR-P2):弹性参数键组(9 枚;HotCache 热交换)────────
 //
@@ -855,18 +844,14 @@ pub const PAGE_SIZE_MAX_MAX: i64 = 1000;
 // T13(2026-12-14 大令⑬):按表归档阈值(system_settings 热层;env 为初值源,
 // 缺行回落 env/缺省,见 archive::run 的解析口径)。每表三键:
 // {table}_archive_rows(热行上限)/ _low_water_pct / _batch_rows。
-// 账本两表仅导出不删(wallet_transactions 用户存活禁删 / ledger_* 无条件
-// 禁删,见 docs/DATA.md),阈值键同样登记供管理面热调导出触发点。
+// wallet_transactions 仅导出不删(用户存活禁删,见 docs/DATA.md),
+// 阈值键同样登记供管理面热调导出触发点。
 pub const KEY_ARCHIVE_CALL_LOGS_ROWS: &str = "archive_call_logs_rows";
 pub const KEY_ARCHIVE_WALLET_TX_ROWS: &str = "archive_wallet_tx_rows";
-pub const KEY_ARCHIVE_LEDGER_ROWS: &str = "archive_ledger_rows";
-pub const KEY_ARCHIVE_OUTBOX_ROWS: &str = "archive_outbox_rows";
 pub const KEY_ARCHIVE_QUOTA_USAGE_ROWS: &str = "archive_quota_usage_rows";
 pub const KEY_ARCHIVE_LOW_WATER_PCT: &str = "archive_low_water_pct";
 pub const KEY_ARCHIVE_BATCH_ROWS: &str = "archive_batch_rows";
 pub const ARCHIVE_ROWS_DEFAULT: i64 = 1_000_000;
-pub const ARCHIVE_LEDGER_ROWS_DEFAULT: i64 = 2_000_000;
-pub const ARCHIVE_OUTBOX_ROWS_DEFAULT: i64 = 100_000;
 pub const ARCHIVE_QUOTA_USAGE_ROWS_DEFAULT: i64 = 500_000;
 pub const ARCHIVE_ROWS_MIN: i64 = 10_000;
 pub const ARCHIVE_ROWS_MAX: i64 = 20_000_000;
@@ -995,8 +980,6 @@ pub async fn archive_thresholds(
     for (key, default) in [
         (KEY_ARCHIVE_CALL_LOGS_ROWS, ARCHIVE_ROWS_DEFAULT),
         (KEY_ARCHIVE_WALLET_TX_ROWS, ARCHIVE_ROWS_DEFAULT),
-        (KEY_ARCHIVE_LEDGER_ROWS, ARCHIVE_LEDGER_ROWS_DEFAULT),
-        (KEY_ARCHIVE_OUTBOX_ROWS, ARCHIVE_OUTBOX_ROWS_DEFAULT),
         (
             KEY_ARCHIVE_QUOTA_USAGE_ROWS,
             ARCHIVE_QUOTA_USAGE_ROWS_DEFAULT,
@@ -1161,7 +1144,7 @@ pub enum SettingKind {
 }
 
 /// 网关设置键类型化注册表(唯一声明面;87 键恰一行)。
-pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 94] = [
+pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 92] = [
     (KEY_ERROR_API_KEY_DISABLED, SettingKind::Template),
     (KEY_ERROR_MODEL_NOT_FOUND, SettingKind::Template),
     (KEY_ERROR_MODEL_NO_ROUTE, SettingKind::Template),
@@ -1229,7 +1212,6 @@ pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 94] = [
     (KEY_PAYMENT_CHECKOUT_GUARD_BYPASSED, SettingKind::Bool),
     (KEY_TOPUP_ENABLED, SettingKind::Bool),
     (KEY_WITHDRAW_ENABLED, SettingKind::Bool),
-    // UNTRIHEXIUM_V1(134次令⑪):调用资金冻结启停 + TTL(164 播种 true/900)
     (KEY_WALLET_HOLD_ENABLED, SettingKind::Bool),
     (KEY_WALLET_HOLD_TTL_SECS, SettingKind::Int),
     (KEY_PAYMENT_ORDER_TTL_SECS, SettingKind::Int),
@@ -1263,14 +1245,12 @@ pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 94] = [
     // T13:按表归档阈值七键。
     (KEY_ARCHIVE_CALL_LOGS_ROWS, SettingKind::Int),
     (KEY_ARCHIVE_WALLET_TX_ROWS, SettingKind::Int),
-    (KEY_ARCHIVE_LEDGER_ROWS, SettingKind::Int),
-    (KEY_ARCHIVE_OUTBOX_ROWS, SettingKind::Int),
     (KEY_ARCHIVE_QUOTA_USAGE_ROWS, SettingKind::Int),
     (KEY_ARCHIVE_LOW_WATER_PCT, SettingKind::Int),
     (KEY_ARCHIVE_BATCH_ROWS, SettingKind::Int),
 ];
 
-pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 57] = {
+pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 55] = {
     use NumericBound as B;
     [
         &B {
@@ -1363,7 +1343,6 @@ pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 57] = {
             max: PAYMENT_ORDER_TTL_MAX,
             seed: PAYMENT_ORDER_TTL_DEFAULT,
         },
-        // UNTRIHEXIUM_V1(134次令⑪):冻结 TTL(到期回收 = 不长期冻结的根)
         &B {
             key: KEY_WALLET_HOLD_TTL_SECS,
             min: WALLET_HOLD_TTL_MIN,
@@ -1592,18 +1571,6 @@ pub const GATEWAY_NUMERIC_BOUNDS: [&NumericBound; 57] = {
             min: ARCHIVE_ROWS_MIN,
             max: ARCHIVE_ROWS_MAX,
             seed: ARCHIVE_ROWS_DEFAULT,
-        },
-        &B {
-            key: KEY_ARCHIVE_LEDGER_ROWS,
-            min: ARCHIVE_ROWS_MIN,
-            max: ARCHIVE_ROWS_MAX,
-            seed: ARCHIVE_LEDGER_ROWS_DEFAULT,
-        },
-        &B {
-            key: KEY_ARCHIVE_OUTBOX_ROWS,
-            min: ARCHIVE_ROWS_MIN,
-            max: ARCHIVE_ROWS_MAX,
-            seed: ARCHIVE_OUTBOX_ROWS_DEFAULT,
         },
         &B {
             key: KEY_ARCHIVE_QUOTA_USAGE_ROWS,
@@ -2195,8 +2162,7 @@ pub struct GatewaySnapshot {
     pub rematch_max_attempts: i64,
     /// UNBITRIUM_V1 D4:200-空回复重撮合开关(业主令⑤⑪)。
     pub rematch_on_empty: bool,
-    /// UNTRIHEXIUM_V1(134次令⑪):调用资金冻结启停与 TTL(热路径准入读快照,
-    /// 每请求零点查)。
+    /// 调用资金冻结启停与 TTL（请求内内存预留；无持久化/后台回收）。
     pub wallet_hold_enabled: bool,
     pub wallet_hold_ttl_secs: i64,
     /// WO-164 令③:调试报文留存(热路径中间件只读本快照)。
@@ -2327,8 +2293,6 @@ pub async fn load_gateway_snapshot(pool: &SqlitePool) -> Result<GatewaySnapshot,
         upstream_request_timeout_secs: upstream_request_timeout_secs(pool).await?,
         upstream_list_timeout_secs: upstream_list_timeout_secs(pool).await?,
         stream_idle_timeout_secs: stream_idle_timeout_secs(pool).await?,
-        // UNTRIHEXIUM_V1 令⑪:冻结二键快照 = **容缺回落出厂缺省**(resilience 键同式;
-        // 种子 2087 保生产真值,缺行态 = 出厂语义 true/900,不禁用资金面)
         wallet_hold_enabled: wallet_hold_enabled(pool)
             .await
             .unwrap_or(WALLET_HOLD_ENABLED_DEFAULT),
@@ -2431,17 +2395,9 @@ pub async fn withdraw_enabled(pool: &SqlitePool) -> Result<bool, ConfigError> {
     entry_gate_enabled(pool, KEY_WITHDRAW_ENABLED).await
 }
 
-// ─── UNTRIHEXIUM_V1(134次令⑪;ADR-UH-01):调用资金冻结设置 ─────────────────
-// 改判 POLONIUM 72次令⑥(预扣四键 2014 清算):业主明令复活,启停与 TTL 两键
-// 回归(估算上界仍住 invoker 代码常量,不设键);缺省 = 业主明令「默认启用」。
-
-/// 设置键:调用资金冻结总开关(迁移 164 播种 'true')。关 ⇒ 准入退化为只读
-/// 余额闸(POLONIUM 语义逐字恢复,零冻结行)。
+// 调用资金冻结设置：开关 + TTL（内存预留，无数据库 hold 表、无后台回收）。
 pub const KEY_WALLET_HOLD_ENABLED: &str = "wallet_hold_enabled";
 pub const WALLET_HOLD_ENABLED_DEFAULT: bool = true;
-
-/// 设置键:冻结存活上限秒(TTL 到期维护任务全额回收 = 「不会长期冻结」的根;
-/// 缺省 900s,域 60..=86400;长流式调用超 TTL 释放后结算仍实扣,欠额窗有界)。
 pub const KEY_WALLET_HOLD_TTL_SECS: &str = "wallet_hold_ttl_secs";
 pub const WALLET_HOLD_TTL_DEFAULT: i64 = 900;
 pub const WALLET_HOLD_TTL_MIN: i64 = 60;
@@ -2449,6 +2405,16 @@ pub const WALLET_HOLD_TTL_MAX: i64 = hermes_core_primitives::time::DAY_SECS;
 
 pub async fn wallet_hold_enabled(pool: &SqlitePool) -> Result<bool, ConfigError> {
     hermes_router_account::settings::bool_setting(pool, KEY_WALLET_HOLD_ENABLED).await
+}
+
+pub async fn wallet_hold_ttl_secs(pool: &SqlitePool) -> Result<i64, ConfigError> {
+    preset_int_setting(
+        pool,
+        KEY_WALLET_HOLD_TTL_SECS,
+        WALLET_HOLD_TTL_MIN,
+        WALLET_HOLD_TTL_MAX,
+    )
+    .await
 }
 
 // WO-164 令③:调试模式四键(快照装载;缺行回落出厂值)
@@ -2511,16 +2477,6 @@ pub async fn legal_content_raw(pool: &SqlitePool, kind: &str) -> Result<String, 
     Ok(hermes_router_account::settings::get(pool, key)
         .await?
         .unwrap_or_else(|| "{}".to_string()))
-}
-
-pub async fn wallet_hold_ttl_secs(pool: &SqlitePool) -> Result<i64, ConfigError> {
-    preset_int_setting(
-        pool,
-        KEY_WALLET_HOLD_TTL_SECS,
-        WALLET_HOLD_TTL_MIN,
-        WALLET_HOLD_TTL_MAX,
-    )
-    .await
 }
 
 /// 设置键:充值单有效期(秒;对齐上游缺省 10 分钟)。

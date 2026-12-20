@@ -189,7 +189,7 @@ async fn restore_rejects_garbage_and_accepts_valid_snapshot() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["status"], "pending_restart");
+    assert_eq!(body["status"], "pending_offline_restore");
     assert!(std::path::Path::new(&format!("{db_path}.pending-restore")).exists());
     // 3) 非管理员拒绝(权限面回归)
     let plain = users::register_auto(&state.platform.pool, "mallory", Some("m@x.com"), "hash")

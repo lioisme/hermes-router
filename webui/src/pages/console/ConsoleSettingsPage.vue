@@ -2087,7 +2087,7 @@ onMounted(async () => {
       </SettingsGroup>
     </template>
 
-    <!-- 计费域:调用资金冻结(WO-164 令⑨ 自推理分区独立) -->
+    <!-- 计费域:调用资金冻结 -->
     <template v-else-if="section === 'billing'">
       <BillingHoldCard />
     </template>

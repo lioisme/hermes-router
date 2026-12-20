@@ -452,11 +452,9 @@ pub(crate) mod tests_support_config {
             deployment_role: "standalone".into(),
             trusted_proxies: Vec::new(),
             metrics_token: String::new(),
-            // UNQUADTRIHEXIUM_V1 T4(WO-148):缺省 1 → 8。事故教训:单连接池下
-            // 任何长扫描(对账/巡检)都会饿死 /ready 与全站请求。WAL 下读并发、
-            // 写仍串行(busy_timeout 兜底),8 = 读面余量。
-            db_max_connections: 8,
-            db_busy_timeout_ms: 5000,
+            // 单进程单库只有一个 SQLite 写者；单连接串行化请求，消除池内锁竞争。
+            db_max_connections: 1,
+            db_busy_timeout_ms: 0,
             public_base_url: None,
         }
     }

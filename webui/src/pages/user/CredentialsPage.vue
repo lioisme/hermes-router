@@ -63,7 +63,7 @@ const credentialsHandle = useAsyncData(
     filterInstance.value === '' ? undefined : filterInstance.value,
     credQuery.value.trim() === '' ? undefined : credQuery.value.trim(),
   ),
-  { queryKey: ['radium-user-credentials'], arrayKey: 'provider_credentials', refetchInterval: 5000 },
+  { queryKey: ['radium-user-credentials'], arrayKey: 'provider_credentials', refetchInterval: 30_000 },
 )
 watch(filterInstance, () => { credPage.value = 1 })
 watch(credQuery, () => { credPage.value = 1 })

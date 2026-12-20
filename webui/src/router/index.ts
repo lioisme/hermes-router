@@ -694,7 +694,10 @@ function installGuards(router_: typeof router) {
     // —— 旧形态在此拼出厂厂牌名兜底 = 刷新闪出初始名的确切来源。
     const brandName = brand.brandName
     const page = key ? t(key) : ''
-    document.title = brandName ? (page ? `${page} · ${brandName}` : brandName) : (page || 'Loading…')
+    // 品牌未就位时不覆盖服务端已注入的真名标题(冷启动无缓存时,旧赋值会把真名标题
+    // 退回纯页面名 = 「登录」闪帧);配置到达后由下方 watch 以真名重刷。
+    if (!brandName) return
+    document.title = page ? `${page} · ${brandName}` : brandName
   }
   router_.afterEach((to) => {
     applyTitle(to)

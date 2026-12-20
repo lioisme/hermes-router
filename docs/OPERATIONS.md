@@ -71,24 +71,20 @@ The server does not compile or pull the application image during a release.
 
 `hermes-router migrate` is the only supported schema migration path:
 
-- Empty database: create the baseline and seeds (generation 35).
-- Existing database: verify the generation, apply upgrade SQL in order, seal the
-  new generation. Generations 30→31 (promotion tables), 31→32 (`user_sessions`),
-  32→33 (archive file metadata) and 34→35 (binding-token snapshot) are applied in
-  order when migrating an older database.
-- A database already stamped at the current generation is still checked against
-  the baseline: missing promotion objects are recreated by the idempotent repair
-  segment, and any remaining structural difference fails the parity check
-  instead of being silently accepted.
-- `schema_migrations` records the baseline fingerprint and every step checksum.
-  Startup verifies those checksums when the ledger is present; a ledger-less
-  install is adopted by the next `migrate`.
+- Empty database: create the baseline and seeds (generation 36).
+- Existing database: only generation 35→36 is supported (remove hold/outbox/
+  ledger/health storage, add wallet statement anchors). Other generations are
+  rejected; restore a matching backup or rebuild.
+- There is no migration ledger or checksum table. Server startup checks only
+  `PRAGMA user_version` and never writes.
 - The server refuses to start if `PRAGMA user_version` does not match
-  `SCHEMA_GENERATION` (32).
+  `SCHEMA_GENERATION` (36).
+- `restore` applies an uploaded pending restore only while the server is
+  stopped. `retention` runs one explicit retention pass for an external
+  scheduler; the server itself has no timers.
 
 Run migrations before serving traffic. Do not run two migrators concurrently.
-Back up the database and both key files before migrating; the promotion upgrade
-rebuilds `quota_cards` and drops the retired reward/redeem tables.
+Back up the database and both key files before migrating.
 
 ## Health and readiness
 
@@ -141,7 +137,7 @@ single writer longer than `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS`.
 
 ## Data lifecycle
 
-- Long-lived: users, relationships, credentials, wallet/ledger balances,
+- Long-lived: users, relationships, credentials, wallet balances,
   configuration, model catalog.
 - Count-archived: settled `call_logs`/`call_matches` move to cold
   `NDJSON.gz` files under `HERMES_ROUTER_ARCHIVE_DIR` when the hot row budget
@@ -149,10 +145,9 @@ single writer longer than `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS`.
   manifest. Rollup tables are never deleted, so usage KPIs keep their history.
 - TTL-released: security audit (`auth_events`, `admin_events`,
   `routing_decisions`, `debug_captures`), marketing (`announcements`,
-  `announcement_reads`) and operational rows (verification codes, invite
-  codes, expired quota cards/video tasks, terminal wallet holds, payment
-  attempts) are purged by the hourly `data_retention` task. Every window is
-  configurable through `HERMES_ROUTER_RETENTION_*_DAYS` (see `.env.example`).
+  `announcement_reads`) and operational rows can be purged by an explicit
+  maintenance call. Windows are configurable through
+  `HERMES_ROUTER_RETENTION_*_DAYS`. The server does not run a retention worker.
 - Back up the database **and** the archive directory; the archive is not
   regenerable from the hot database.
 

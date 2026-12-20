@@ -251,6 +251,12 @@ pub fn routes() -> Router<BusinessState> {
         .route("/admin/usage/summary", get(admin_usage_summary))
         .route("/admin/usage/timeseries", get(admin_usage_timeseries))
         .route("/admin/usage/daily", get(admin_usage_daily))
+        // CALL_LEDGER view: request-final settlement counters derived from call facts.
+        .route("/admin/settlement", get(admin_settlement_outbox))
+        .route(
+            "/admin/settlement/{event_id}/replay",
+            post(admin_settlement_replay),
+        )
         // WO-164 令③:调试模式(设置/状态/报文列表/详情/清理;仅 Admin)
         .route("/admin/debug/status", get(admin_debug_status))
         .route("/admin/debug/settings", patch(admin_debug_settings))
@@ -259,13 +265,6 @@ pub fn routes() -> Router<BusinessState> {
         .route(
             "/admin/debug/captures/{request_id}",
             get(admin_debug_capture),
-        )
-        // CALL_LEDGER_DECOUPLE_V1: settlement outbox observability + dead letter
-        // replay (the economic worker is asynchronous; operators need a view).
-        .route("/admin/settlement", get(admin_settlement_outbox))
-        .route(
-            "/admin/settlement/{event_id}/replay",
-            post(admin_settlement_replay),
         )
         // COLD_ARCHIVE_V1 + T13: archive watermarks, thresholds, hot counts,
         // recent cold files; run-now triggers one bounded pass immediately.
@@ -3494,6 +3493,42 @@ async fn route_capacity_payload(
     })
 }
 
+/// 路由健康只读视图：复用同一进程内 LegHealth 快照（无持久健康表）。
+fn route_health_for_channel(
+    invoker: &crate::router::ModelInvoker,
+    channel_id: i64,
+) -> Option<crate::db::virtual_model_route_health::RouteHealthSnapshot> {
+    use crate::db::virtual_model_route_health::RouteHealthSnapshot;
+    let mut worst: Option<(u8, hermes_core_routing::LegHealthRow)> = None;
+    for leg in invoker.leg_health_snapshot() {
+        if leg.channel_id != channel_id {
+            continue;
+        }
+        let rank = match leg.state.as_str() {
+            "open" => 2,
+            "half_open" => 1,
+            _ => continue,
+        };
+        if worst
+            .as_ref()
+            .is_none_or(|(r, row)| rank > *r || (rank == *r && leg.streak > row.streak))
+        {
+            worst = Some((rank, leg));
+        }
+    }
+    worst.map(|(rank, leg)| RouteHealthSnapshot {
+        state: if rank == 2 { "open" } else { "cooling" }.to_string(),
+        reason: if rank == 2 { "cooldown" } else { "half_open" }.to_string(),
+        cooldown_until: (rank == 2).then_some(leg.until_epoch),
+        failure_streak: i64::from(leg.streak),
+        cooldown_count: 0,
+        open_count: 0,
+        last_success_at: None,
+        last_failure_at: None,
+        updated_at: hermes_core_primitives::time::now_epoch(),
+    })
+}
+
 /// ORION_V1 D5:路由 + 上游模型归属出参(渠道 id/slug、wire 锚;编辑态换绑 =
 /// 渠道锁定 + 渠道内重选)。APEX_V1 D11:写路径(create/update)
 /// 一律经 [`route_targets::get_route_with_target`] 取同形富化快照 ——
@@ -3504,10 +3539,7 @@ async fn public_route_target(
     r: &route_targets::RouteTargetRow,
     invoker: &crate::router::ModelInvoker,
 ) -> Value {
-    let health = crate::db::virtual_model_route_health::snapshots(pool, &[r.id])
-        .await
-        .ok()
-        .and_then(|m| m.get(&r.id).cloned());
+    let health = route_health_for_channel(invoker, r.channel_id);
     let capacity = route_capacity_payload(pool, r, invoker).await;
     json!({
         "id": r.id,
@@ -3545,22 +3577,17 @@ async fn reset_route_health(
     _admin: AdminContext,
     Path((vm_id, route_id)): Path<(i64, i64)>,
 ) -> Result<Json<Value>, GatewayError> {
-    let owned: i64 = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM virtual_model_routes WHERE id = ? AND virtual_model_id = ?)",
+    let channel_id: Option<i64> = sqlx::query_scalar(
+        "SELECT channel_id FROM virtual_model_routes WHERE id = ? AND virtual_model_id = ?",
     )
     .bind(route_id)
     .bind(vm_id)
-    .fetch_one(&app.pool)
+    .fetch_optional(&app.pool)
     .await?;
-    if owned == 0 {
+    let Some(channel_id) = channel_id else {
         return Err(GatewayError::admin_not_found());
-    }
-    crate::db::virtual_model_route_health::reset(
-        &app.pool,
-        route_id,
-        hermes_core_primitives::time::now_epoch(),
-    )
-    .await?;
+    };
+    app.invoker.reset_channel_health(channel_id);
     Ok(Json(json!({
         "reset": true,
         "route_id": route_id,
@@ -5045,62 +5072,58 @@ async fn admin_usage_matches(
     })))
 }
 
-/// CALL_LEDGER_DECOUPLE_V1: settlement outbox counters + dead letters.
+/// 结算终态只读视图：从不可变调用事实派生，无 outbox/重放存储。
 async fn admin_settlement_outbox(
     State(app): State<BusinessState>,
     _admin: AdminContext,
 ) -> Result<Json<Value>, GatewayError> {
-    let counts: Vec<(String, i64)> =
-        sqlx::query_as("SELECT status, COUNT(*) FROM settlement_outbox GROUP BY status")
-            .fetch_all(&app.pool)
-            .await
-            .map_err(GatewayError::from)?;
+    let counts: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT settlement_status, COUNT(*) FROM call_logs GROUP BY settlement_status",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .map_err(GatewayError::from)?;
     let count_of = |wanted: &str| {
         counts
             .iter()
             .find(|(status, _)| status == wanted)
             .map_or(0, |(_, n)| *n)
     };
-    let dead: Vec<(String, String, i64, Option<String>, i64, i64)> = sqlx::query_as(
-        "SELECT event_id, event_type, attempts, last_error, amount_micros, updated_at \
-         FROM settlement_outbox WHERE status = 'dead' ORDER BY updated_at DESC LIMIT 100",
-    )
-    .fetch_all(&app.pool)
-    .await
-    .map_err(GatewayError::from)?;
+    let done: i64 = counts
+        .iter()
+        .filter(|(status, _)| status != "unsettled")
+        .map(|(_, n)| *n)
+        .sum();
     Ok(Json(json!({
-        "pending": count_of("pending"),
-        "processing": count_of("processing"),
-        "done": count_of("done"),
-        "dead": count_of("dead"),
-        "dead_items": dead.into_iter().map(|(event_id, event_type, attempts, last_error, amount_micros, updated_at)| json!({
-            "event_id": event_id,
-            "event_type": event_type,
-            "attempts": attempts,
-            "last_error": last_error,
-            "amount_micros": amount_micros,
-            "updated_at": updated_at,
-        })).collect::<Vec<_>>(),
+        "pending": count_of("unsettled"),
+        "processing": 0,
+        "done": done,
+        "dead": 0,
+        "dead_items": [],
     })))
 }
 
-/// CALL_LEDGER_DECOUPLE_V1: operator replay for a dead settlement intent.
+/// 请求终态同步结算天然幂等；存在调用事实即视作已结算，无重复扣款路径。
 async fn admin_settlement_replay(
     State(app): State<BusinessState>,
     _admin: AdminContext,
     Path(event_id): Path<String>,
 ) -> Result<Json<Value>, GatewayError> {
-    let replayed = hermes_router_commerce::settlement::replay_dead(
-        &app.pool,
-        &event_id,
-        hermes_core_primitives::time::now_epoch(),
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM call_logs WHERE request_id = ? OR settlement_ref = ?)",
     )
-    .await
-    .map_err(GatewayError::from)?;
-    if !replayed {
+    .bind(&event_id)
+    .bind(&event_id)
+    .fetch_one(&app.pool)
+    .await?;
+    if exists == 0 {
         return Err(GatewayError::admin_not_found());
     }
-    Ok(Json(json!({ "ok": true, "event_id": event_id })))
+    Ok(Json(json!({
+        "ok": true,
+        "event_id": event_id,
+        "already_settled": true,
+    })))
 }
 
 /// COLD_ARCHIVE_V1: archive watermarks + the latest cold files.

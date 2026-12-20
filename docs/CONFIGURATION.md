@@ -5,15 +5,17 @@ optional JSON config file. Precedence is:
 
 **CLI arguments > environment variables > config file > defaults.**
 
-`.env.example` documents the regular runtime keys with their defaults. A missing
-value is never fatal: an empty data directory is initialized on first start, and
-the JWT/master keys are generated and persisted automatically.
+.env.example documents the regular runtime keys with their defaults. A missing
+database is not initialized by the server: run `hermes-router migrate` explicitly
+first. Missing JWT/master keys are generated and persisted automatically.
 
 ## CLI
 
 ```
 hermes-router [OPTIONS]
-hermes-router migrate [OPTIONS]
+hermes-router migrate [--dry-run|--status] [OPTIONS]
+hermes-router restore [OPTIONS]
+hermes-router retention [OPTIONS]
 ```
 
 | Flag | Overrides | Default |
@@ -26,7 +28,10 @@ hermes-router migrate [OPTIONS]
 | `--trusted-proxy <cidr>` | appends to the trusted proxy list | empty |
 
 `migrate` initializes an empty database from the schema baseline or upgrades an
-existing database to the current generation. It does not start the HTTP server.
+existing database (only generation 35→36) to the current generation. `restore`
+applies an uploaded pending restore while the server is stopped. `retention`
+runs one explicit retention pass for an external scheduler. None of them starts
+the HTTP server.
 
 ## Config file
 
@@ -56,8 +61,8 @@ Unknown keys are ignored. Environment variables take precedence over the file.
 | `HERMES_ROUTER_DEPLOYMENT_ROLE` | `standalone` | `standalone`, `staging` or `test-replica` |
 | `HERMES_ROUTER_TRUSTED_PROXIES` | empty | CIDRs allowed to supply forwarded client-IP headers |
 | `HERMES_ROUTER_METRICS_TOKEN` | empty | Bearer token for remote `/metrics`; empty allows loopback only |
-| `DB_MAX_CONNECTIONS` | `8` | SQLite pool upper bound |
-| `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS` | `10000` | Busy timeout while waiting for the single writer |
+| `DB_MAX_CONNECTIONS` | `1` | Retained for compatibility; the gateway always serializes through one SQLite connection |
+| `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS` | `0` | Retained for compatibility; no in-process writer contention |
 | `HERMES_ROUTER_PUBLIC_BASE_URL` | empty | Absolute public origin for OAuth redirects and payment notify URLs |
 | `HERMES_ROUTER_LOG_FORMAT` | text | `json` for structured lines |
 | `HERMES_ROUTER_LOG_MODE` | `both` with a log dir, else `stdout` | `stdout`, `file` or `both` |
@@ -66,10 +71,8 @@ Unknown keys are ignored. Environment variables take precedence over the file.
 | `HERMES_ROUTER_ARCHIVE_ENABLED` | `true` | Cold-archive settled call logs |
 | `HERMES_ROUTER_ARCHIVE_DIR` | `<db dir>/archive` | Cold archive directory |
 | `HERMES_ROUTER_ARCHIVE_CALL_LOGS_ROWS` | `1000000` | Hot call-log row budget (100000–20000000) |
-| `HERMES_ROUTER_ARCHIVE_OUTBOX_ROWS` | `100000` | Hot terminal settlement-outbox budget (10000–20000000) |
 | `HERMES_ROUTER_ARCHIVE_QUOTA_USAGE_ROWS` | `500000` | Hot quota-card usage budget (10000–20000000) |
 | `HERMES_ROUTER_ARCHIVE_WALLET_TX_ROWS` | `1000000` | Wallet-transaction cold-backup trigger (10000–20000000; never deleted) |
-| `HERMES_ROUTER_ARCHIVE_LEDGER_ROWS` | `2000000` | Ledger-entry cold-backup trigger (10000–20000000; never deleted) |
 | `HERMES_ROUTER_ARCHIVE_LOW_WATER_PCT` | `50` | Release until this percentage remains (10–90; the settings row wins) |
 | `HERMES_ROUTER_ARCHIVE_BATCH_ROWS` | `100000` | Rows exported per pass (10000–500000; the settings row wins) |
 
@@ -96,32 +99,13 @@ request limits, mail templates and sync intervals.
 Environment values marked as seeds are applied on first boot; the database
 setting becomes the live source afterwards.
 
-### Credential and upstream-model health
+### Credential and upstream-model policy
 
-These keys are read through the gateway setting snapshot (hot reload after an
-admin write):
-
-| Key | Default | Range | Meaning |
-|---|---:|---|---|
-| `leg_cooldown_secs` | 60 | 0–3600 | Base cooling seconds; `0` disables the failure-memory mechanism |
-| `resilience_backoff_growth` | `linear` | `linear` / `exponential` | Linear = N, 2N, 3N…; exponential = N, 2N, 4N… |
-| `resilience_max_cooldowns` | 5 | 1–20 | Consecutive cooling episodes before the entity is disabled |
-| `resilience_backoff_cap_secs` | 3600 | 60–86400 | Cooling upper bound |
-| `resilience_failure_threshold` | 1 | 1–10 | Consecutive failures before cooling starts |
-| `resilience_half_open_probes` | 1 | 1–10 | Concurrent probes allowed on a half-open endpoint/channel circuit |
-| `resilience_error_rate_window_secs` | 60 | 0–3600 | Channel error-rate window; `0` disables it |
-| `resilience_error_rate_min_samples` | 20 | 1–1000 | Minimum samples before the error-rate circuit can open |
-| `resilience_error_rate_threshold_permille` | 650 | 1–1000 | Error-rate trip line |
-| `upstream_attempt_cap` | 6 | 1–32 | Maximum attempts within one channel |
-| `capacity_busy_ttl_secs` | 30 | 0–300 | Local busy-marker lifetime after an upstream capacity failure; `0` disables the marker. This is inferred locally, not an upstream-reported busy/idle state. |
-
-`credential_cooldown_secs` in a provider instance's JSON config is a separate
-**capacity-saturation** guard; it is not the credential failure cooldown.
-Instance JSON keys `max_concurrency` and `max_concurrency_per_credential` are
-read once per request into the routing snapshot and gate candidate selection
-before ordering; `0` means unlimited.
-Credential/model failure health lives in the database and is managed from the
-console under the credential or instance-model health actions.
+Credential availability is the durable `enabled` switch on the credential row.
+Failure classification, failover, attempt budgets and capacity permits are
+per-request; classified failures feed bounded process-local cooldown state,
+with no persisted health table. The hold settings control request-scoped
+in-memory reservations (no database hold rows or background reclamation).
 
 ## Key files
 
@@ -131,7 +115,6 @@ These files live next to the database unless overridden:
 |---|---|
 | `hermes-router.secret` | Master key for AES-256-GCM ciphertexts (32 bytes, hex; mode 0600) |
 | `hermes-router.jwt-secret` | JWT signing key |
-| `hermes-router.installed` | Installation marker; makes first-boot initialization idempotent |
 | `hermes-router.db.lock` | Single-instance lease |
 
 Back up `hermes-router.secret` with the database. Restoring a database onto a

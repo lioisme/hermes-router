@@ -93,15 +93,6 @@ const RULES: &[(&str, &str, &str, &str, i64, i64, i64)] = &[
         365,
     ),
     (
-        "wallet_holds",
-        "wallet_holds",
-        "created_at",
-        "HERMES_ROUTER_RETENTION_WALLET_HOLDS_DAYS",
-        30,
-        7,
-        365,
-    ),
-    (
         "payment_notify_attempts",
         "payment_notify_attempts",
         "created_at",

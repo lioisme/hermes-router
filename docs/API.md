@@ -122,7 +122,7 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Catalog | `/model-sync/status`, metadata runs, task runs, catalog models/sources/import/snapshots/overrides |
 | Usage | `/usage/logs`, speed, sources, summary, timeseries, daily; match traces are admin-only |
 | Debug | `/debug/status`, `/settings`, `/captures`, `/captures/{request_id}`, cleanup |
-| Economy | `/settlement`, `/settlement/{event_id}/replay`, `/archive`, `/archive/run`, `/archive/runs` (paged manifest), `/archive/runs/{id}/download`, `/archive/runs/batch` (`op:"delete"`) |
+| Economy | `/archive`, `/archive/run`, `/archive/runs` (paged manifest), `/archive/runs/{id}/download`, `/archive/runs/batch` (`op:"delete"`) |
 | Users | `/users` CRUD/batch/analytics/by-username/password/auth-events/status/revoke-sessions; list accepts `sort=username|balance` and `order=asc|desc` |
 | Settings | `GET/PATCH /settings` |
 | Mail | sender pool CRUD/batch/test, outbox, template sets/templates/bindings/subjects/preview |

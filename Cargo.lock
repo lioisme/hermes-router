@@ -1670,7 +1670,6 @@ dependencies = [
  "hermes-router-commerce",
  "hermes-router-driver-bundle",
  "hermes-router-gateway",
- "hermes-router-ledger",
  "hermes-router-usage-sqlite",
  "libc",
  "libmimalloc-sys",
@@ -1692,7 +1691,6 @@ dependencies = [
  "hermes-router-account",
  "hermes-router-db",
  "hermes-router-http-auth",
- "hermes-router-ledger",
  "rand 0.8.8",
  "serde",
  "serde_json",
@@ -1819,7 +1817,6 @@ dependencies = [
  "hermes-router-http-auth",
  "hermes-router-iam",
  "hermes-router-invite",
- "hermes-router-ledger",
  "hermes-router-mailer",
  "hermes-router-marketing-drivers",
  "hermes-router-oauth",
@@ -1933,21 +1930,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hermes-router-ledger"
-version = "0.0.5"
-dependencies = [
- "hermes-core-data",
- "hermes-core-primitives",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "hermes-router-mailer"
 version = "0.0.5"
 dependencies = [
@@ -2005,6 +1987,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
+ "futures",
  "hermes-core-ai-lexicon",
  "hermes-core-data",
  "hermes-core-primitives",

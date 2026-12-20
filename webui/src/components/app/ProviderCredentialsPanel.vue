@@ -95,7 +95,7 @@ const credentialsHandle = useAsyncData(
     page: credPage.value,
     page_size: credPageSize.value,
   }),
-  { arrayKey: 'provider_credentials', refetchInterval: 5000 },
+  { arrayKey: 'provider_credentials', refetchInterval: 30_000 },
 )
 watch([filterInstance, filterSubmitter], () => { credPage.value = 1 })
 const credentials = computed<ProviderCredential[]>(() => credentialsHandle.data.value?.provider_credentials ?? [])

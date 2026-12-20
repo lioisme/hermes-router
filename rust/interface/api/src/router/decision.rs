@@ -51,57 +51,22 @@ impl DecisionRowInput {
     }
 }
 
-const BUFFER_CAP: usize = 1024;
-
-/// 组合根适配:批量缓冲 + 后台写协程(与 UsageSink 同族纪律 —— 观测面
-/// 异步批量、失败不反压;缓冲满 = 丢弃最旧 + dropped 计数,决策链是观测
-/// 不是账本)。
 pub struct DbDecisionSink {
-    /// UNTRIBIUM_V1 F5:同步锁(parking_lot)—— record 改为同步入队后,锁临界区
-    /// 纯内存操作;drain 取批后立即释锁再落库,守卫不跨 await。
-    buffer: Arc<parking_lot::Mutex<Vec<DecisionRowInput>>>,
-    notify: Arc<tokio::sync::Notify>,
     pool: sqlx::SqlitePool,
     sample_rate: Arc<RwLock<f64>>,
     dropped: std::sync::atomic::AtomicU64,
-    /// 在途批量数(drain 取走缓冲但未提交完的批次;flush 判据 = 空 + 在途 0)
-    inflight: std::sync::atomic::AtomicU64,
-    /// 批次提交完成通知(flush 等待点)
-    settled: Arc<tokio::sync::Notify>,
-    shutdown: Arc<tokio::sync::Notify>,
 }
 
 impl DbDecisionSink {
-    /// 装配并启动后台写协程(组合根 AppState 单实例)。
+    /// 无后台协程：请求内直接写一行。
     pub fn spawn(pool: sqlx::SqlitePool) -> Arc<Self> {
-        let sink = Arc::new(Self {
-            buffer: Arc::new(parking_lot::Mutex::new(Vec::new())),
-            notify: Arc::new(tokio::sync::Notify::new()),
+        Arc::new(Self {
             pool,
             sample_rate: Arc::new(RwLock::new(1.0)),
             dropped: std::sync::atomic::AtomicU64::new(0),
-            inflight: std::sync::atomic::AtomicU64::new(0),
-            settled: Arc::new(tokio::sync::Notify::new()),
-            shutdown: Arc::new(tokio::sync::Notify::new()),
-        });
-        let weak = Arc::downgrade(&sink);
-        tokio::spawn(async move {
-            loop {
-                let Some(sink) = weak.upgrade() else { return };
-                tokio::select! {
-                    _ = sink.notify.notified() => {}
-                    _ = sink.shutdown.notified() => {
-                        sink.drain().await;
-                        return;
-                    }
-                }
-                sink.drain().await;
-            }
-        });
-        sink
+        })
     }
 
-    /// 采样率热改(0.0..=1.0;设置键写路径消费)。
     pub fn set_sample_rate(&self, rate: f64) {
         *self.sample_rate.write() = rate.clamp(0.0, 1.0);
     }
@@ -110,9 +75,6 @@ impl DbDecisionSink {
         *self.sample_rate.read()
     }
 
-    /// 采样旋钮共享句柄(GADOLINIUM_V1 D3 状态分域):平台半边
-    /// `PlatformState.decision_sample_rate` 持本 Arc(settings 写路径热改),
-    /// 业务半边 sink 本体保留数据面 —— 平台经旋钮改采样,禁触决策数据面。
     pub fn sample_rate_handle(&self) -> Arc<RwLock<f64>> {
         Arc::clone(&self.sample_rate)
     }
@@ -121,33 +83,14 @@ impl DbDecisionSink {
         self.dropped.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// 缓冲区当前长度(观测;flush 判据与测试消费)。
     pub fn buffered(&self) -> usize {
-        self.buffer.lock().len()
-    }
-
-    async fn drain(&self) {
-        let batch: Vec<DecisionRowInput> = {
-            let mut buf = self.buffer.lock();
-            std::mem::take(&mut *buf)
-        };
-        if batch.is_empty() {
-            return;
-        }
-        // 在途计数 +1:后台协程与 flush 并发取批时,flush 据此等待批次落库
-        // (测试与运维语义「flush 返回 = 已提交」)。
-        self.inflight
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        crate::db::routing_policies::record_decisions(&self.pool, &batch).await;
-        self.inflight
-            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        self.settled.notify_waiters();
+        0
     }
 }
 
 #[async_trait::async_trait]
 impl DecisionSink for DbDecisionSink {
-    fn record(&self, event: DecisionEvent) {
+    async fn record(&self, event: DecisionEvent) {
         let rate = *self.sample_rate.read();
         if rate <= 0.0 {
             return;
@@ -155,24 +98,11 @@ impl DecisionSink for DbDecisionSink {
         if rate < 1.0 && rand::Rng::gen_range(&mut rand::thread_rng(), 0.0..1.0) > rate {
             return;
         }
-        let mut buf = self.buffer.lock();
-        if buf.len() >= BUFFER_CAP {
-            buf.remove(0);
-            self.dropped
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        buf.push(DecisionRowInput::from_event(event));
-        drop(buf);
-        self.notify.notify_one();
+        let row = DecisionRowInput::from_event(event);
+        crate::db::routing_policies::record_decisions(&self.pool, &[row]).await;
     }
 
-    async fn flush(&self) {
-        // 先收一次缓冲,再等在途批次归零(后台协程可能已取走在途批)。
-        self.drain().await;
-        while self.inflight.load(std::sync::atomic::Ordering::SeqCst) > 0 {
-            self.settled.notified().await;
-        }
-    }
+    async fn flush(&self) {}
 }
 
 /// 零写实现(采样关闭 / 测试)。
@@ -181,7 +111,7 @@ pub struct NoopDecisionSink;
 
 #[async_trait::async_trait]
 impl DecisionSink for NoopDecisionSink {
-    fn record(&self, _event: DecisionEvent) {}
+    async fn record(&self, _event: DecisionEvent) {}
 
     async fn flush(&self) {}
 }
@@ -213,7 +143,8 @@ mod tests {
     #[tokio::test]
     async fn noop_sink_and_sample_gate() {
         let sink = NoopDecisionSink;
-        sink.record(ev("r", crate::router::record::DecisionAction::Try));
+        sink.record(ev("r", crate::router::record::DecisionAction::Try))
+            .await;
         sink.flush().await;
         let (pool, _dir) = crate::tests_support::test_pool().await;
         std::mem::forget(_dir);
@@ -223,7 +154,8 @@ mod tests {
             gate.record(ev(
                 &format!("s-{i}"),
                 crate::router::record::DecisionAction::Skip,
-            ));
+            ))
+            .await;
         }
         gate.flush().await;
         let zero = crate::db::routing_policies::recent_decisions(&gate.pool, 100)
@@ -231,7 +163,8 @@ mod tests {
             .unwrap();
         assert!(zero.is_empty(), "采样 0 = 零落账");
         gate.set_sample_rate(1.0);
-        gate.record(ev("s-in", crate::router::record::DecisionAction::Try));
+        gate.record(ev("s-in", crate::router::record::DecisionAction::Try))
+            .await;
         gate.flush().await;
         let rows = crate::db::routing_policies::recent_decisions(&gate.pool, 100)
             .await

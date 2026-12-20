@@ -990,13 +990,13 @@ view: '키 보기',
     topupEnabledLabel: '충전 입구 활성화',
     withdrawEnabledLabel: '출금 입구 활성화',
 
+
     // UNTRIHEXIUM_V1 令⑪:调用资金冻结
 
     holdEnabledLabel: '호출 자금 동결',
 
 
     holdTtlLabel: '동결 유지 한도(초)',
-
       orderTtl: '충전 주문 유효 기간(초)',
       maxPendingLabel: '동시 미결제 주문 상한',
       createRpmLabel: '주문 생성 빈도(회/분)',
@@ -1334,7 +1334,7 @@ view: '키 보기',
     title: '데이터 유지 관리',
     subtitle: '데이터베이스 전체 스냅샷을 백업하거나 백업에서 복원합니다(서비스 재시작 후 적용)',
     masterKeyWarning: '백업에는 마스터 키(channel_secret)가 포함되지 않습니다. 인스턴스 간 복원 전에 반드시 마스터 키 파일을 이전해야 합니다. 그렇지 않으면 공급자 자격 증명과 사용자 키를 복호화할 수 없습니다.',
-    pendingRestart: '복원 데이터를 임시 저장했습니다. 서비스 재시작 후 자동 적용됩니다.',
+    pendingRestart: '복원 데이터를 임시 저장했습니다. 서비스를 중지하고 오프라인에서 `hermes-router restore`를 실행하세요.',
     backupAction: '백업 및 다운로드',
     backupDone: '백업 다운로드를 시작했습니다',
     restoreAction: '업로드 복원',
@@ -2028,6 +2028,7 @@ view: '키 보기',
   errCodes: {
     invalid_reward_config: "보상 작업 구성이 유효하지 않습니다",
     oauth_binding_reauth_required: "GitHub 인증이 없거나 만료되었습니다. 다시 인증하세요",
+    oauth_binding_token_store_failed: "계정 연결을 저장하지 못했습니다. 다시 시도하세요",
     oauth_profile_refresh_failed: "공급자 프로필을 새로 고치지 못했습니다. 다시 시도하세요",
     reward_daily_limit_reached: "오늘의 수령 한도에 도달했습니다",
     legal_not_enabled: "이 법률 페이지는 활성화되지 않았습니다",

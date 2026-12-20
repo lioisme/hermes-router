@@ -16,22 +16,21 @@ use hermes_router_gateway::config::Config;
 /// UNQUADBIUM_V1 令③:一次性数据库迁移子命令(部署时手动执行;运行期零迁移)。
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// 初始化/收编数据库:空库 = 应用基线 schema + 种子;存量库 = 结构对账
-    /// (fail-closed)通过后删旧迁移账本并封印代次。结构漂移 = 拒绝并报差异明细
-    /// (一次性手工迁移按 deploy/README 处置)。
-    ///
-    /// MIGRATION_LEDGER_V1(2026-12-14 业主令⑫):`--dry-run` 只报不写
-    /// (事务内预演 + rollback + parity diff 全量输出);`--status` 只读
-    /// 打印代次/账本指纹/逐行清单(两者互斥,不可同时传入)。退出码分:
-    /// 0 = 干净/收编成功;101 = 漂移/IO/校验失败(报文含修复指引)。
+    /// 初始化/升级数据库：空库应用基线 schema 与种子；存量库仅支持 35→36
+    /// 一次性升级并封印代次。`--dry-run` 只读预演升级；`--status` 只读打印
+    /// 当前代次（两者互斥）。退出码 0 = 成功，101 = 不支持/IO 失败。
     Migrate {
-        /// 只报不写:预演升级 + 全量 diff 输出,存量文件零写回。
+        /// 只报不写：事务内预演升级并回滚，存量文件零写回。
         #[arg(long)]
         dry_run: bool,
-        /// 只读打印迁移状态(代次、账本指纹、逐级行),不改库。
+        /// 只读打印数据库代次与二进制代次，不改库。
         #[arg(long)]
         status: bool,
     },
+    /// 在服务停止后应用已上传的待恢复数据库。
+    Restore,
+    /// 显式执行一次数据保留期清理（由外部调度器调用；服务本身无定时器）。
+    Retention,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,6 +254,65 @@ async fn main() {
     };
     let db_path = args.db.unwrap_or_else(|| config.database_url.clone());
 
+    if matches!(args.command, Some(Command::Retention)) {
+        let cfg = Config {
+            database_url: db_path.clone(),
+            ..config.clone()
+        };
+        if !std::path::Path::new(&db_path).exists() {
+            eprintln!("database `{db_path}` not found; run `hermes-router migrate` first");
+            std::process::exit(101);
+        }
+        match hermes_router_gateway::db_init::init_pool(&cfg).await {
+            Ok(pool) => match hermes_router_gateway::db::retention::run(
+                &pool,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0),
+            )
+            .await
+            {
+                Ok(report) => {
+                    let total: u64 = report.iter().map(|(_, n)| *n).sum();
+                    for (table, n) in report {
+                        println!("{table}: {n}");
+                    }
+                    println!("purged {total} rows");
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "retention failed; exiting 101");
+                    std::process::exit(101);
+                }
+            },
+            Err(e) => {
+                tracing::error!(error = %e, "failed to open database");
+                std::process::exit(101);
+            }
+        }
+        return;
+    }
+
+    // 离线恢复：服务停服后由操作者显式执行；运行中的服务不在启动期接管。
+    if matches!(args.command, Some(Command::Restore)) {
+        let _lease = match hermes_router_bootstrap::db_lease::DbLease::acquire(&db_path) {
+            Ok(lease) => lease,
+            Err(e) => {
+                tracing::error!(error = %e, "restore refused: database is in use");
+                std::process::exit(101);
+            }
+        };
+        match hermes_router_gateway::api::platform::ops::apply_pending_restore(&db_path).await {
+            Ok(Some(message)) => println!("{message}"),
+            Ok(None) => println!("no pending restore staged"),
+            Err(e) => {
+                tracing::error!(error = %e, "restore failed; exiting 101");
+                std::process::exit(101);
+            }
+        }
+        return;
+    }
+
     // UNQUADBIUM_V1 令③:部署时一次性手动迁移入口(空库建基线 / 存量库对账收编)。
     // MIGRATION_LEDGER_V1:--dry-run/--status 只读路径优先处理(零写回)。
     if let Some(Command::Migrate { dry_run, status }) = args.command {
@@ -298,17 +356,6 @@ async fn main() {
             }
         }
         let fresh = !std::path::Path::new(&db_path).exists();
-        let prior_generation = if fresh {
-            0
-        } else {
-            match hermes_router_gateway::db_init::database_generation(&migrate_cfg).await {
-                Ok(v) => v,
-                Err(e) => {
-                    tracing::error!(error = %e, "failed to read schema generation");
-                    std::process::exit(101);
-                }
-            }
-        };
         let result = if fresh {
             hermes_router_gateway::db_init::init_fresh_database(&migrate_cfg)
                 .await
@@ -327,25 +374,6 @@ async fn main() {
         };
         match result {
             Ok(msg) => {
-                // WO-166:15→16 后成对重建 rollup(新 total_tokens 列按 call_logs 回填;
-                // calls/tokens 同一归一源,禁迁移期留 0 或第二套口径)。
-                if !fresh && prior_generation < hermes_router_gateway::db_init::SCHEMA_GENERATION {
-                    match hermes_router_gateway::db_init::rebuild_rollups_after_upgrade(
-                        &migrate_cfg,
-                    )
-                    .await
-                    {
-                        Ok(n) => println!("rollup rebuilt after generation upgrade ({n} rows)"),
-                        Err(e) => {
-                            tracing::error!(error = %e, "rollup rebuild failed; exiting 101");
-                            std::process::exit(101);
-                        }
-                    }
-                }
-                if let Err(e) = hermes_router_gateway::db_init::seal_installation(&db_path) {
-                    tracing::error!(error = %e, "failed to seal install marker");
-                    std::process::exit(101);
-                }
                 println!("{msg}");
                 tracing::info!(db = %db_path, "{msg}");
             }
@@ -369,11 +397,7 @@ async fn main() {
             std::process::exit(101);
         }
     };
-    ctx.spawn_mail_outbox_worker();
-    ctx.spawn_settlement_worker();
-    // COLD_ARCHIVE_V1: hourly bounded archive pass (hot call_logs rows).
-    ctx.spawn_archive_worker();
-    ctx.spawn_maintenance();
+    // 纯被动服务：不在启动时创建任何常驻 worker 或定时器。
 
     let addr = format!(
         "{}:{}",

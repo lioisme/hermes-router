@@ -7,7 +7,7 @@
 **A self-hosted, OpenAI-compatible multi-provider AI gateway — one Rust binary.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.3-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.5-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -36,9 +36,11 @@ Rust binary** with the console embedded.
 - **Transparent proxying** — unknown request parameters (reasoning controls,
   provider-private options, `top_k`, …) pass through; same-protocol bodies are
   relayed without re-encoding.
-- **Enforced billing** — every inference call goes through one invoker that
-  checks the wallet balance, routes, calls, meters and records. It cannot be
-  bypassed.
+- **Request-final billing** — every inference call checks balance, routes to an
+  upstream, meters the response, and commits the call fact, wallet movement and
+  quota consumption in one short transaction. In-flight exposure uses a
+  request-scoped in-memory reservation (released with the request); there is no
+  persisted hold table, outbox or background settlement worker.
 - **Built for operators** — `/metrics`, structured logs with request IDs,
   runtime settings, SQLite single-writer safety and an offline schema migration
   command for existing installations.
@@ -67,17 +69,18 @@ Rust binary** with the console embedded.
   providers; strategies: `priority_weight`, `weighted_round_robin`, `failover`,
   `random`, `least_inflight`, `least_cost`; per-endpoint failover with
   in-process key round-robin.
-- **Credential health** — credential and route health share four states
-  (`active`, `cooling`, `open`, `retired`) and survive restarts; cooling and
-  open recover automatically by TTL, retired never does; every successful call
-  is also a health check.
+- **Stateless failover** — a failed attempt fails over to the next candidate
+  within the same request. Administrators enable or disable credentials;
+  recent failures are read from immutable call facts instead of a mutable health
+  state machine.
 - **Per-user API keys** — `sk-…` keys with enable/disable/delete, self-service
   reveal and a configurable key-count limit.
 - **Usage & billing analytics** — call logs, summaries, daily and timeseries
   reports, timezone-aware, per-key attribution, cached-token accounting.
 - **Wallet economy** — micro-USD balance, top-ups through payment providers,
   gift codes, withdrawals, invites and activities.
-- **Stateless auth** — JWT access + refresh tokens; no server-side session store;
+- **Stateless auth** — JWT access + refresh tokens validated against the database
+  on every request without a cross-request cache; sessions are revocable rows and
   force-logout bumps `token_version` (all sessions revoked).
 - **Web console** — Vue 3 + shadcn-vue, light/dark, five locales, embedded in the
   binary. Admin surfaces cover providers, models, routing, usage, payments,

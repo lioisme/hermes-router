@@ -127,7 +127,7 @@ const logsHandle = useAsyncData(async (signal) => {
     },
     signal,
   )
-}, { arrayKey: 'items', refetchInterval: 2000 })
+}, { arrayKey: 'items', refetchInterval: 30_000 })
 
 // SEABORGIUM_V1 D8:两向 KPI(消费/生产)已随令⑧移除,账单页仅留表格列表;
 // 方向筛选(全部/消费/生产)保留为表列控件,只影响明细行取数。

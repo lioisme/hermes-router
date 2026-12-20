@@ -17,7 +17,7 @@ A platform model carries five prices:
 
 `per_token` models combine the first four; `per_request` models use the flat
 price. Cache-write pricing for a one-hour cache is five-minute price × 1.6.
-Arithmetic is half-up integer rounding; no floating point enters the ledger.
+Arithmetic is half-up integer rounding; no floating point enters stored money.
 
 ## Multipliers
 
@@ -29,59 +29,36 @@ Prices can be scaled with parts-per-million multipliers (`1_000_000 = 1.0×`):
 The database and admin write paths enforce `purchase ≤ sale`. A model cannot pay
 its producer more than it charges its consumer.
 
-## Wallet and holds
+## Wallet and request-final settlement
 
-- `wallets` stores the user balance in micro-USD.
-- `wallet_transactions` is append-only; each row has one of six kinds:
-  `topup`, `adjust`, `usage`, `producer_income`, `withdraw`, `redeem`.
-- `wallet_holds` freezes an estimated amount for the duration of a call.
-- The request transaction writes the call record and one durable
-  `settlement_outbox` intent; it never writes a wallet or ledger row. A single
-  settlement worker claims intents in order and posts the wallet transaction,
-  the double-entry ledger entries and the hold settlement in its own
-  transaction. The call record receives the settlement projection afterwards.
-- Intents retry with backoff and are parked as `dead` after ten attempts for
-  operator replay. Settlement is therefore eventually consistent within
-  seconds; the hold plus the pending-intent reservation keep the balance gate
-  conservative in the meantime.
-- If the final cost exceeds the hold, the difference is recorded as
-  `unbilled_micros`; the response is not failed after the fact.
-
-A call is rejected with HTTP 402 before upstream contact when the balance gate
-fails and no quota card covers it. See [ROUTING.md](ROUTING.md).
+- `wallets` stores the only spendable balance in micro-USD; `wallet_transactions`
+  is the immutable statement (top-up, adjust, usage, producer income, withdraw,
+  redeem). There is no second balance, persisted hold table, outbox or
+  double-entry book. When enabled in settings, an in-memory reservation tracks
+  request-scoped in-flight exposure; it is released automatically on completion
+  or TTL expiry and is never a ledger row.
+- An inference request checks the balance read-only before dispatch. At the
+  terminal event it commits one short transaction: the immutable call fact, a
+  conditional wallet debit (`WHERE balance >= cost`), one usage entry, quota card
+  consumption and optional producer credit. If the balance changed while the
+  request was in flight, the uncovered part is recorded as an explicit
+  `platform_receivables` row and future calls are gated; the wallet never goes
+  negative.
+- Failed calls and non-billable estimated calls settle at zero. Client disconnect
+  after response establishment bills the delivered usage and sets
+  `usage_estimated=1` when the upstream usage slot was unavailable.
+- Own-credential calls carry no consumer charge, no producer income and no wallet
+  entry.
 
 ## Payer and payee
 
 | Model tier | Payer | Payee |
 |---|---|---|
-| `free` / `test` | Platform subsidy (ledger expense category) | Producer wallet, or no payee if there is no producer |
+| `free` / `test` | Platform subsidy | Producer wallet, or no payee if there is no producer |
 | Normal | User wallet | Producer wallet if the credential belongs to another user; otherwise platform |
 
 A producer is the user who submitted the upstream credential and does not own the
-calling instance. Producer earnings are credited to that user's wallet.
-
-A call made with the caller's own credential is a plain **call** record, not a
-consumption or production trade: it writes no settlement intent, no wallet
-transaction and no ledger entry. The row keeps `credential_ownership=own`,
-`settlement_status=zero_value`, `payer_kind=none` and `payee_kind=none`; the
-usage API exposes it as `direction=called`. The caller's wallet balance is never
-consulted for an own-credential leg, so a zero balance does not block it.
-
-## Billing disposition
-
-Billing follows the same responsibility decision as retry:
-
-- **Success**: charge the sale quote and credit the producer.
-- **Failure** (user, upstream or gateway responsibility): zero charge and zero
-  producer income. Failed attempts are never billed.
-- **Client abort after the upstream response is established**: the usage already
-  delivered to the client is billed and credited, even though the call row keeps
-  `status=0` and `error_code=client_disconnected`. Prompt and completion come
-  from the upstream usage slot when available; otherwise the gateway estimates
-  them from the request body and forwarded bytes and sets `usage_estimated=1`.
-  The row moves to `settlement_status=unsettled` and emits a normal
-  `usage_charge` intent. Own-credential calls stay zero; a bare cancel or a
-  gateway shutdown has no delivered usage and stays zero.
+calling instance.
 
 ## Top-ups and payment providers
 
@@ -105,26 +82,20 @@ interface.
   wallet. New batches issue single-use codes (`max_uses=1`) and allow one claim
   per user per code. Codes are stored as a SHA-256 hash plus an encrypted copy
   for administrator reveal.
-- Balance gifts behind a code batch freeze `amount_micros × quantity` as
-  `PLATFORM_REDEEM_ESCROW` when the batch is created. Redemption credits the
-  wallet against that escrow; deactivating or deleting a batch releases the
-  outstanding unredeemed amount, and reactivating freezes it again. Token gifts
-  issue quota cards and never touch escrow.
+- Balance gifts behind a code batch are budget-limited by the batch quantity
+  and amount; redemption credits the wallet in one transaction. Token gifts
+  issue quota cards and never enter the wallet.
 - Legacy `wallet_redeem_codes`/`wallet_redeem_code_claims` rows were migrated
   into gift batches by the 30→31 schema upgrade; `max_uses` was preserved.
 - `withdrawal_orders` records user withdrawal requests; admins pay or reject
-  them. Withdrawals debit the user wallet and post the matching
-  `PLATFORM_WITHDRAW_PAYABLE` ledger leg.
+  them. Withdrawals debit the user wallet and record one statement entry.
 - `platform_receivables` tracks amounts owed by users to the platform. It is a
   user-debt record, not a platform wallet.
-- There is no platform wallet or platform account. Only `wallets` carries a
-  spendable balance. Platform-side `ledger_*` accounts are internal accounting
-  categories (equity, revenue, cost, receivable, payable, escrow), not a
-  top-up/overdraft/balance-management feature.
-- There is no stored conservation baseline and no periodic reconciliation.
-  Every wallet mutation writes the balance, the statement row and its
-  double-entry legs inside one `BEGIN IMMEDIATE` transaction; gift escrow is
-  frozen/released through `PLATFORM_REDEEM_ESCROW` in the same transaction.
+- Only `wallets` carries spendable balance; `wallet_transactions` is the
+  append-only statement. Every mutation writes the balance and its statement
+  row in one transaction with non-negative/conditional-update guards.
+- There is no double-entry ledger, escrow account, conservation baseline or
+  periodic reconciliation.
 
 Platform minting is admin-only and audited. Requests at or above 1000 USD require
 a second approval; the daily cumulative limit is 10000 USD; insufficient reserves
@@ -135,11 +106,9 @@ return HTTP 422.
 A gift is the payload a marketing activity or gift code issues. Two kinds are
 live:
 
-- **Balance gift** (`kind='balance'`): credited to the user wallet as a
+- **Balance gift** (`kind='balance'`): credited to the user wallet as one
   `wallet_transactions` row with `kind='redeem'` and `ref_id=gift:<issue_id>`.
-  Activity claims credit against `PLATFORM_EQUITY`; gift-code claims credit
-  against the `PLATFORM_REDEEM_ESCROW` frozen when the batch was created. The
-  issue id makes the credit idempotent.
+  The issue id has a unique index and makes the credit idempotent.
 - **Token gift** (`kind='tokens'`): creates a `quota_cards` row with
   `quota_card_models` (name snapshot) and `quota_card_usage`; it never enters
   the wallet or the ledger. A card is non-cash and covers eligible model calls
@@ -147,21 +116,17 @@ live:
   and records the consumption idempotently by `request_id`.
 
 `kind='subscription'` is reserved and unsupported. A gift issue
-(`gift_issues`) records the fulfillment state (`pending`, `issued`, `failed`)
-and links to exactly one source claim. Cards snapshot tokens, expiry and model
+(`gift_issues`) is an immutable receipt linked to exactly one source claim;
+claim and fulfillment commit in one transaction. Cards snapshot tokens, expiry and model
 names, so later gift edits never change an issued card.
 
-## Ledger
+## Statements
 
-`ledger_accounts`, `ledger_balances`, `ledger_entries` and
-`ledger_transactions` form the double-entry book. `hermes-router-ledger` is the
-only writer of money movements. Business code asks the ledger to post a
-transaction; it does not update balances directly. There is no periodic
-integrity or reconciliation patrol: the invariants are enforced by the write
-transactions and database constraints, not repaired after the fact.
-
-Retired table `ledger_holds` has been removed. `settlement_outbox` is now the
-live asynchronous settlement queue, not a retired shell.
+There is no double-entry ledger, trial balance, escrow account or periodic
+reconciliation. Admin and user statements are queries over `wallet_transactions`
+and `platform_receivables`; correctness is enforced by the request transaction
+and database constraints (`UNIQUE` business refs, conditional balance updates,
+non-negative checks).
 
 ## What does not exist
 

@@ -73,11 +73,9 @@ pub fn archive_root(database_url: &str) -> PathBuf {
     archive_dir(database_url)
 }
 
-/// Candidate predicate: terminal, settled, and no live settlement intent.
-pub(crate) const ARCHIVABLE: &str = "status IS NOT NULL AND settlement_status <> 'unsettled' \
-     AND NOT EXISTS (SELECT 1 FROM settlement_outbox o \
-                     WHERE o.event_id = call_logs.request_id \
-                       AND o.status IN ('pending','processing'))";
+/// Candidate predicate: terminal facts only; billing is committed in the same
+/// transaction, so a settled call has no pending intent to wait for.
+pub(crate) const ARCHIVABLE: &str = "status IS NOT NULL AND settlement_status <> 'unsettled'";
 
 /// T13 按表归档注册项。
 pub struct ArchiveTableSpec {
@@ -98,14 +96,6 @@ pub struct ArchiveTableSpec {
 /// 五表注册表(顺序 = 每趟执行序)。
 pub const ARCHIVE_TABLES: &[ArchiveTableSpec] = &[
     ArchiveTableSpec {
-        table: "settlement_outbox",
-        settings_key: "archive_outbox_rows",
-        env_key: "HERMES_ROUTER_ARCHIVE_OUTBOX_ROWS",
-        default_rows: 100_000,
-        predicate: "status IN ('done', 'dead')",
-        deletable: true,
-    },
-    ArchiveTableSpec {
         table: "quota_card_usage",
         settings_key: "archive_quota_usage_rows",
         env_key: "HERMES_ROUTER_ARCHIVE_QUOTA_USAGE_ROWS",
@@ -118,14 +108,6 @@ pub const ARCHIVE_TABLES: &[ArchiveTableSpec] = &[
         settings_key: "archive_wallet_tx_rows",
         env_key: "HERMES_ROUTER_ARCHIVE_WALLET_TX_ROWS",
         default_rows: 1_000_000,
-        predicate: "1 = 1",
-        deletable: false,
-    },
-    ArchiveTableSpec {
-        table: "ledger_entries",
-        settings_key: "archive_ledger_rows",
-        env_key: "HERMES_ROUTER_ARCHIVE_LEDGER_ROWS",
-        default_rows: 2_000_000,
         predicate: "1 = 1",
         deletable: false,
     },

@@ -669,6 +669,7 @@ impl ModelInvoker {
                                     downstream_bytes,
                                     video_task,
                                     matches: Vec::new(),
+                                    upstream_path: None,
                                     created_at: hermes_core_primitives::time::now_epoch(),
                                 })
                                 .await

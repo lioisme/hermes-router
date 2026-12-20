@@ -69,9 +69,9 @@ const adapter = {
 const cases: Array<[string, Component, Record<string, unknown>]> = [
   ['LegalDocument', LegalDocument, { title: 'Terms', content: '# Terms' }],
   ['ConfirmHost', ConfirmHost, {}],
+  ['BillingHoldCard', BillingHoldCard, {}],
   ['IdentityIcon/client', IdentityIcon, { domain: 'client', name: 'claude', label: 'Claude' }],
   ['IdentityIcon/email', IdentityIcon, { domain: 'email', name: 'gmail', label: 'Gmail' }],
-  ['BillingHoldCard', BillingHoldCard, {}],
   ['PaymentSettingsCard', PaymentSettingsCard, {}],
   ['MailPolicyCard', MailPolicyCard, {}],
   ['LegalSettingsCard', LegalSettingsCard, {}],

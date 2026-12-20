@@ -588,9 +588,8 @@ async fn indium_grouped_detail_and_rollup_tracks_agree() {
         .unwrap();
     }
 
-    // WO-153 令①:识别维预聚合由**写入路径**维护;夹具直插 call_logs 绕过它 ⇒
-    // 先重建(与生产「重建 = 写入路径同源」一致),再验读面。
-    hermes_router_usage_sqlite::call_logs::rebuild_rollup(&pool)
+    // WO-153 令①:识别维预聚合由写入路径维护;直插夹具后显式重建。
+    hermes_router_usage_sqlite::call_logs::rebuild_dim_rollup(&pool)
         .await
         .unwrap();
 
@@ -726,7 +725,7 @@ async fn indium_grouped_summary_accepts_the_browser_query_shape() {
     .unwrap();
 
     // WO-153 令①:识别维(客户端等)读面走预聚合表 ⇒ 直插夹具先重建。
-    hermes_router_usage_sqlite::call_logs::rebuild_rollup(&pool)
+    hermes_router_usage_sqlite::call_logs::rebuild_dim_rollup(&pool)
         .await
         .unwrap();
 

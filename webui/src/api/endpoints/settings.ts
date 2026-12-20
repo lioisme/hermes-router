@@ -113,11 +113,10 @@ export const SETTINGS_KEYS = {
   trustedProxyCidrs: 'trusted_proxy_cidrs',
   // 支付域(BISMUTH_V1 / TELLUR_V1)
   // URANIUM_V1 D3(业主第九十一次令⑤):充/提入口启停
-  topupEnabled: 'topup_enabled',
-  withdrawEnabled: 'withdraw_enabled',
-  // UNTRIHEXIUM_V1 令⑪(2026-11-19):调用资金冻结启停 + TTL
   walletHoldEnabled: 'wallet_hold_enabled',
   walletHoldTtlSecs: 'wallet_hold_ttl_secs',
+  topupEnabled: 'topup_enabled',
+  withdrawEnabled: 'withdraw_enabled',
   paymentOrderTtlSecs: 'payment_order_ttl_secs',
   paymentMaxPendingOrders: 'payment_max_pending_orders',
   paymentCreateRpm: 'payment_create_rpm',
@@ -215,7 +214,6 @@ export const SETTINGS_NUMERIC_KEYS = [
   SETTINGS_KEYS.verificationDailyLimit,
   SETTINGS_KEYS.verificationMaxAttempts,
   SETTINGS_KEYS.oauthStateTtlSecs,
-  // UNTRIHEXIUM_V1 令⑪:冻结 TTL(域 60..=86400,服务端 bounds 快照同尺)
   SETTINGS_KEYS.walletHoldTtlSecs,
   SETTINGS_KEYS.paymentOrderTtlSecs,
   SETTINGS_KEYS.paymentMaxPendingOrders,

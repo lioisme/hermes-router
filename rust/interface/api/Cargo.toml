@@ -19,7 +19,6 @@ hermes-router-marketing-drivers.workspace = true
 hermes-router-account.workspace = true
 hermes-router-commerce.workspace = true
 # PLUTONIUM_V1 D1:复式账本（唯一写钱入口）
-hermes-router-ledger.workspace = true
 hermes-router-oauth.workspace = true
 hermes-core-data.workspace = true
 hermes-router-db.workspace = true

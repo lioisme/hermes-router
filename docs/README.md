@@ -21,7 +21,7 @@ Internal task ledgers and audit artifacts are not part of the public tree.
 | [CONFIGURATION.md](CONFIGURATION.md) | CLI flags, environment keys, config file, defaults and key files |
 | [DRIVERS.md](DRIVERS.md) | Driver contract, the 5 first-party drivers, the public bundle and how to add one |
 | [ROUTING.md](ROUTING.md) | Platform models, routes, routing policies and credential scheduling |
-| [BILLING.md](BILLING.md) | Pricing arithmetic, wallet, holds, settlement, top-ups and ledger |
+| [BILLING.md](BILLING.md) | Pricing arithmetic, wallet, request-final settlement, top-ups and statements |
 | [MARKETING.md](MARKETING.md) | Gifts, tasks, activities, gift codes, claims, fulfillment and quota cards |
 | [CREDENTIALS.md](CREDENTIALS.md) | Credential classes, encryption, lifecycle, permissions and redaction |
 | [OPERATIONS.md](OPERATIONS.md) | Deployment, migration, backup/restore, health, logs, metrics and performance |

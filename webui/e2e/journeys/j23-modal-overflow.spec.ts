@@ -160,33 +160,54 @@ test.describe('IRIDIUM 弹层横滑与卡头控件真机判据', () => {
         for (const s of probe.stretched) problems.push(`[xvi] ${route} @${width}: ${s}`)
 
         // ── [xv] 试开弹层并量墨溢出 ──────────────────────────────────────
-        // 索引集**一次性快照**:两次同路由导航的 DOM 是确定的,故按 index 回点即可;
-        // 逐轮重数 `count()` 会被「点了之后 DOM 变了(菜单/行内态)」打断而漏开。
-        // 过滤在 Node 侧做:页内函数看不到模块作用域常量(实踩 ReferenceError)。
-        const cands = await page.locator(CANDIDATE_SEL).evaluateAll(els => els.map((el, i) => ({
+        // 候选按稳定签名(role/slot/testid/aria/text × 同名序)逐一重定位:异步卡或
+        // DOM 增删会让索引移位(曾把别的钮错点成后插入的协议开关);过滤在 Node 侧做。
+        const readCands = () => page.locator(CANDIDATE_SEL).evaluateAll(els => els.map((el, i) => ({
           i,
           role: el.getAttribute('role'),
           slot: el.getAttribute('data-slot'),
+          testid: el.getAttribute('data-testid'),
+          aria: el.getAttribute('aria-label'),
           text: (el.textContent ?? '').trim(),
         })))
+        const sigOf = (c: { role: string | null, slot: string | null, testid: string | null, aria: string | null, text: string }) =>
+          JSON.stringify([c.role, c.slot, c.testid, c.aria, c.text])
+        const initial = await readCands()
+        const occOf = new Map<string, number>()
+        const cands = initial.map(c => {
+          const key = sigOf(c)
+          const occ = occOf.get(key) ?? 0
+          occOf.set(key, occ + 1)
+          return { ...c, key, occ }
+        })
         // 排除四类:启停写库件 / 组合框与菜单(出的是 listbox、menu,不是模态)/ 执行类动词。
         const NON_DIALOG_SLOTS = ['dropdown-menu-trigger', 'select-trigger', 'combobox-trigger']
-        const idx = cands
+        const targets = cands
           .filter(c => c.role !== 'switch' && c.role !== 'combobox')
           .filter(c => !(c.slot && NON_DIALOG_SLOTS.includes(c.slot)))
           .filter(c => !EXEC_WORDS.some(w => c.text.includes(w)))
           .slice(0, MAX_CANDIDATES_PER_ROUTE)
-          .map(c => c.i)
+          .map(c => ({ key: c.key, occ: c.occ }))
         let openedHere = 0
-        for (const i of idx) {
+        for (const target of targets) {
           // 只在页面真的变了时才重新导航(点了行级钮跳走 / 有残留模态)。
           // 逐候选 `gotoApp` = 34 路由 × ≤10 候选的整页加载,单测直接吃满 45s 超时(实踩)。
           if (new URL(page.url()).pathname !== route
             || await page.locator(DIALOG_SEL).first().isVisible().catch(() => false)) {
             await gotoApp(page, route)
           }
+          // 按稳定签名重新定位:索引快照会因异步卡/DOM 增删移位(曾把别的钮错点成后插入的协议开关)。
+          const fresh = await readCands()
+          const seen = new Map<string, number>()
+          let i = -1
+          for (const c of fresh) {
+            const key = sigOf(c)
+            const occ = seen.get(key) ?? 0
+            seen.set(key, occ + 1)
+            if (key === target.key && occ === target.occ) { i = c.i; break }
+          }
+          if (i < 0) continue
           const trigger = page.locator(CANDIDATE_SEL).nth(i)
-          if (await trigger.count() === 0) break
           try {
             // `dispatchEvent` 而非 `click()`:真点击要等可操作态(滚动/稳定/未被遮挡),
             // 移动端档大量「在折叠区里但可见」的候选会把每条路由拖满超时(实测 180s 不够)。

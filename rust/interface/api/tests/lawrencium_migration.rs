@@ -123,19 +123,6 @@ async fn settlement_attribution_columns_and_platform_accounts() {
             "wallet_transactions.{keep} 缺失"
         );
     }
-    // 账本科目:平台代付 / 应收 / 自营供应(4002)
-    for code in [
-        "PLATFORM_SUBSIDY",
-        "PLATFORM_RECEIVABLE",
-        "PLATFORM_OWNED_SUPPLY",
-    ] {
-        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ledger_accounts WHERE code = ?")
-            .bind(code)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(n, 1, "账本科目 {code} 缺失");
-    }
 }
 
 #[tokio::test]
@@ -206,21 +193,12 @@ async fn price_versions_and_ledger_append_only() {
     assert_eq!(count, 1);
     assert_eq!(linked, Some(vid));
 
-    // 账本 append-only 触发器
-    sqlx::query(
-        "INSERT INTO ledger_transactions \
-         (txn_no, txn_type, status, currency, ref_type, ref_id, metadata, created_at, posted_at) \
-         VALUES ('lc-probe', 'adjustment', 'posted', 'usd', 'test', '1', '{}', 0, 0)",
+    // 钱包流水仍由触发器保证 append-only；复式账本存储已移除。
+    let triggers: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name='wallet_tx_no_delete'",
     )
-    .execute(&pool)
+    .fetch_one(&pool)
     .await
     .unwrap();
-    let upd = sqlx::query("UPDATE ledger_transactions SET ref_id = '2' WHERE txn_no = 'lc-probe'")
-        .execute(&pool)
-        .await;
-    assert!(upd.is_err(), "账本 UPDATE 必须被触发器拒绝");
-    let del = sqlx::query("DELETE FROM ledger_transactions WHERE txn_no = 'lc-probe'")
-        .execute(&pool)
-        .await;
-    assert!(del.is_err(), "账本 DELETE 必须被触发器拒绝");
+    assert_eq!(triggers, 1);
 }

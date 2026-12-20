@@ -152,6 +152,7 @@ pub struct CallLog {
     /// 等 INGRESS_LEGS 路径,非自由文本。存量行 '' (NULL 语义由 054 承担,此处
     /// 以空串对齐 `client_ip`/`user_agent` 的「未知」口径)。
     pub request_path: String,
+    pub upstream_path: Option<String>,
     /// 是否流式(SELENIUM_V1 D5 / V177):1/0;None = 存量行不回填,禁 DEFAULT 伪造。
     pub stream: Option<i64>,
     /// 推理强度(SELENIUM_V1 D5 / V177):canonical 归一档(chat `reasoning_effort` /
@@ -194,7 +195,7 @@ const INSERT_COLS: &str = "request_id, record_type, credential_ownership, attemp
      list_micros, multiplier_ppm, quote_micros, \
      latency_ms, ttft_ms, duration_ms, status, error_message, client_ip, created_at, started_at, \
      error_code, error_source, upstream_status, http_status, usage_estimated, user_agent, upstream_request_id, \
-     request_path, stream, reasoning_effort, billing_mode, \
+     request_path, upstream_path, stream, reasoning_effort, billing_mode, \
      rate_input_micros, rate_output_micros, rate_cache_read_micros, rate_cache_write_micros, \
      conversion_json, upstream_detail, settlement_ref, \
      payer_kind, payee_kind, settlement_status, price_version_id, \
@@ -238,36 +239,6 @@ pub async fn insert_row(
         }
         Err(e) => Err(e),
     }
-}
-
-/// CALL_LEDGER_DECOUPLE_V1: the async settlement worker writes the call-log
-/// projection once. The trigger `trg_call_logs_settlement_projection_guard`
-/// allows this only while the row is still `unsettled`; afterwards it is
-/// immutable. Returns the number of rows projected.
-pub async fn project_settlement(
-    pool: &sqlx::SqlitePool,
-    request_id: &str,
-    status: &str,
-    payer_kind: &str,
-    payee_kind: &str,
-) -> Result<u64, sqlx::Error> {
-    let n = sqlx::query(
-        "UPDATE call_logs SET settlement_status = ?1, \
-             settlement_ref = CASE WHEN ?1 = 'zero_value' THEN settlement_ref \
-                                   ELSE COALESCE(settlement_ref, ?2) END, \
-             payer_kind = CASE WHEN record_type = 'consumption' THEN ?3 ELSE payer_kind END, \
-             payee_kind = CASE WHEN record_type = 'consumption' THEN ?4 ELSE payee_kind END \
-         WHERE request_id = ?5 AND settlement_status = 'unsettled'",
-    )
-    .bind(status)
-    .bind(request_id)
-    .bind(payer_kind)
-    .bind(payee_kind)
-    .bind(request_id)
-    .execute(pool)
-    .await?
-    .rows_affected();
-    Ok(n)
 }
 
 async fn insert_row_with(
@@ -367,6 +338,7 @@ async fn insert_row_with(
     .bind(&log.upstream_request_id)
     // SELENIUM_V1 D5(054):请求三伴随(与 INSERT_COLS 同序)
     .bind(&log.request_path)
+    .bind(&log.upstream_path)
     .bind(log.stream)
     .bind(&log.reasoning_effort)
     // WO-150 T4(业主令①):client_key/model_vendor 名称键退役(统计以
@@ -1158,6 +1130,8 @@ pub struct CallLogRow {
     #[sqlx(default)]
     pub request_path: String,
     #[sqlx(default)]
+    pub upstream_path: Option<String>,
+    #[sqlx(default)]
     pub stream: Option<i64>,
     #[sqlx(default)]
     pub reasoning_effort: Option<String>,
@@ -1892,7 +1866,7 @@ pub(crate) const TRAFFIC_BYTES_DDL: &str = "upstream_bytes INTEGER NOT NULL DEFA
 /// —— 测试夹具手抄 call_logs 表形,片段单源防漏列)。
 #[cfg(test)]
 pub(crate) const REQUEST_FACTS_DDL: &str =
-    "request_path TEXT, stream INTEGER, reasoning_effort TEXT";
+    "request_path TEXT, upstream_path TEXT, stream INTEGER, reasoning_effort TEXT";
 
 /// FLEROVIUM_V1 D1(145):定价三列 + 记录类型列的 DDL 片段(与 MODEL_VENDOR_DDL
 /// 同理 —— 测试夹具手抄 call_logs 表形,片段单源防漏列)。
@@ -2045,6 +2019,7 @@ mod tests {
             user_agent: String::new(),
             upstream_request_id: None,
             request_path: String::new(),
+            upstream_path: None,
             stream: Some(0),
             reasoning_effort: None,
             client_ip: "10.0.0.1".into(),

@@ -16,7 +16,6 @@ members = [
     "rust/foundation/commerce",
     # T4(数据库抽象):宿主 SQLite 适配层(原 hermes-core-data 的 SQL 助手)
     "rust/foundation/db",
-    "rust/foundation/ledger",
     "rust/foundation/invite",
     # WO-162(令①③):奖励域 —— 任务/奖励项/领取/额度卡(非资金服务权益)
     "rust/foundation/reward",
@@ -75,7 +74,6 @@ hermes-router-identity-types = { version = "0.0.5", path = "rust/foundation/iden
 hermes-router-commerce = { version = "0.0.5", path = "rust/foundation/commerce" }
 # T4:宿主数据库适配层(中立类型 re-export + SQLite SQL 助手)
 hermes-router-db = { version = "0.0.5", path = "rust/foundation/db" }
-hermes-router-ledger = { version = "0.0.5", path = "rust/foundation/ledger" }
 hermes-router-invite = { version = "0.0.5", path = "rust/foundation/invite" }
 hermes-router-reward = { version = "0.0.5", path = "rust/foundation/reward" }
 # WO-165(令②⑥):营销条件驱动(trait/manifest/inventory;事实由宿主注入)

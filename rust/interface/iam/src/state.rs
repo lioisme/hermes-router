@@ -40,6 +40,11 @@ impl axum::extract::FromRef<IamState> for hermes_router_http_auth::HttpAuth {
     }
 }
 
+/// 读取主密钥副本，锁守卫在函数内释放，避免跨 `.await` 持有。
+pub(crate) fn master_key_of(iam: &IamState) -> String {
+    iam.master_key.read().as_str().to_owned()
+}
+
 /// IAM 状态:呈现层依赖的最小闭包(不携带网关类型)。
 #[derive(Clone)]
 pub struct IamState {

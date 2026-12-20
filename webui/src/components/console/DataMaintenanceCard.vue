@@ -140,8 +140,6 @@ async function saveThresholds(): Promise<void> {
     await settingsApi.updateSettings({
       archive_call_logs_rows: thresholdDraft.value.archive_call_logs_rows,
       archive_wallet_tx_rows: thresholdDraft.value.archive_wallet_tx_rows,
-      archive_ledger_rows: thresholdDraft.value.archive_ledger_rows,
-      archive_outbox_rows: thresholdDraft.value.archive_outbox_rows,
       archive_quota_usage_rows: thresholdDraft.value.archive_quota_usage_rows,
       archive_low_water_pct: thresholdDraft.value.archive_low_water_pct,
       archive_batch_rows: thresholdDraft.value.archive_batch_rows,
@@ -281,7 +279,7 @@ async function restore(): Promise<void> {
   restoreBusy.value = true
   try {
     const resp = await maintenanceApi.restore(file)
-    pendingRestart.value = resp.status === 'pending_restart'
+    pendingRestart.value = resp.status === 'pending_offline_restore'
     restoreFile.value = null
     notifySuccess('dataMaintenance.restoreStaged')
   }

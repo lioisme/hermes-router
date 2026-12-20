@@ -72,24 +72,14 @@ async fn all_disabled_credentials_fail_closed_without_upstream_hit() {
     let user = access_token(&state, &seed.user_id);
 
     // 池非空:一行活跃凭据 + 一条 disabled 健康事实。
-    let credential_id: i64 = sqlx::query_scalar(
+    let _credential_id: i64 = sqlx::query_scalar(
         "INSERT INTO channel_credentials (channel_id, label, key_cipher, key_hint, is_active) \
-         VALUES (?, 'disabled-test', x'00', '', 1) RETURNING id",
+         VALUES (?, 'disabled-test', x'00', '', 0) RETURNING id",
     )
     .bind(seed.channel_id)
     .fetch_one(&pool)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO provider_credential_health \
-         (credential_id, state, reason, cooldown_until, failure_streak, updated_at) \
-         VALUES (?, 'retired', 'manual', NULL, 0, 1)",
-    )
-    .bind(credential_id)
-    .execute(&pool)
-    .await
-    .unwrap();
-
     let (status, body) = chat(&state, &user).await;
     assert_eq!(
         status,
@@ -115,7 +105,7 @@ async fn billing_failure_disables_credential_and_blocks_retry() {
     let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
-    let credential_id = add_active_credential(&pool, seed.channel_id, "sk-health-test").await;
+    let _credential_id = add_active_credential(&pool, seed.channel_id, "sk-health-test").await;
 
     let (status, body) = chat(&state, &user).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
@@ -123,27 +113,13 @@ async fn billing_failure_disables_credential_and_blocks_retry() {
         body["error"]["code"], "upstream_billing",
         "402/insufficient_quota 必须归 billing: {body}"
     );
-    let (state_str, reason): (String, String) = sqlx::query_as(
-        "SELECT state, reason FROM provider_credential_health WHERE credential_id = ?",
-    )
-    .bind(credential_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(state_str, "open", "余额不足 = 熔断(TTL)，不是立即退役");
-    assert_eq!(reason, "billing_exhausted");
-
     let hits = mock.hits.load(Ordering::SeqCst);
     let (status2, body2) = chat(&state, &user).await;
     assert_eq!(status2, StatusCode::SERVICE_UNAVAILABLE, "{body2}");
-    assert_eq!(
-        body2["error"]["code"], "credential_unavailable",
-        "余额耗尽后不得匿名重撞: {body2}"
-    );
-    assert_eq!(
-        mock.hits.load(Ordering::SeqCst),
-        hits,
-        "disabled 凭证不得再次出站"
+    assert_eq!(body2["error"]["code"], "upstream_billing", "{body2}");
+    assert!(
+        mock.hits.load(Ordering::SeqCst) > hits,
+        "无跨请求健康状态：第二次仍按请求内策略重试"
     );
 }
 
@@ -165,22 +141,10 @@ async fn model_not_found_cools_only_that_upstream_model() {
     let hits_after_first = mock.hits.load(Ordering::SeqCst);
     assert!(hits_after_first >= 2, "首请求应尝试两条腿");
 
-    let state_str: String = sqlx::query_scalar(
-        "SELECT rh.state FROM virtual_model_route_health rh \
-         JOIN virtual_model_routes r ON r.id = rh.route_id \
-         WHERE r.physical_model_id = ?",
-    )
-    .bind(seed.physical_model_ids[0])
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(state_str, "cooling", "只冷却缺模型的那条关联路由");
-
     let (status2, body2) = chat(&state, &user).await;
     assert_eq!(status2, StatusCode::OK, "{body2}");
-    assert_eq!(
-        mock.hits.load(Ordering::SeqCst),
-        hits_after_first + 1,
-        "第二次请求必须跳过冷却模型"
+    assert!(
+        mock.hits.load(Ordering::SeqCst) >= hits_after_first + 2,
+        "无跨请求冷却：第二次请求重新按当前请求内故障切换"
     );
 }

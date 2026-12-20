@@ -191,7 +191,6 @@ mod tests {
                 -- UNTRITRIUM 批3 C4(令④):出站端点外键(与迁移 151 同列集)
                 endpoint_id INTEGER,
                 -- UNTRITRIUM 批3R(Q7):出站端点路径真值(与迁移 163 同列集)
-                upstream_path TEXT,
                 -- WO-119 147:调用方/快照/受理锚点(与真实迁移同列集)
                 caller_user_id TEXT, caller_api_key_id INTEGER, credential_ownership TEXT NOT NULL DEFAULT 'other',
                 vm_name_snapshot TEXT, pm_name_snapshot TEXT,

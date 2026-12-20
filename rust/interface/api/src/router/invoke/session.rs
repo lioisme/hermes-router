@@ -183,7 +183,7 @@ impl ModelInvoker {
     /// 观测面零反压 —— 发射即返回)。入参 = 决策键组(单结构,禁 13 位置参)。
     /// UNTRIBIUM_V1 F5:同步入队,删除 per-event `tokio::spawn`(高频下纯
     /// 分配 churn;入队 = 锁内 push + notify,零阻塞点)。
-    pub(crate) fn emit_decision(&self, d: DecisionKey) {
+    pub(crate) async fn emit_decision(&self, d: DecisionKey) {
         let event = DecisionEvent {
             request_id: d.request_id,
             virtual_model_id: d.vm_id,
@@ -199,7 +199,7 @@ impl ModelInvoker {
             elapsed_ms: d.elapsed_ms,
             created_at: hermes_core_primitives::time::now_epoch(),
         };
-        self.decisions.record(event);
+        self.decisions.record(event).await;
     }
     /// PRASEODYMIUM_V1 D1:平台模型生效路由策略 kind(注册表判定单点)。
     /// UNQUADPENTIUM_V1 令⑪:旧列兜底随 `routing_strategy` 退役;
@@ -474,29 +474,9 @@ impl ModelInvoker {
             self.leg_health
                 .record_success(LegHealth::key(channel_id, Some(ep), None));
         }
-        let now = hermes_core_primitives::time::now_epoch();
-        if let Some(c) = credential_id {
-            let pool = self.pool.clone();
-            tokio::spawn(async move {
-                if let Err(error) =
-                    crate::db::provider_credential_health::record_success(&pool, c, now).await
-                {
-                    tracing::warn!(%error, credential_id = c, "credential health success write failed");
-                }
-            });
-        }
-        if let Some(pm) = physical_model_id {
-            let pool = self.pool.clone();
-            tokio::spawn(async move {
-                if let Err(error) =
-                    crate::db::virtual_model_route_health::record_success_for_physical_model(
-                        &pool, pm, now,
-                    )
-                    .await
-                {
-                    tracing::warn!(%error, physical_model_id = pm, "route health success write failed");
-                }
-            });
+        if let Some(credential_id) = credential_id {
+            self.leg_health
+                .record_success(LegHealth::key(channel_id, None, Some(credential_id)));
         }
     }
     /// 失败责任分层(TELLURIUM_V1;业主令⑥):
@@ -540,22 +520,13 @@ impl ModelInvoker {
         match class {
             FailureClass::Credential | FailureClass::Billing | FailureClass::Quota => {
                 if let Some(credential_id) = credential_id {
-                    if let Err(error) = crate::db::provider_credential_health::record_failure(
-                        &self.pool,
-                        credential_id,
-                        class,
-                        e.upstream_retry_after,
-                        now,
+                    // 无持久健康表：凭证失败在当前进程内冷却，成功即闭合，重启即恢复。
+                    self.leg_health.demote_with(
+                        LegHealth::key(channel_id, None, Some(credential_id)),
                         &params,
-                    )
-                    .await
-                    {
-                        tracing::warn!(
-                            %error,
-                            credential_id,
-                            "credential health failure write failed"
-                        );
-                    }
+                        secs,
+                        e.upstream_retry_after.map(u64::from),
+                    );
                 }
             }
             FailureClass::ModelUnavailable => {
@@ -810,6 +781,7 @@ impl ModelInvoker {
             // WO-149 T4(业主令③):真实流量两列(上行 = 请求体事实,随 facts 单源)
             upstream_bytes: facts.request_bytes,
             downstream_bytes,
+            upstream_path: None,
             created_at: hermes_core_primitives::time::now_epoch(),
         }
     }
@@ -1529,11 +1501,8 @@ impl ModelInvoker {
         // UNTRIHEXIUM 令⑪ → WO-150 T1 改判:冻结移至 `attempt_hold`(选腿后)。
         Ok(())
     }
-    /// WO-150 T1(业主令②③):**冻结随腿落位** —— 选腿后才知道 own 与否。
-    /// own 腿(凭证提交者==调用者)不参与消费/生产交易环节 = **免冻结**;
-    /// 非 own 腿按同一上界冻结虚拟预留(条件 INSERT;同请求号幂等,换腿不重复;
-    /// `wallet_hold_enabled` 停用 = 纯只读)。平台买单档与 `resolve_billing`
-    /// 同口径不冻结。402 只读闸仍在选腿前的 `gate_balance`(语义不变)。
+    /// 选腿后的内存预留：只在当前请求存活期占用可用额（无数据库行、无后台回收）；
+    /// TTL 到期后旧预留惰性失效，终态事务仍按实际用量原子扣款。
     pub(crate) async fn attempt_hold(
         &self,
         caller_user_id: &str,
@@ -1543,18 +1512,18 @@ impl ModelInvoker {
         vm: &virtual_models::VirtualModelRow,
     ) -> Result<(), GatewayError> {
         if producer_user_id == Some(caller_user_id) {
-            // own:自有凭证直呼,零交易环节(冻结/释放都不发生)
             return Ok(());
         }
         if settlement_payer(vm) != hermes_router_commerce::wallet::Payer::User {
-            // 平台买单(free/test):与 resolve_billing 同口径,闸与冻结均不适用
             return Ok(());
         }
-        // WO-162:奖励额度卡可用 ⇒ 零冻结(与 resolve_billing 同判据)。
         if self.reward_card_available(caller_user_id, vm.id).await {
             return Ok(());
         }
-        let book = vm.price_book();
+        let snapshot = self.gateway_settings.load();
+        if !snapshot.wallet_hold_enabled {
+            return Ok(());
+        }
         let completion_bound = max_tokens_hint
             .map(i64::from)
             .unwrap_or(WALLET_GATE_DEFAULT_COMPLETION_TOKENS);
@@ -1565,35 +1534,37 @@ impl ModelInvoker {
             cache_write: 0,
             cache_write_1h: 0,
         };
-        // FLEROVIUM D2:上界估算同吃价格书报价单点(原价 × 出售倍率)。
-        let required = hermes_router_commerce::billing::quote_micros(&metering, &book).sale_micros;
-        // UNTRIHEXIUM 令⑪:冻结虚拟预留(available = balance − Σheld;0 行 = 402)
-        let snapshot = self.gateway_settings.load();
-        if snapshot.wallet_hold_enabled && required > 0 {
-            let hold = self
-                .billing
-                .place_hold(
-                    caller_user_id,
-                    request_id,
-                    required,
-                    snapshot.wallet_hold_ttl_secs,
-                    hermes_core_data::TimeStamp::now(),
-                )
-                .await
-                .map_err(GatewayError::from)?;
-            if !hold.placed {
-                tracing::debug!(
-                    request_id,
-                    caller_user_id,
-                    required_micros = required,
-                    balance_micros = hold.balance_micros,
-                    "wallet hold gate rejected the request (402; balance fully reserved by in-flight holds)"
-                );
-                return Err(self
-                    .err_insufficient_balance(request_id, caller_user_id, required)
-                    .await);
-            }
+        let required =
+            hermes_router_commerce::billing::quote_micros(&metering, &vm.price_book()).sale_micros;
+        if required <= 0 {
+            return Ok(());
         }
+        let now = hermes_core_primitives::time::now_epoch();
+        let held = self
+            .reporter
+            .held_micros(caller_user_id, request_id, now)
+            .await;
+        let gate = self
+            .billing
+            .check_balance(caller_user_id, required.saturating_add(held))
+            .await
+            .map_err(GatewayError::from)?;
+        if !gate.sufficient {
+            tracing::debug!(
+                request_id,
+                caller_user_id,
+                required_micros = required,
+                balance_micros = gate.balance_micros,
+                "wallet hold gate rejected the request (402; balance reserved by in-flight holds)"
+            );
+            return Err(self
+                .err_insufficient_balance(request_id, caller_user_id, required)
+                .await);
+        }
+        let ttl = snapshot.wallet_hold_ttl_secs.max(1);
+        self.reporter
+            .place_hold(request_id, required, now.saturating_add(ttl))
+            .await;
         Ok(())
     }
     /// 402 拒付(文案单源 = settings 键;余额闸与冻结闸共用同一分支)。
@@ -2270,6 +2241,7 @@ pub(crate) fn error_record(
         // WO-149 T4(业主令③):失败行上行 = 请求体事实;下行未完成交付 ⇒ 0。
         upstream_bytes: facts.request_bytes,
         downstream_bytes: 0,
+        upstream_path: None,
         created_at: hermes_core_primitives::time::now_epoch(),
         video_task: None,
         matches,

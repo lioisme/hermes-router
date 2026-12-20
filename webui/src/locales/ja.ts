@@ -990,13 +990,13 @@ view: 'キーを表示',
     topupEnabledLabel: 'チャージ入口を有効化',
     withdrawEnabledLabel: '出金入口を有効化',
 
+
     // UNTRIHEXIUM_V1 令⑪:调用资金冻结
 
     holdEnabledLabel: '呼び出し資金凍結',
 
 
     holdTtlLabel: '凍結存続上限(秒)',
-
       orderTtl: 'チャージ注文の有効期間（秒）',
       maxPendingLabel: '未払い注文の同時上限',
       createRpmLabel: '注文作成レート（回/分）',
@@ -1334,7 +1334,7 @@ view: 'キーを表示',
     title: 'データメンテナンス',
     subtitle: 'データベース全体のスナップショットをバックアップ、またはバックアップから復元します(サービス再起動後に有効)',
     masterKeyWarning: 'バックアップにはマスターキー(channel_secret)は含まれません。インスタンスをまたぐ復元の前に、必ずマスターキーファイルを移行してください。移行しない場合、プロバイダーの認証情報とユーザーキーを復号できません。',
-    pendingRestart: '復元データを退避しました。サービス再起動後に自動で有効になります。',
+    pendingRestart: '復元データを退避しました。サービスを停止し、`hermes-router restore` をオフラインで実行してください。',
     backupAction: 'バックアップしてダウンロード',
     backupDone: 'バックアップのダウンロードを開始しました',
     restoreAction: 'アップロードして復元',
@@ -2028,6 +2028,7 @@ view: 'キーを表示',
   errCodes: {
     invalid_reward_config: "報酬タスクの設定が無効です",
     oauth_binding_reauth_required: "GitHub の認可が無効または失効しています。再認可してください",
+    oauth_binding_token_store_failed: "アカウント連携を保存できませんでした。もう一度お試しください",
     oauth_profile_refresh_failed: "プロバイダーのプロフィールを更新できませんでした。もう一度お試しください",
     reward_daily_limit_reached: "本日の受け取り上限に達しました",
     legal_not_enabled: "この法務ページは有効になっていません",

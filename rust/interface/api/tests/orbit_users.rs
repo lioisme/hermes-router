@@ -799,16 +799,6 @@ async fn delete_user_retires_private_credentials_without_fk_block() {
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO provider_credential_health (credential_id, state, reason, updated_at) \
-         VALUES (?, 'active', '', ?)",
-    )
-    .bind(cc)
-    .bind(now)
-    .execute(&pool)
-    .await
-    .unwrap();
-
     let (st, body) = req(
         &state,
         "DELETE",
@@ -829,11 +819,4 @@ async fn delete_user_retires_private_credentials_without_fk_block() {
     .unwrap();
     assert!(submitter.is_none(), "submitter 必须 SET NULL");
     assert_eq!(active, 0, "private 凭证必须退役");
-    let health: String =
-        sqlx::query_scalar("SELECT state FROM provider_credential_health WHERE credential_id = ?")
-            .bind(cc)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(health, "retired");
 }

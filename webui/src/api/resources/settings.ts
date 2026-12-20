@@ -43,8 +43,6 @@ export const settingsApi = {
     // T7:归档阈值七键(域 = 服务端数值边界)
     archive_call_logs_rows?: number
     archive_wallet_tx_rows?: number
-    archive_ledger_rows?: number
-    archive_outbox_rows?: number
     archive_quota_usage_rows?: number
     archive_low_water_pct?: number
     archive_batch_rows?: number
@@ -160,7 +158,6 @@ export const settingsApi = {
     // APOGEE_V1 D6.3-G5:兑换码节流(0 = 不限;越界 400 invalid_rate_limit)
     // BISMUTH_V1 / TELLUR_V1:支付域(总闸 + 节流 + 单 TTL + 充值界 + 出站超时 +
     // 人民币折算率;越界 400 invalid_setting_range)
-    // UNTRIHEXIUM_V1 令⑪:调用资金冻结启停 + TTL(越界 400 invalid_rate_limit)
     wallet_hold_enabled?: boolean
     wallet_hold_ttl_secs?: number
     payment_order_ttl_secs?: number

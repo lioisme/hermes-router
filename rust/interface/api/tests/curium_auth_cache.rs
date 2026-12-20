@@ -50,7 +50,7 @@ async fn cache_hit_then_instant_revocation() {
         .unwrap();
     let token = access_token(&state, &row.id);
 
-    // ① 冷(miss)→ 热(hit):同 token 第二次请求走缓存
+    // ① 同一 token 连续请求均直接读库
     let (s1, _) = get_me(&state, &token).await;
     assert_eq!(s1, StatusCode::OK, "首次请求应成功(装缓存)");
     let (s2, _) = get_me(&state, &token).await;
@@ -59,7 +59,7 @@ async fn cache_hit_then_instant_revocation() {
         state.business.auth.auth_cache_hits(),
         state.business.auth.auth_cache_misses(),
     );
-    assert!(h0 >= 1, "第二次请求必须命中缓存(hits={h0}, misses={m0})");
+    assert_eq!((h0, m0), (0, 0), "无进程内缓存：每次都直接读库");
 
     // ② 即时吊销:停用推高纪元 ⇒ 下一请求立刻 401(不再命中旧缓存行)
     store::set_active(&pool, &row.id, false).await.unwrap();

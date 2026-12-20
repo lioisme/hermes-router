@@ -1,10 +1,10 @@
 //! hermes-router 启动引导:统一装配(数据库/迁移/管理员种子/驱动注册/渠道播种/服务/路由/维护任务)。
 //!
-//! 生命周期契约:先 `HermesRouterContext::new` 完成全部同步装配(失败返回 Err),
-//! 再 `spawn_maintenance` + `serve`(优雅停机)。
+//! 生命周期契约:先 `HermesRouterContext::new` 完成同步装配(失败返回 Err),
+//! 再 `serve`(纯被动、请求驱动)。
 
 use axum::Router;
-use hermes_router_gateway::{auth, build_app, config::Config, db, db_init, AppState, BootFacts};
+use hermes_router_gateway::{build_app, config::Config, db, db_init, AppState, BootFacts};
 use std::sync::Arc;
 
 // 驱动强制链接收敛为**单一接线点** —— 本仓 `hermes-router-driver-bundle`
@@ -15,7 +15,6 @@ use hermes_driver_bundle as _;
 use hermes_router_driver_bundle as _;
 
 pub mod db_lease;
-pub mod maintenance;
 
 /// 统一启动上下文:数据库就绪 + 应用状态 + 组装好的路由 + 单实例租约。
 pub struct HermesRouterContext {
@@ -49,79 +48,13 @@ impl HermesRouterContext {
         config.ensure_master_secret();
         // YTTRIUM_V1 D4.5(V240):JWT 签名密钥持久化(重启免登录;主密钥同范式)
         config.ensure_jwt_secret();
-        // CRAFT_V1 D15:启动期恢复钩子(池建立前)—— pending-restore 原子接管
-        // CURIUM_V1 D1(CU-05):接管事实带出,迁移后回显在场计数(部署日志 = 审计面)。
-        let restored_backup =
-            hermes_router_gateway::api::platform::ops::apply_pending_restore(&config.database_url)
-                .await?;
-        // CALIFORNIUM_V1 D1(令① / CF-01):数据分叉守卫(建池前最后一道;
-        // pending-restore 之后执行 —— 恢复路径提供的库先在场再判)。
-        // 生产态 fail-closed:标记在而库缺 = 挂载丢失/匿名卷分叉/路径漂移,
-        // 拒绝静默新建空库(历史事故:「更新后提供商实例消失」);
-        // 开发态降级 ERROR 放行(Q-1 A)。退出码 101 语义见 deploy/README。
-        match db_init::assess_database_boot(&config.database_url) {
-            db_init::DbBootDecision::Fresh => {
-                // 开箱可用:真正的新装(库缺失且无安装标记)在启动期一次性建基线。
-                // 存量库仍严格走代次守卫(不在运行期做升级迁移),数据分叉守卫优先。
-                tracing::info!(
-                    db = %config.database_url,
-                    "no existing database; applying baseline schema (fresh installation)"
-                );
-                db_init::init_fresh_database(&config)
-                    .await
-                    .map_err(|e| format!("failed to initialize fresh database: {e}"))?;
-            }
-            db_init::DbBootDecision::Existing => {}
-            db_init::DbBootDecision::ForkSuspected => {
-                let marker = db_init::install_marker_path(&config.database_url);
-                if config.environment == "production" {
-                    tracing::error!(
-                        db = %config.database_url,
-                        marker = %marker.display(),
-                        "DATA FORK SUSPECTED: database file missing while install marker exists — \
-                         refusing to create a fresh database in production. Restore the original \
-                         volume/mount, or remove the marker to acknowledge a deliberate fresh install."
-                    );
-                    return Err(format!(
-                        "data fork suspected: `{db}` missing but install marker `{marker}` exists; \
-                         refusing fresh-database creation in production",
-                        db = config.database_url,
-                        marker = marker.display()
-                    ));
-                }
-                tracing::error!(
-                    db = %config.database_url,
-                    marker = %marker.display(),
-                    "DATA FORK SUSPECTED (dev mode): database file missing while install marker \
-                     exists — refusing to start; resolve the mount/volume, then initialize via \
-                     `hermes-router migrate`"
-                );
-            }
-        }
-        // UNQUADBIUM_V1 令③:启动 = schema 守卫(库在 + user_version 代次等值)
-        // + 代码派生种子幂等重播;建库/升级一律走 `hermes-router migrate`
-        // 一次性手动迁移,运行期零迁移。守卫先于建池(缺库禁静默新建)。
+        // 启动只做存在性/版本守卫：建库、迁移、种子与恢复都由显式 CLI 完成。
         db_init::ensure_schema_current(&config)
             .await
             .map_err(|e| format!("schema guard failed: {e}"))?;
         let pool = db_init::init_pool(&config)
             .await
             .map_err(|e| format!("failed to init db pool: {e}"))?;
-        // CALIFORNIUM_V1 D1(CF-01):迁移成功即封印安装标记(幂等;新写留痕;
-        // 失败 fail-fast —— 写不进标记 = 守卫对下次启动失明,禁带病上线)。
-        match db_init::seal_installation(&config.database_url) {
-            Ok(true) => tracing::info!(
-                marker = %db_init::install_marker_path(&config.database_url).display(),
-                "install marker sealed (data fork guard armed for subsequent boots)"
-            ),
-            Ok(false) => {}
-            Err(e) => return Err(format!("failed to seal install marker: {e}")),
-        }
-        // CURIUM D7(CU-15):错误契约登记簿重建(代码派生物;种子编译期内嵌)
-        let registry_rows = db_init::rebuild_error_registry(&pool)
-            .await
-            .map_err(|e| format!("failed to rebuild error registry: {e}"))?;
-        tracing::info!(rows = registry_rows, "error registry rebuilt from seed");
         // CURIUM_V1 D1(令① / CU-04):主密钥丢失预判 —— 存量密文行在而密钥来源为
         // auto-generated/unset ⇒ 新钥解不开旧密文,凭据面将整体 fail-closed。
         // 启动即 ERROR + `/ready` 出 `master_secret_degraded`,部署门禁消费拦截,
@@ -140,33 +73,6 @@ impl HermesRouterContext {
                  hermes-router.secret next to the database."
             );
         }
-        // CURIUM_V1 D1(CU-05):pending-restore 接管后回显恢复库的实例在场计数。
-        if restored_backup.is_some() {
-            match sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM provider_instances")
-                .fetch_one(&pool)
-                .await
-            {
-                Ok(n) => tracing::info!(
-                    instances = n,
-                    "pending-restore applied; restored database instance count"
-                ),
-                Err(e) => tracing::warn!(
-                    error = %e,
-                    "pending-restore applied; provider_instances count unavailable"
-                ),
-            }
-        }
-        // PLUTONIUM_V1 D1：平台账户幂等物化（账本 4000 已播种；此处防御
-        // 独立部署/组件复用场景，启动期一次性、零业务写）。
-        hermes_router_ledger::account::ensure_platform_accounts(&pool)
-            .await
-            .map_err(|e| format!("failed to ensure ledger platform accounts: {e}"))?;
-        // DUBNIUM_V1 D8(令⑪;审计 DU-G1③):PLUTONIUM D4 的 tier_code 启动回填
-        // 随僵尸列退役(1021)一并删除 —— 市场域已物理退役,列与写点同批清零。
-        auth::ensure_bootstrap_admin(&pool, &config)
-            .await
-            .map_err(|e| format!("failed to ensure bootstrap admin: {e}"))?;
-
         // BP §5.3 + CHANNEL_V1 D2/D3:全部编译驱动无条件注册
         // APOGEE_V1 D6.2:connect 超时 = 启动生效档(settings 键仅启动读一次;
         // 文档化不留幽灵热更新)
@@ -308,137 +214,6 @@ impl HermesRouterContext {
         })
     }
 
-    /// TUNGSTEN_V1 D17:邮件 outbox **投递** worker(30s 节奏;退避重投 +
-    /// 死信判定在仓储层)。H7.2:5s→30s 降空闲唤醒;空队列每 tick 仅一次索引点查。
-    /// TERRA_V1 D8-4:小时级**终态清理**不再由本函数自持 spawn,已归口
-    /// `maintenance::registry()` 的 `mail_outbox_purge` 低频闸(调度单点)。
-    pub fn spawn_mail_outbox_worker(&self) {
-        let state = self.state.clone();
-        tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30));
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                ticker.tick().await;
-                let now = hermes_core_primitives::time::now_epoch();
-                let master_key = state.master_secret();
-                match hermes_router_account::mail_outbox::deliver_due(
-                    &state.platform.pool,
-                    state.platform.mailer.as_ref(),
-                    &master_key,
-                    now,
-                    20,
-                )
-                .await
-                {
-                    Ok(n) if n > 0 => tracing::debug!(delivered = n, "mail outbox delivered"),
-                    Ok(_) => {}
-                    Err(e) => tracing::error!(error = %e, "mail outbox deliver failed"),
-                }
-            }
-        });
-    }
-
-    /// CALL_LEDGER_DECOUPLE_V1: single async settlement worker. It claims
-    /// durable intents and owns every wallet/ledger write outside the request
-    /// transaction.
-    pub fn spawn_settlement_worker(&self) {
-        hermes_router_gateway::usage::settlement::spawn(self.state.platform.pool.clone());
-    }
-
-    /// COLD_ARCHIVE_V1: hourly bounded cold-archive pass. Kept separate from
-    /// the maintenance registry because the ATTACH connection makes the
-    /// boxed `for<'a>` task future overly conservative; an owned-pool worker
-    /// has the same cadence and no lifetime coupling.
-    pub fn spawn_archive_worker(&self) {
-        let pool = self.state.platform.pool.clone();
-        let database_url = self.state.platform.config.database_url.clone();
-        tokio::spawn(async move {
-            // First pass after one hour: an immediate boot-time pass competes with
-            // startup migration/seeding for the single SQLite writer.
-            let every = std::time::Duration::from_secs(3600);
-            let mut ticker = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                ticker.tick().await;
-                let now = hermes_core_primitives::time::now_epoch();
-                match hermes_router_gateway::db::archive::run(&pool, &database_url, now).await {
-                    Ok(reports) => {
-                        for report in reports {
-                            tracing::info!(
-                                rows = report.rows,
-                                max_id = report.max_id,
-                                path = %report.path.display(),
-                                "archive pass completed"
-                            );
-                        }
-                    }
-                    Err(e) => tracing::error!(error = %e, "archive pass failed"),
-                }
-            }
-        });
-    }
-
-    /// 维护调度器(PLATINUM_V1 D13 注册制):双闸节奏(60s 高频 / 3600s 低频)
-    /// 为调度器唯一知识;任务集与域闭包 = [`maintenance::registry`] 注册面。
-    /// APOGEE_V1 D5.1:限流桶清扫须高频(内存有界),checkpoint 低频 ——
-    /// 节奏归属随任务自声明,调度器零域感知。
-    pub fn spawn_maintenance(&self) {
-        // 启动期一次性归还:初始化/播种释放的段立刻还给 OS,给空载私有 RSS
-        // 留出余量(10MiB 门禁;THP 关闭后峰值只差几十 KB)。
-        unsafe { libmimalloc_sys::mi_collect(true) };
-        // worker/DB 线程在启动后才分配各自的 allocator 段:等一拍再强制回收,
-        // 把空载私有 RSS 从 10.9MiB 压回预算内。
-        tokio::spawn(async {
-            tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-            unsafe { libmimalloc_sys::mi_collect(true) };
-        });
-        let state = self.state.clone();
-        // WO-123 G-03:逐任务超时 = 所属闸周期(任务跑不过自己节奏 = 病态;
-        // 硬切安全 —— 任务体全部为 sweep/巡检,DB 事务原子,中断即回滚)。
-        for frequency in [true, false] {
-            let tasks: Vec<&'static maintenance::MaintenanceTask> = maintenance::registry()
-                .iter()
-                .filter(|t| t.high_frequency == frequency && !t.exclusive)
-                .collect();
-            if tasks.is_empty() {
-                continue;
-            }
-            let state = state.clone();
-            let period = if frequency { 60 } else { 3600 };
-            tokio::spawn(async move {
-                // PF-02(O-85):首 tick 立即触发会让重启后立刻满载跑巡检(启动
-                // 序列已先行装载),Burst 默认还会把漏掉的 tick 补跑成风暴;
-                // 丢弃首个立即 tick + Delay = 漏掉就顺延,不补跑。
-                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(period));
-                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                ticker.tick().await;
-                loop {
-                    ticker.tick().await;
-                    for task in &tasks {
-                        run_task_guarded(task, &state, std::time::Duration::from_secs(period))
-                            .await;
-                    }
-                }
-            });
-        }
-        // WO-123 N-4:独占道任务(payment_reconcile = 串行 HTTP 出站,最坏
-        // 100 候选 × 10s 请求超时)各跑各的 ticker —— 与闸内任务并行,不再
-        // 拖垮限流清扫/账号同步;挂死守卫 = 20 分钟(纯读探针,请求级已有 10s 超时)。
-        for task in maintenance::registry().iter().filter(|t| t.exclusive) {
-            let state = state.clone();
-            let period = if task.high_frequency { 60 } else { 3600 };
-            tokio::spawn(async move {
-                let mut ticker = tokio::time::interval(std::time::Duration::from_secs(period));
-                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                ticker.tick().await;
-                loop {
-                    ticker.tick().await;
-                    run_task_guarded(task, &state, std::time::Duration::from_secs(1200)).await;
-                }
-            });
-        }
-    }
-
     pub async fn serve(
         self,
         addr: &str,
@@ -571,38 +346,6 @@ fn build_drivers(connect_timeout_secs: u64) -> Vec<(bool, Arc<dyn hermes_core_dr
         "drivers initialized (inventory; tls verify on/off variants)"
     );
     drivers
-}
-
-/// 单任务执行守卫(WO-123 G-03)。
-///
-/// 超时硬切 + 慢任务告警。超时上限 = 所属闸周期(串行闸)/ 挂死守卫(独占道)。
-/// 中断安全 —— 任务体全部为 sweep/巡检,DB 事务原子,中断即回滚,HTTP 探针
-/// 请求级自带超时。
-async fn run_task_guarded(
-    task: &'static maintenance::MaintenanceTask,
-    state: &AppState,
-    cap: std::time::Duration,
-) {
-    let started = std::time::Instant::now();
-    match tokio::time::timeout(cap, task.execute(state)).await {
-        Ok(()) => {
-            let elapsed = started.elapsed();
-            if elapsed > cap / 2 {
-                tracing::warn!(
-                    task = task.name,
-                    elapsed_ms = elapsed.as_millis() as u64,
-                    "maintenance task slow"
-                );
-            }
-        }
-        Err(_) => {
-            tracing::error!(
-                task = task.name,
-                cap_secs = cap.as_secs(),
-                "maintenance task timeout"
-            );
-        }
-    }
 }
 
 /// TENNESSINE_V1 D4(第一百一十六次业主令①②,全舰队一致性):**声明⇄流型**

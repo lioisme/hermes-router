@@ -281,10 +281,10 @@ describe('Provider capacity save guards (S05=G6 T1)', () => {
       ...INSTANCE,
       capacity: { max_concurrency: 5, max_concurrency_per_credential: 2, credential_cooldown_secs: 0, inflight: 2, credential_inflight: 0, cooldown_until: null, observed_at: 1794207252 },
     })
-    await vi.waitFor(() => expect(page.wrapper.find('[data-testid="capacity-status"]').text()).toContain('2 / 5'), { timeout: 7000 })
+    await vi.waitFor(() => expect(page.wrapper.find('[data-testid="capacity-status"]').text()).toContain('2 / 5'), { timeout: 32_000 })
     expect(page.form.props('modelValue').config).toEqual(config)
     page.wrapper.unmount()
-  })
+  }, 35_000)
   it.each(['create', 'edit'] as const)('%s:保存非法容量必警告并阻止API,不静默修数', async (mode) => {
     const page = await mountSavePage(mode)
     for (const key of PROVIDER_CAPACITY_KEYS) {

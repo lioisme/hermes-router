@@ -1071,23 +1071,7 @@ async fn reset_instance_cooldowns(
         .await?
         .ok_or_else(instance_not_found)?;
     app.invoker.clear_credential_cooldowns(row.id);
-    // TELLURIUM_V1:持久健康一并解除(旧形只清容量内存窗,disabled 永远无法恢复)。
-    let now = hermes_core_primitives::time::now_epoch();
-    for credential in
-        crate::db::channel_credentials::list_for_channel(&app.pool, row.channel_id).await?
-    {
-        crate::db::provider_credential_health::reset(&app.pool, credential.id, now).await?;
-    }
-    for model in crate::db::physical_models::list_for_channel(&app.pool, row.channel_id).await? {
-        let routes: Vec<i64> =
-            sqlx::query_scalar("SELECT id FROM virtual_model_routes WHERE physical_model_id = ?")
-                .bind(model.id)
-                .fetch_all(&app.pool)
-                .await?;
-        for route_id in routes {
-            crate::db::virtual_model_route_health::reset(&app.pool, route_id, now).await?;
-        }
-    }
+    app.invoker.reset_channel_health(row.channel_id);
     Ok(Json(json!({ "reset": true, "instance_id": row.id })))
 }
 

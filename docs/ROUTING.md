@@ -94,53 +94,15 @@ attempts:
 A channel can carry an `attempt_policy` that overrides retry and timeout
 parameters for its routes.
 
-## Credential and upstream-model health
+## Credential and upstream failover
 
-Health is persisted per entity, not inferred from a binary success flag:
-
-- `channel_credentials` / `provider_credentials` have `active`, `cooling`
-  (TTL), `open` (TTL) and `retired` states in `provider_credential_health`.
-- Platform-model routes have `virtual_model_route_health` with the same four
-  states. A model that is missing or unsupported on one upstream leg cools or
-  opens **that association only**; another platform model referencing the same
-  upstream model is unaffected. Provider-instance models have no health state.
-- Channels and endpoints keep a process-local transport circuit
-  (`closed` / `open` / `half-open`) for 5xx, timeouts, parse failures and
-  unreadable envelopes. That circuit does not mutate credential or route state.
-- Manual disable means `retired`; manual enable validates first and resets the
-  row to `active` on success. `cooling`/`open` are skipped until their deadline;
-  `retired` is skipped permanently until an operator resets it.
-
-The failure matrix is documented in [CREDENTIALS.md](CREDENTIALS.md). In short:
-401/403 retire the credential; 402/insufficient quota opens the account or
-credential; 429 cools the credential; a missing model cools the route
-association; 5xx/transport degrade the endpoint/channel; client errors write no
-health at all.
-
-Persisted credential and route health cools linearly by default
-(`N, 2N, 3N, …`) and escalates to `open` after `resilience_max_cooldowns`
-consecutive episodes; repeated opens retire the entity. The process-local leg
-circuit uses the configurable exponential backoff (`resilience_backoff_*`).
-Both are configurable; see [CONFIGURATION.md](CONFIGURATION.md).
-
-## Balance gate and holds
-
-Before a request leaves the gateway:
-
-1. The invoker resolves the platform model's standard price.
-2. It estimates an upper bound: 8192 prompt tokens and `max_tokens` or 4096
-   completion tokens.
-3. If the wallet balance is below the estimate and no quota card covers the
-   call, it returns HTTP 402 `insufficient_balance` without contacting upstream.
-
-For ordinary user-funded calls, the gateway places a wallet hold after a route
-is selected and before the upstream call. Own-credential legs and
-platform-funded (`free`/`test`) legs skip the hold; a matched reward quota card
-also skips the balance gate and is charged at settlement.
-
-The hold TTL is 900 seconds. Settlement charges the actual usage; unused hold
-amounts are released. An under-estimated call records the difference as
-`unbilled_micros` instead of failing the response.
+There is no persisted credential or route health table. A failing attempt is
+classified in the current request and advances to the next candidate when
+responsibility allows; classified failures update the process-local runtime
+cooldown state, which is cleared on restart and resettable by an administrator.
+Administrators control durable availability with the `enabled` switch. Capacity
+and in-flight counters are bounded per-process transient permits, not
+historical routing memory.
 
 ## Failover and retries
 
@@ -152,14 +114,11 @@ amounts are released. An under-estimated call records the difference as
   tokens, content policy, unsupported parameter/feature/reasoning effort) and
   gateway responsibility (driver build/unsupported) terminate. Unclassified
   failures stay conservative and do not rematch.
-- Cooling credentials and cooling/open route associations are skipped. A
-  channel whose credential rows exist but are all retired fails closed with
-  `credential_unavailable`; it is never treated as an anonymous channel.
-- A channel/endpoint transport circuit opens after repeated failures and
-  half-opens after the cooldown (probe count is configurable). This circuit is
-  process-local and separate from persisted credential/model health.
-- The retry budget is bounded so a request cannot fan out indefinitely across
-  the whole fleet.
+- Disabled credentials are skipped. A channel whose credential rows exist but
+  all are disabled fails closed with `credential_unavailable`; it is never
+  treated as an anonymous channel.
+- Retry, attempt and total-time budgets are bounded so a request cannot fan out
+  indefinitely across the fleet.
 
 ## Decision log
 

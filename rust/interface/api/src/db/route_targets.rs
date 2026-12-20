@@ -483,16 +483,10 @@ const ROUTABLE_WHERE: &str = "FROM virtual_model_routes r \
      JOIN channels c ON c.id = pm.channel_id \
      JOIN provider_instances pi ON pi.channel_id = c.id \
      WHERE r.is_active = 1 AND pm.is_active = 1 AND c.is_active = 1 \
-       AND NOT EXISTS (SELECT 1 FROM virtual_model_route_health rh \
-                       WHERE rh.route_id = r.id \
-                         AND (rh.state = 'retired' \
-                              OR (rh.state IN ('cooling','open') AND rh.cooldown_until > CAST(strftime('%s','now') AS INTEGER)))) \
        AND (NOT EXISTS (SELECT 1 FROM channel_credentials cc WHERE cc.channel_id = c.id) \
             OR EXISTS (SELECT 1 FROM channel_credentials cc \
-                       LEFT JOIN provider_credential_health ch ON ch.credential_id = cc.id \
                        WHERE cc.channel_id = c.id AND cc.is_active = 1 \
-                         AND (cc.expires_at IS NULL OR cc.expires_at > CAST(strftime('%s','now') AS INTEGER)) \
-                         AND (ch.state IS NULL OR ch.state != 'retired')))";
+                         AND (cc.expires_at IS NULL OR cc.expires_at > CAST(strftime('%s','now') AS INTEGER))))";
 // C5 ghost-audit 收口注记(WO-111 G14,令㉒):`JOIN provider_instances` = 行存在性
 // 同尺(agnes 幽灵形态「渠道在而实例行缺」目录侧剔除);迁移 153 起实例启停态住
 // 渠道镜像(`c.is_active`),pi 行无启停位;调用侧同尺闸 = `db::provider_instances::

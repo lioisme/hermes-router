@@ -37,7 +37,8 @@ test.describe('J26 邀请机制', () => {
     // ① 开总闸(管理台设置面)
     await gotoApp(page, '/console/settings/identity')
     const gate = page.getByRole('switch', { name: '邀请机制', exact: true })
-    if (await gate.count()) await gate.click()
+    await expect(gate).toBeVisible()
+    if (await gate.getAttribute('aria-checked') !== 'true') await gate.click()
     // 开关写是异步的（点击返回 ≠ PUT 落库）：轮询公开配置，避免全量并行下
     // 「刚点完立刻 GET」读到旧值。判据不变：最终必须为 true。
     await expect.poll(

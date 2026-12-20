@@ -1724,7 +1724,6 @@ export interface SystemSettings {
    * `payment_cny_per_usd_micros` = 人民币通道固定折算率(micro 口径,率 × 1e6;0 = 未配置
    * ⇒ CNY 通道建单 400 `payment_fx_unconfigured`,不猜率、不静默 1:1)。 */
   // WO-153 令②:收款总闸 `payment_enabled` 退役(充值入口闸 `topup_enabled` = 唯一开关)
-  // UNTRIHEXIUM_V1 令⑪:调用资金冻结(2087 播种 true/900)
   wallet_hold_enabled: boolean
   wallet_hold_ttl_secs: number
   /** URANIUM_V1 D3(业主第九十一次令⑤):充/提入口启停(缺行 = 启用) */

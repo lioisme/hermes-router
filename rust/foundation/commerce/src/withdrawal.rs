@@ -1,29 +1,21 @@
 //! 提现域（FERRUM_V1 D7 / 第七十次业主令⑥；审计 FR-38/AC-26…28）。
 //!
 //! 人工打款 MVP（任务书 Q-2 裁定）：用户申请 → 管理员打款/驳回；风控最小集 =
-//! **余额校验 + 幂等 + 单活动单**。资金三面同事务：
+//! **余额校验 + 幂等 + 单活动单**。资金两面同事务：
 //!   ① `withdrawal_orders`（状态机 requested → paid | rejected；单活动单由
 //!      部分唯一索引 `ux_withdrawal_active_user` 兜底）；
 //!   ② `wallets.balance_micros` 条件扣减/回滚 + `wallet_transactions` 流水
-//!      （申请 = `kind='withdraw'`，负数；驳回回滚 = `kind='adjust'` 正数）；
-//!   ③ 复式账本两腿：申请 = 借 `USER_WALLET` / 贷 `PLATFORM_WITHDRAW_PAYABLE`；
-//!      打款 = 借 `PLATFORM_WITHDRAW_PAYABLE` / 贷 `PSP_CLEARING`；
-//!      驳回 = 借 `PLATFORM_WITHDRAW_PAYABLE` / 贷 `USER_WALLET`。
+//!      （申请 = `kind='withdraw'`，负数；驳回回滚 = `kind='adjust'` 正数）。
 //!
 //! 幂等锚：同一提现单至多一条 `withdraw` 流水（`idx_wallet_tx_withdraw_ref`，
 //! `ref_id = withdrawal_no`）；状态机守卫（`WHERE status='requested'`）保证
 //! 打款/驳回至多生效一次；重复打款 → [`DecideOutcome::AlreadyDecided`]（409）。
 
 use hermes_core_data::TimeStamp;
-use hermes_router_ledger::{account as ledger_account, post as ledger_post, types as ledger_types};
 use serde::Serialize;
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
 
-use crate::wallet::{self, LedgerInsert, LedgerTxnType};
-
-fn ledger_sqlx(e: hermes_router_ledger::LedgerError) -> sqlx::Error {
-    sqlx::Error::Protocol(format!("ledger: {e}"))
-}
+use crate::wallet::{self, LedgerInsert};
 
 /// 提现单行（列面 = 迁移 103 终态）。
 #[derive(Debug, Clone, FromRow, Serialize)]
@@ -144,18 +136,6 @@ pub async fn request_tx(
         },
     )
     .await?;
-    // ⑤ 账本两腿：借 USER_WALLET（负债↓）/ 贷 PLATFORM_WITHDRAW_PAYABLE（负债↑）
-    post_withdraw_legs(
-        conn,
-        user_id,
-        amount_micros,
-        LedgerTxnType::Withdraw,
-        "withdrawal",
-        &withdrawal_no,
-        WithdrawLegs::Apply,
-        Some(format!("withdrawal-request:{withdrawal_no}")),
-    )
-    .await?;
     let row = order_by_id(conn, id)
         .await?
         .ok_or_else(|| sqlx::Error::Protocol("withdrawal insert did not materialize".into()))?;
@@ -220,17 +200,6 @@ pub async fn decide_tx(
             // UNTRITRIUM_V1 D1(令①):打款 = 平台**对外**结算 —— 申请日用户余额
             // 已回笼对公账户(+X),打款日不再动对公净头寸(守恒律:系统内无增减;
             // 对外支付由平台真实资金承担,属账本 PSP_CLEARING 腿的对外语义)。
-            post_withdraw_legs(
-                conn,
-                &current.user_id,
-                current.amount_micros,
-                LedgerTxnType::Withdraw,
-                "withdrawal_payout",
-                &current.withdrawal_no,
-                WithdrawLegs::Payout,
-                Some(format!("withdrawal-payout:{}", current.withdrawal_no)),
-            )
-            .await?;
         }
         WithdrawalDecision::Rejected { reason } => {
             // 驳回回滚：余额加回 + kind='adjust' 流水；账本反向两腿
@@ -249,97 +218,12 @@ pub async fn decide_tx(
                     "withdrawal refund would overdraw".into(),
                 ));
             }
-            post_withdraw_legs(
-                conn,
-                &current.user_id,
-                current.amount_micros,
-                LedgerTxnType::Withdraw,
-                "withdrawal_reject",
-                &current.withdrawal_no,
-                WithdrawLegs::Reject,
-                Some(format!("withdrawal-reject:{}", current.withdrawal_no)),
-            )
-            .await?;
         }
     }
     let row = order_by_id(conn, order_id)
         .await?
         .ok_or_else(|| sqlx::Error::Protocol("withdrawal decide vanished".into()))?;
     Ok(DecideOutcome::Decided(Box::new(row)))
-}
-
-/// 提现记账腿形态（借贷方向单源，调用点不得各写各的）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WithdrawLegs {
-    /// 申请：借 USER_WALLET（用户余额负债↓）/ 贷 PLATFORM_WITHDRAW_PAYABLE（应付款负债↑）
-    Apply,
-    /// 打款：借 PLATFORM_WITHDRAW_PAYABLE（清结）/ 贷 PSP_CLEARING（资金出）
-    Payout,
-    /// 驳回：借 PLATFORM_WITHDRAW_PAYABLE（清结）/ 贷 USER_WALLET（余额回滚）
-    Reject,
-}
-
-/// 单手两腿记账（腿向由 [`WithdrawLegs`] 单源给出）。
-#[allow(clippy::too_many_arguments)]
-async fn post_withdraw_legs(
-    conn: &mut SqliteConnection,
-    user_id: &str,
-    amount_micros: i64,
-    txn_type: LedgerTxnType,
-    ref_type: &str,
-    ref_id: &str,
-    legs: WithdrawLegs,
-    idempotency_key: Option<String>,
-) -> Result<(), sqlx::Error> {
-    ledger_account::ensure_user_accounts_tx(conn, user_id)
-        .await
-        .map_err(ledger_sqlx)?;
-    let payable =
-        ledger_account::ensure_account_tx(conn, &platform_spec("PLATFORM_WITHDRAW_PAYABLE"))
-            .await
-            .map_err(ledger_sqlx)?;
-    let wallet = ledger_account::account_by_code_tx(
-        conn,
-        "USER_WALLET",
-        ledger_types::OwnerKind::User,
-        Some(user_id),
-        "usd",
-    )
-    .await
-    .map_err(ledger_sqlx)?
-    .ok_or_else(|| sqlx::Error::Protocol("USER_WALLET account missing".into()))?;
-    let (debit, credit) = match legs {
-        WithdrawLegs::Apply => (wallet.id, payable.id),
-        WithdrawLegs::Payout => {
-            let psp = ledger_account::ensure_account_tx(conn, &platform_spec("PSP_CLEARING"))
-                .await
-                .map_err(ledger_sqlx)?;
-            (payable.id, psp.id)
-        }
-        WithdrawLegs::Reject => (payable.id, wallet.id),
-    };
-    let txn = ledger_types::NewTransaction::two_legs(
-        format!("{ref_type}:{ref_id}:{}", uuid::Uuid::now_v7().simple()),
-        txn_type,
-        ref_type,
-        ref_id,
-        debit,
-        credit,
-        amount_micros,
-        idempotency_key,
-    );
-    ledger_post::post_transaction_tx(conn, txn)
-        .await
-        .map_err(ledger_sqlx)?;
-    Ok(())
-}
-
-/// 平台账户规格（单源 = ledger::account::platform_specs，按代码取）。
-fn platform_spec(code: &str) -> ledger_types::AccountSpec<'static> {
-    hermes_router_ledger::account::platform_specs()
-        .into_iter()
-        .find(|s| s.code == code)
-        .unwrap_or_else(|| panic!("platform account {code} not declared"))
 }
 
 async fn order_by_id(
@@ -490,23 +374,10 @@ mod tests {
     }
 
     async fn topup(pool: &SqlitePool, user: &str, micros: i64, now: TimeStamp) {
-        // 充值走「钱包 + 账本双写」真实形态(contra = PLATFORM_EQUITY),
-        // 否则无账本背书时提现腿会撞负余额政策(测试自证面必须同生产链)。
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let row = crate::wallet::adjust_with_ledger_tx(
-            &mut tx,
-            user,
-            micros,
-            "topup",
-            "seed",
-            None,
-            LedgerTxnType::Topup,
-            "wallet_adjust",
-            "PLATFORM_EQUITY",
-            now,
-        )
-        .await
-        .unwrap();
+        let row = crate::wallet::adjust_tx(&mut tx, user, micros, "topup", "seed", None, now)
+            .await
+            .unwrap();
         assert!(row.is_some());
         tx.commit().await.unwrap();
     }
@@ -609,32 +480,12 @@ mod tests {
         assert!(matches!(again, DecideOutcome::AlreadyDecided { .. }));
         tx.rollback().await.unwrap();
 
-        // 账本：两条 withdraw 交易 + 试算平衡；PSP 余额 = 出金
-        let (txn_count,): (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM ledger_transactions WHERE txn_type = 'withdraw'")
+        let entries: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM wallet_transactions WHERE kind = 'withdraw'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(txn_count, 2, "申请 + 打款两笔账本交易");
-        let trial = hermes_router_ledger::account::trial_balance(&pool)
-            .await
-            .unwrap();
-        assert_eq!(trial.difference_micros, 0, "账本恒平衡");
-        let psp = hermes_router_ledger::account::account_by_code(
-            &pool,
-            "PSP_CLEARING",
-            ledger_types::OwnerKind::Platform,
-            None,
-            "usd",
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let psp_balance = hermes_router_ledger::account::balance(&pool, psp.id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(psp_balance.balance_micros, -4_000_000, "出金 = PSP 减少");
+        assert_eq!(entries, 1, "申请只产生一条 withdraw 流水");
     }
 
     #[tokio::test]

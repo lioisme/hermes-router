@@ -77,9 +77,6 @@ mod boot_facts_tests {
 #[derive(Clone)]
 pub struct PlatformState {
     pub pool: sqlx::SqlitePool,
-    /// UNQUADTRIHEXIUM_V1 T1(WO-148):维护面独立只读连接池(单连接)—— 对账族
-    /// 扫描与请求面(/ready/业务写)物理隔离,长扫描不再饿死全站(2026-11-24 事故根修)。
-    pub maintenance_pool: sqlx::SqlitePool,
     pub config: Config,
     /// 启动期装配事实(bootstrap 回填;/ready 出参只读)。
     pub boot: BootFacts,

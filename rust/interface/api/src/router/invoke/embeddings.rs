@@ -548,6 +548,7 @@ impl ModelInvoker {
                                     // MOSCOVIUM_V1 D2(令①):撮合轨迹随行(收站取回)。
                                     video_task: None,
                                     matches: live_trail,
+                                    upstream_path: None,
                                     created_at: hermes_core_primitives::time::now_epoch(),
                                 })
                                 .await
@@ -652,7 +653,8 @@ impl ModelInvoker {
                                     rule_id: rule_hit,
                                     detail: Some(win.to_string()),
                                     elapsed_ms: Some(start.elapsed().as_millis() as i64),
-                                });
+                                })
+                                .await;
                             }
                             last_leg = Some(leg);
                             last_err = Some(ge);

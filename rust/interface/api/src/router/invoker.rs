@@ -548,6 +548,16 @@ impl ModelInvoker {
         self.leg_health.snapshot()
     }
 
+    /// 人工解除单个凭据的瞬态熔断状态（仅内存，无持久化/后台）。
+    pub fn reset_credential_health(&self, credential_id: i64) -> bool {
+        self.leg_health.reset_credential(credential_id)
+    }
+
+    /// 人工解除渠道级瞬态熔断与错误率窗（仅内存，无持久化/后台）。
+    pub fn reset_channel_health(&self, channel_id: i64) -> bool {
+        self.leg_health.reset_channel(channel_id)
+    }
+
     /// 当前仍处于短 TTL 繁忙的上游模型集合（顺带清理过期项）。
     pub(crate) fn busy_models(&self, now: i64) -> std::collections::HashSet<i64> {
         let mut busy = self.busy_models.lock();
@@ -775,17 +785,6 @@ mod tests {
             ) -> Result<crate::router::billing_gate::BalanceGate, sqlx::Error> {
                 sqlx::query(self.query).execute(&self.pool).await?;
                 unreachable!("the test query must fail")
-            }
-
-            async fn place_hold(
-                &self,
-                _: &str,
-                _: &str,
-                _: i64,
-                _: i64,
-                _: hermes_core_data::TimeStamp,
-            ) -> Result<crate::router::billing_gate::HoldGate, sqlx::Error> {
-                unreachable!("check_balance must fail first")
             }
         }
 

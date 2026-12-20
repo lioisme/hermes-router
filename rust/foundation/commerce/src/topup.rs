@@ -21,7 +21,6 @@
 //! 防腐层);`user_id` 为不透明串(J-1,存在性由调用方保证)。
 
 use hermes_core_data::TimeStamp;
-use hermes_router_ledger::{account as ledger_account, post as ledger_post, types as ledger_types};
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
 
 use crate::wallet;
@@ -829,77 +828,6 @@ pub async fn settle_in_tx(
     } else {
         None
     };
-    // ②′ PLUTONIUM_V1 D2：同一事务落复式充值交易（PSP_CLEARING → USER_WALLET）。
-    ledger_account::ensure_user_accounts_tx(conn, &row.user_id)
-        .await
-        .map_err(|e| SettleError::Db(sqlx::Error::Protocol(e.to_string())))?;
-    let psp = ledger_account::account_by_code_tx(
-        conn,
-        "PSP_CLEARING",
-        ledger_types::OwnerKind::Platform,
-        None,
-        "usd",
-    )
-    .await
-    .map_err(|e| SettleError::Db(sqlx::Error::Protocol(e.to_string())))?
-    .ok_or(SettleError::Db(sqlx::Error::Protocol(
-        "PSP_CLEARING missing".into(),
-    )))?;
-    let wallet_acc = ledger_account::account_by_code_tx(
-        conn,
-        "USER_WALLET",
-        ledger_types::OwnerKind::User,
-        Some(&row.user_id),
-        "usd",
-    )
-    .await
-    .map_err(|e| SettleError::Db(sqlx::Error::Protocol(e.to_string())))?
-    .ok_or(SettleError::Db(sqlx::Error::Protocol(
-        "USER_WALLET missing".into(),
-    )))?;
-    if wallet_credit > 0 {
-        let topup_txn = ledger_types::NewTransaction::two_legs(
-            format!("topup:{}", row.topup_no),
-            ledger_types::TxnType::Topup,
-            "topup",
-            row.topup_no.clone(),
-            psp.id,
-            wallet_acc.id,
-            wallet_credit,
-            Some(format!("topup:{}", row.topup_no)),
-        );
-        ledger_post::post_transaction_tx(conn, topup_txn)
-            .await
-            .map_err(|e| SettleError::Db(sqlx::Error::Protocol(e.to_string())))?;
-    }
-    if cleared > 0 {
-        // RT-C4 清账分录:借 PSP_CLEARING / 贷 PLATFORM_RECEIVABLE(冲抵额)
-        let recv = ledger_account::account_by_code_tx(
-            conn,
-            "PLATFORM_RECEIVABLE",
-            ledger_types::OwnerKind::Platform,
-            None,
-            "usd",
-        )
-        .await
-        .map_err(|e| SettleError::Db(sqlx::Error::Protocol(e.to_string())))?
-        .ok_or(SettleError::Db(sqlx::Error::Protocol(
-            "PLATFORM_RECEIVABLE missing".into(),
-        )))?;
-        let clear_txn = ledger_types::NewTransaction::two_legs(
-            format!("receivable:{}", row.topup_no),
-            ledger_types::TxnType::Adjustment,
-            "receivable",
-            row.topup_no.clone(),
-            psp.id,
-            recv.id,
-            cleared,
-            Some(format!("receivable:{}", row.topup_no)),
-        );
-        ledger_post::post_transaction_tx(conn, clear_txn)
-            .await
-            .map_err(|e| SettleError::Db(sqlx::Error::Protocol(e.to_string())))?;
-    }
     // ③ 单落 settled(钱到这里已安全;此后只做权益半区)
     let topup_id = row.id;
     sqlx::query(

@@ -268,11 +268,12 @@ async function confirmLink(): Promise<void> {
                     v-if="!row.linked"
                     variant="ghost"
                     size="sm"
+                    class="max-w-full min-w-0"
                     data-testid="oauth-bind"
                     :disabled="oauth.busy.value !== null || !row.enabled"
                     @click="bind(row.id)"
                   >
-                    {{ t('oauth.bind', { provider: oauth.label(row.id) }) }}
+                    <span class="truncate">{{ t('oauth.bind', { provider: oauth.label(row.id) }) }}</span>
                   </Button>
                   <Button
                     v-else-if="oauth.unbindEnabled.value"

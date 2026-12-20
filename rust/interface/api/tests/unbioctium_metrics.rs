@@ -97,30 +97,23 @@ fn spec(direction: Direction) -> UsageSpec {
 #[tokio::test]
 async fn finalize_trigger_counts_protection_once_and_ignores_production() {
     let (pool, _dir) = setup_db().await;
-    for (index, (name, kind, code)) in [
+    for (name, kind, code) in [
         ("capacity", "consumption", "provider_capacity_exhausted"),
         ("cooling", "consumption", "provider_credential_cooling"),
         ("internal", "consumption", "internal_error"),
         ("production", "production", "provider_capacity_exhausted"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        insert(&pool, name, kind, None, None, None, None).await;
-        let n: i64 =
-            sqlx::query_scalar("SELECT COALESCE(SUM(calls), 0) FROM usage_call_rollup_hourly")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(n, index as i64, "pending rows must not enter rollup");
-        sqlx::query("UPDATE call_logs SET phase = NULL, status = 0, finished_at = ?, error_source = 'platform', error_code = ? WHERE request_id = ?")
-            .bind(TS).bind(code).bind(name).execute(&pool).await.unwrap();
-        // A no-op terminal update cannot increment finalize twice.
-        sqlx::query("UPDATE call_logs SET status = status WHERE request_id = ?")
-            .bind(name)
-            .execute(&pool)
-            .await
-            .unwrap();
+    ] {
+        // 终态事实一次写入：不再存在 pending→terminal 的 UPDATE 路径。
+        insert(
+            &pool,
+            name,
+            kind,
+            Some(0),
+            Some("platform"),
+            Some(code),
+            None,
+        )
+        .await;
     }
     // WO-155 T3:调用度量轨只含事实行 ⇒ 不再需要类型谓词。
     let measures: (i64, i64, i64, i64, i64) = sqlx::query_as(
@@ -150,9 +143,6 @@ async fn finalize_trigger_counts_protection_once_and_ignores_production() {
     .await;
     let before = snapshot(&pool, "usage_call_rollup_hourly").await;
     assert_eq!(before[0]["protection_rejected_calls"], 3);
-    hermes_router_usage_sqlite::call_logs::rebuild_rollup(&pool)
-        .await
-        .unwrap();
     assert_eq!(snapshot(&pool, "usage_call_rollup_hourly").await, before);
 }
 

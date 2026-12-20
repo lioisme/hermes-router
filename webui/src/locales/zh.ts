@@ -1000,13 +1000,13 @@ view: '查看密钥',
     topupEnabledLabel: '启用在线充值入口',
     withdrawEnabledLabel: '启用提现入口',
 
+
     // UNTRIHEXIUM_V1 令⑪:调用资金冻结
 
     holdEnabledLabel: '调用资金冻结',
 
 
     holdTtlLabel: '冻结存活上限(秒)',
-
       orderTtl: '充值单有效期（秒）',
       maxPendingLabel: '同时在途支付单上限',
       createRpmLabel: '建单频率（次/分）',
@@ -1362,7 +1362,7 @@ view: '查看密钥',
     title: '数据维护',
     subtitle: '备份整库快照或从备份恢复(重启服务后生效)',
     masterKeyWarning: '备份不包含主密钥(channel_secret)。跨实例恢复前必须迁移主密钥文件,否则提供商上游凭证与用户 API 密钥将无法解密。',
-    pendingRestart: '已暂存恢复数据:重启服务后自动生效。',
+    pendingRestart: '已暂存恢复数据:请停止服务并离线执行 `hermes-router restore`。',
     backupAction: '备份并下载',
     backupDone: '备份已开始下载',
     restoreAction: '上传恢复',
@@ -2064,6 +2064,7 @@ view: '查看密钥',
   errCodes: {
     invalid_reward_config: "奖励任务配置无效",
     oauth_binding_reauth_required: "GitHub 授权已失效或缺失，请重新授权",
+    oauth_binding_token_store_failed: "账号绑定保存失败，请重试",
     oauth_profile_refresh_failed: "第三方资料刷新失败，请重试",
     reward_daily_limit_reached: "今日领取次数已达上限",
     legal_not_enabled: "该法律页面尚未启用",

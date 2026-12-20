@@ -8,327 +8,36 @@
 use hermes_core_data::TimeStamp;
 use sqlx::SqliteConnection;
 
-/// 单码未核销备付(启停/删除时的冻结↔回笼口径;`active_only` = 仅计活跃码。
-/// 码不存在 = 0。调用方须按**计量时点的目标态**传参:停用前按活跃计量、
-/// 重启后按活跃计量)。
-async fn post_platform_two_legs(
-    conn: &mut SqliteConnection,
-    debit_code: &str,
-    credit_code: &str,
-    amount_micros: i64,
-    ref_kind: &str,
-    ref_id: &str,
-) -> Result<(), sqlx::Error> {
-    use hermes_router_ledger::{
-        account as ledger_account, post as ledger_post, types as ledger_types,
-    };
-    let missing =
-        |c: &str| sqlx::Error::Protocol(format!("platform account {c} missing (escrow legs)"));
-    let debit = ledger_account::account_by_code_tx(
-        conn,
-        debit_code,
-        ledger_types::OwnerKind::Platform,
-        None,
-        "usd",
-    )
-    .await
-    .map_err(crate::wallet::ledger_sqlx)?
-    .ok_or_else(|| missing(debit_code))?;
-    let credit = ledger_account::account_by_code_tx(
-        conn,
-        credit_code,
-        ledger_types::OwnerKind::Platform,
-        None,
-        "usd",
-    )
-    .await
-    .map_err(crate::wallet::ledger_sqlx)?
-    .ok_or_else(|| missing(credit_code))?;
-    let txn = ledger_types::NewTransaction::two_legs(
-        format!(
-            "escrow:{ref_kind}:{ref_id}:{}",
-            uuid::Uuid::now_v7().simple()
-        ),
-        ledger_types::TxnType::Adjustment,
-        ref_kind,
-        ref_id,
-        debit.id,
-        credit.id,
-        amount_micros,
-        None,
-    );
-    ledger_post::post_transaction_tx(conn, txn)
-        .await
-        .map(|_| ())
-        .map_err(crate::wallet::ledger_sqlx)
-}
-
-/// 铸造备付冻结(批量;守恒律要求平台账户出账,无备付即拒绝铸造)。
-/// 双层同事务:对公净头寸镜像(escrow 负流水)+ 复式腿(借 PLATFORM_EQUITY /
-/// 贷 PLATFORM_REDEEM_ESCROW)。越透支下限 = Err(调用方整体回滚,端点层映射 422)。
+/// 礼品码不再冻结平台会计备付；预算上限由批次/平台限额在创建与核销时直接校验。
 pub async fn freeze_escrow_tx(
-    conn: &mut SqliteConnection,
-    total_micros: i64,
+    _conn: &mut SqliteConnection,
+    _total_micros: i64,
     _now: TimeStamp,
 ) -> Result<(), sqlx::Error> {
-    let ref_id = uuid::Uuid::now_v7().simple().to_string();
-    post_platform_two_legs(
-        conn,
-        "PLATFORM_EQUITY",
-        "PLATFORM_REDEEM_ESCROW",
-        total_micros,
-        "redeem_batch",
-        &ref_id,
-    )
-    .await
+    Ok(())
 }
 
-/// 单码备付重新冻结(停用码重新启用时;越下限 = 整体回滚拒绝启用)。
-/// 备付回笼(停用/删除有效码时,未核销余量退回平台账户;正向,守卫恒过)。
-/// 复式腿与冻结反向(借 PLATFORM_REDEEM_ESCROW / 贷 PLATFORM_EQUITY)。
+/// 停用/删除/重新启用不再做复式记账搬运；有效码与预算直接由码表派生。
 pub async fn release_escrow_tx(
-    conn: &mut SqliteConnection,
-    code_id: i64,
-    amount_micros: i64,
+    _conn: &mut SqliteConnection,
+    _code_id: i64,
+    _amount_micros: i64,
     _now: TimeStamp,
 ) -> Result<(), sqlx::Error> {
-    post_platform_two_legs(
-        conn,
-        "PLATFORM_REDEEM_ESCROW",
-        "PLATFORM_EQUITY",
-        amount_micros,
-        "redeem_code",
-        &code_id.to_string(),
-    )
-    .await
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    //! 备付域内锁定:铸造/核销/停用/删除/结算/提现后,平台余额与未核销备付
-    //! 逐项对得上(不再依赖全站守恒基线)。
-    use super::{freeze_escrow_tx, release_escrow_tx};
-    use crate::tests_support::test_pool;
-    use crate::wallet;
-    use hermes_core_data::TimeStamp;
+    use super::*;
 
-    fn ts(e: i64) -> TimeStamp {
-        TimeStamp(e)
-    }
-
-    async fn seed_user(pool: &sqlx::SqlitePool, name: &str) -> String {
-        let id = hermes_router_account::store::new_user_id();
-        hermes_router_account::store::register(pool, &id, name, None, "x")
+    #[tokio::test]
+    async fn escrow_hooks_are_noops() {
+        let (pool, _dir) = crate::tests_support::test_pool().await;
+        let mut conn = pool.acquire().await.unwrap();
+        freeze_escrow_tx(&mut conn, 10, TimeStamp(1)).await.unwrap();
+        release_escrow_tx(&mut conn, 1, 10, TimeStamp(2))
             .await
             .unwrap();
-        id
-    }
-
-    /// 备付科目余额 = 复式账本唯一事实(平台无独立钱包)。
-    async fn escrow_ledger_balance(pool: &sqlx::SqlitePool) -> i64 {
-        sqlx::query_scalar(
-            "SELECT COALESCE(b.balance_micros, 0) FROM ledger_accounts a \
-             LEFT JOIN ledger_balances b ON b.account_id = a.id \
-             WHERE a.code = 'PLATFORM_REDEEM_ESCROW' AND a.owner_kind = 'platform'",
-        )
-        .fetch_one(pool)
-        .await
-        .unwrap()
-    }
-
-    /// 配对式入账(等价管理调账:用户 +X,账本 USER_WALLET 腿 + 权益对手腿)。
-    async fn fund_paired(pool: &sqlx::SqlitePool, user: &str, amount: i64, now: TimeStamp) {
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        wallet::adjust_with_ledger_tx(
-            &mut tx,
-            user,
-            amount,
-            "topup",
-            "seed",
-            None,
-            wallet::LedgerTxnType::Adjustment,
-            "wallet_adjust",
-            "PLATFORM_EQUITY",
-            now,
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        tx.commit().await.unwrap();
-    }
-
-    fn req<'a>(
-        consumer: &'a str,
-        producer: &'a str,
-        rid: &'a str,
-        chargeable: i64,
-        producer_receivable: i64,
-        payer: wallet::Payer,
-    ) -> wallet::SettlementRequest<'a> {
-        wallet::SettlementRequest {
-            user_id: consumer,
-            request_id: rid,
-            chargeable_micros: chargeable,
-            payer,
-            payee: wallet::Payee::Producer,
-            producer_user_id: Some(producer),
-            producer_receivable_micros: producer_receivable,
-            platform_covered_micros: 0,
-            now: ts(30),
-        }
-    }
-
-    #[tokio::test]
-    async fn escrow_freeze_and_release_move_the_ledger() {
-        let (pool, _dir) = test_pool().await;
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        freeze_escrow_tx(&mut tx, 6_000, ts(10)).await.unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(
-            escrow_ledger_balance(&pool).await,
-            6_000,
-            "mint freezes escrow"
-        );
-
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        release_escrow_tx(&mut tx, 1, 6_000, ts(20)).await.unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(
-            escrow_ledger_balance(&pool).await,
-            0,
-            "release returns the escrow"
-        );
-    }
-
-    #[tokio::test]
-    async fn settlement_gross_pairing_conserves() {
-        let (pool, _dir) = test_pool().await;
-        let consumer = seed_user(&pool, "cons-c").await;
-        let producer = seed_user(&pool, "cons-p").await;
-        fund_paired(&pool, &consumer, 1_000, ts(5)).await;
-
-        // 足额:实收 +700 与生产者分成 −300 两笔 gross 配对
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let out = wallet::settle_usage_tx(
-            &mut tx,
-            req(&consumer, &producer, "r1", 700, 300, wallet::Payer::User),
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(out.charged_micros, 700);
-        assert_eq!(out.producer_received_micros, 300);
-
-        // 欠额:余额只剩 300,应付 10_000 → 实收 300、欠额 9_700 不进平台净头寸
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let out = wallet::settle_usage_tx(
-            &mut tx,
-            req(&consumer, &producer, "r2", 10_000, 500, wallet::Payer::User),
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(out.charged_micros, 300);
-        assert_eq!(out.unbilled_micros, 9_700);
-
-        // 平台代付(free/test):生产者 +500 ⇄ 平台 −500(刚性,无条件)
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let out = wallet::settle_usage_tx(
-            &mut tx,
-            req(&consumer, &producer, "r3", 0, 500, wallet::Payer::Platform),
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(out.subsidy_micros, 500);
-    }
-
-    #[tokio::test]
-    async fn reward_covered_settlement_conserves() {
-        let (pool, _dir) = test_pool().await;
-        let consumer = seed_user(&pool, "cons-rw-c").await;
-        let producer = seed_user(&pool, "cons-rw-p").await;
-        fund_paired(&pool, &consumer, 1_000, ts(5)).await;
-
-        // 奖励额度卡部分覆盖:应付 700,平台承担 400,用户实扣 300
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let out = wallet::settle_usage_tx(
-            &mut tx,
-            wallet::SettlementRequest {
-                user_id: &consumer,
-                request_id: "rw-1",
-                chargeable_micros: 700,
-                payer: wallet::Payer::User,
-                payee: wallet::Payee::Producer,
-                producer_user_id: Some(&producer),
-                producer_receivable_micros: 300,
-                platform_covered_micros: 400,
-                now: ts(30),
-            },
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(out.charged_micros, 300);
-        assert_eq!(out.covered_micros, 400);
-        assert_eq!(out.unbilled_micros, 0);
-    }
-
-    #[tokio::test]
-    async fn withdrawal_lifecycle_conserves() {
-        let (pool, _dir) = test_pool().await;
-        let u = seed_user(&pool, "cons-w").await;
-        // decided_by 有 FK ⇒ 打款人必须是真实用户行
-        let admin = seed_user(&pool, "cons-admin").await;
-        fund_paired(&pool, &u, 5_000, ts(5)).await;
-
-        // 申请:用户 −2000 ⇄ 平台 +2000(回笼)
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let out = crate::withdrawal::request_tx(&mut tx, &u, 2_000, ts(10))
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        let order = match out {
-            crate::withdrawal::RequestOutcome::Created(o) => o,
-            other => panic!("expected created, got {other:?}"),
-        };
-
-        // 打款:对外结算,系统内不再动(申请日已回笼)
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        crate::withdrawal::decide_tx(
-            &mut tx,
-            order.id,
-            &admin,
-            crate::withdrawal::WithdrawalDecision::Paid {
-                psp_ref: Some("psp-1"),
-            },
-            ts(20),
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-
-        // 第二笔:申请 → 驳回(反向配对,余额退回)
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let out = crate::withdrawal::request_tx(&mut tx, &u, 1_000, ts(30))
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        let order2 = match out {
-            crate::withdrawal::RequestOutcome::Created(o) => o,
-            other => panic!("expected created, got {other:?}"),
-        };
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        crate::withdrawal::decide_tx(
-            &mut tx,
-            order2.id,
-            &admin,
-            crate::withdrawal::WithdrawalDecision::Rejected { reason: "bad bank" },
-            ts(40),
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(wallet::balance(&pool, &u).await.unwrap(), 3_000);
     }
 }

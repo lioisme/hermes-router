@@ -71,10 +71,10 @@ paths redirect to the current route.
 - **Status is a control, not a label.** Row-level enable/disable uses the shared
   `StatusSwitchCell`; marketing rows call the batch endpoint for gifts, tasks or
   activities with a single id. Read-only state is reserved for immutable facts.
-- **Health is explicit.** Credential and route rows show the effective
-  `active/cooling/open/retired` state with a reason/cooldown tooltip. Cooling or
-  open entities expose a reset action for administrators; retired requires a
-  validated re-enable.
+- **Availability is a switch.** Credential rows show the durable enabled state,
+  recent failure evidence from call records, and runtime cooling/open state for
+  the current instance. The badge is reset on restart or via the reset action;
+  enabling a credential validates it first.
 - **Lists expose the identity first.** Marketing tables show the human title
   first and the generated code second; task and gift chips render every linked
   entry, with a detail dialog for descriptions, progress and expiry.

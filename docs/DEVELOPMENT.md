@@ -65,18 +65,12 @@ and produce misleading failures.
 ## Database schema
 
 - The only schema source is `rust/db/schema_baseline.sql`; `SCHEMA_GENERATION`
-  in `rust/interface/api/src/db_init.rs` is `34`.
-- An empty database is created from the baseline. An existing database is
-  upgraded with `hermes-router migrate`, which applies generation upgrades in
-  order: 30→31 (promotion tables: gifts, tasks, activities, gift codes, gift
-  issues), 31→32 (`user_sessions`, replacing `used_refresh_jti`), 32→33
-  (archive run `checksum` / `companion_path` metadata) and 33→34 (activities and
-  code batches link many gifts; one issue per claim and gift).
-- `schema_migrations` is the migration ledger: one baseline fingerprint row plus
-  one checksum row per generation step (and its idempotent repair segment). The
-  startup guard verifies the recorded checksums when the ledger exists; a
-  database without a ledger is a pre-ledger install, adopted by the next
-  `hermes-router migrate`.
+  in `rust/interface/api/src/db_init.rs` is `36`.
+- An empty database is created from the baseline with `hermes-router migrate`.
+  The only supported data upgrade is generation 35→36 (remove hold/outbox/ledger/
+  health storage, add wallet statement anchors). The server startup itself never
+  writes seeds, repairs or migrations.
+- There is no migration ledger; startup validates only `PRAGMA user_version`.
 - The server refuses to start when `PRAGMA user_version` differs from
   `SCHEMA_GENERATION`. Runtime migrations do not exist.
 

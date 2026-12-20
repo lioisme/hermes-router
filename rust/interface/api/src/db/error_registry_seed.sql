@@ -230,7 +230,7 @@ VALUES
     ('theme_not_found', 404, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('too_many_ingress_lines', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('topup_disabled', 403, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
-    ('upstream_catalog_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic+field+status_code', 8, '2026-10-28T00:00:00Z'),
+    ('upstream_catalog_unavailable', NULL, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 1, '2026-10-28T00:00:00Z'),
     ('upstream_envelope_unrecognized', NULL, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 1, '2026-10-28T00:00:00Z'),
     ('upstream_error', NULL, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 2, '2026-10-28T00:00:00Z'),
     ('upstream_billing', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-11-12T00:00:00Z'),
@@ -307,7 +307,6 @@ VALUES
     ('gift_kind_unsupported', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('marketing_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('invalid_config', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
-    ('invalid_condition', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('redeem_expired', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     -- T3(MIGRATION_LEDGER_V1 附带):营销外键引用冲突 = 业务可达 409,非 500。
     ('marketing_ref_conflict', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-14T00:00:00Z')
@@ -364,5 +363,5 @@ INSERT INTO _tmp_error_registry_guard (ok)
 -- 2026-12-13 promotion/session: gift/task/activity/code codes replace the retired
 -- reward item/gate/task/drop and redeem-admin codes ⇒ 298→294。
 -- 2026-12-14 T3(MIGRATION_LEDGER_V1): +marketing_ref_conflict(营销外键引用冲突;409)⇒ 294→295。
-SELECT (SELECT COUNT(*) FROM error_registry) = 295;
+SELECT (SELECT COUNT(*) FROM error_registry) = 294;
 DROP TABLE _tmp_error_registry_guard;

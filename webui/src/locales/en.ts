@@ -991,13 +991,13 @@ intro: 'Backoff formula, tolerance window, half-open probes, same-line retry and
     topupEnabledLabel: 'Enable the top-up entry',
     withdrawEnabledLabel: 'Enable the withdrawal entry',
 
+
     // UNTRIHEXIUM_V1 令⑪:调用资金冻结
 
     holdEnabledLabel: 'Call fund freezing',
 
 
     holdTtlLabel: 'Hold TTL (seconds)',
-
       orderTtl: 'Top-up order lifetime (seconds)',
       maxPendingLabel: 'Max pending orders',
       createRpmLabel: 'Order creation rate (per minute)',
@@ -1336,7 +1336,7 @@ intro: 'Backoff formula, tolerance window, half-open probes, same-line retry and
     title: 'Data Maintenance',
     subtitle: 'Download a full database snapshot or restore from one (applies on service restart)',
     masterKeyWarning: 'Backups do not include the master secret (provider_secret). Migrate the master secret file before restoring on another instance, or credentials will fail to decrypt.',
-    pendingRestart: 'Restore staged: restart the service to apply it.',
+    pendingRestart: 'Restore staged: stop the service and run `hermes-router restore` offline.',
     backupAction: 'Backup and download',
     backupDone: 'Backup download started',
     restoreAction: 'Upload and restore',
@@ -2031,6 +2031,7 @@ intro: 'Backoff formula, tolerance window, half-open probes, same-line retry and
   errCodes: {
     invalid_reward_config: "Invalid reward task configuration",
     oauth_binding_reauth_required: "GitHub authorization is missing or expired; please authorize again",
+    oauth_binding_token_store_failed: "Could not save the account binding. Please try again.",
     oauth_profile_refresh_failed: "Could not refresh the provider profile. Try again.",
     reward_daily_limit_reached: "Daily claim limit reached",
     legal_not_enabled: "This legal page is not enabled",

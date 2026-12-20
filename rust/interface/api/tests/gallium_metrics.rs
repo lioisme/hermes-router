@@ -755,7 +755,7 @@ async fn gallium_sources_endpoint_triage() {
     .unwrap();
 
     // WO-153 令①:分诊面走识别维预聚合 ⇒ 直插夹具先重建(与生产同源)。
-    hermes_router_usage_sqlite::call_logs::rebuild_rollup(&pool)
+    hermes_router_usage_sqlite::call_logs::rebuild_dim_rollup(&pool)
         .await
         .unwrap();
     let (status, body) = req(&state, "GET", "/api/v1/admin/usage/sources", &admin, None).await;

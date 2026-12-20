@@ -173,8 +173,45 @@ async fn credential_health_map(
     std::collections::HashMap<i64, crate::db::provider_credential_health::HealthSnapshot>,
     GatewayError,
 > {
-    let ids: Vec<i64> = rows.iter().map(|row| row.channel_credential_id).collect();
-    Ok(crate::db::provider_credential_health::snapshots(&app.pool, &ids).await?)
+    use crate::db::provider_credential_health::HealthSnapshot;
+    let ids: std::collections::HashSet<i64> =
+        rows.iter().map(|row| row.channel_credential_id).collect();
+    let mut out: std::collections::HashMap<i64, HealthSnapshot> = std::collections::HashMap::new();
+    let now = db::now_epoch().epoch();
+    for leg in app.invoker.leg_health_snapshot() {
+        let Some(cid) = leg.credential_id else {
+            continue;
+        };
+        if !ids.contains(&cid) {
+            continue;
+        }
+        let (state, reason) = match leg.state.as_str() {
+            "open" => ("open", "cooldown"),
+            "half_open" => ("cooling", "half_open"),
+            _ => continue,
+        };
+        let replace = out.get(&cid).is_none_or(|current| {
+            (state == "open" && current.state != "open")
+                || (state == current.state && leg.streak as i64 > current.failure_streak)
+        });
+        if replace {
+            out.insert(
+                cid,
+                HealthSnapshot {
+                    state: state.to_string(),
+                    reason: reason.to_string(),
+                    cooldown_until: (state == "open").then_some(leg.until_epoch),
+                    failure_streak: i64::from(leg.streak),
+                    cooldown_count: 0,
+                    open_count: 0,
+                    last_success_at: None,
+                    last_failure_at: None,
+                    updated_at: now,
+                },
+            );
+        }
+    }
+    Ok(out)
 }
 
 async fn credential_capacity_configs(
@@ -1244,6 +1281,7 @@ async fn validate_my_credential(
     validate_credential_material(&app, instance_id, channel_credential_id).await?;
     provider_credentials::mark_validated(&app.pool, id).await?;
     let now = db::now_epoch();
+    app.invoker.reset_credential_health(channel_credential_id);
     crate::db::provider_credential_health::reset(&app.pool, channel_credential_id, now.epoch())
         .await?;
     Ok(Json(json!({ "valid": true, "validated_at": now })))
@@ -1691,6 +1729,7 @@ async fn admin_validate_credential(
     validate_credential_material(&app, instance_id, channel_credential_id).await?;
     provider_credentials::mark_validated(&app.pool, id).await?;
     let now = db::now_epoch();
+    app.invoker.reset_credential_health(channel_credential_id);
     crate::db::provider_credential_health::reset(&app.pool, channel_credential_id, now.epoch())
         .await?;
     Ok(Json(json!({ "valid": true, "validated_at": now })))
@@ -1710,6 +1749,7 @@ async fn admin_reset_credential_health(
     let (_, channel_credential_id, _) = provider_credentials::resolve_owner(&app.pool, resolved.id)
         .await?
         .ok_or_else(credential_not_found)?;
+    app.invoker.reset_credential_health(channel_credential_id);
     crate::db::provider_credential_health::reset(
         &app.pool,
         channel_credential_id,

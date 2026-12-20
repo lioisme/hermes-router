@@ -45,7 +45,7 @@ impl HttpAuth {
             trusted: Arc::new(RwLock::new(Arc::new(trusted))),
             metrics_token: Arc::new(metrics_token),
             credentials,
-            cache: crate::cache::AuthCache::default(),
+            cache: crate::cache::AuthCache,
         }
     }
 

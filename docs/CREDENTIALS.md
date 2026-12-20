@@ -56,94 +56,16 @@ non-secret metadata.
 
 ## Lifecycle
 
-Provider and channel credentials have one persisted health state:
+Credentials have one durable switch: `is_active`. Disabling is immediate and
+manual; enabling validates the credential first. There is no persisted
+`cooling`/`open` health state, no automatic retirement and no cooldown sweep.
 
-| State | Meaning |
-|---|---|
-| `active` | Serving |
-| `cooling` | Temporarily skipped until `cooldown_until` (TTL); auto-recovers |
-| `open` | Circuit open (TTL), after repeated 429s or billing exhaustion; auto-recovers |
-| `retired` | Permanently skipped until an operator resets/re-validates it |
-
-The health row is the single effective state. Manual disable means `retired`;
-manual enable performs a real validation and resets the row to `active` on
-success. `channel_credentials.is_active` is kept as a compatibility mirror and
-must not create a fifth state.
-
-Batch disable and batch enable use the same state machine as the single-row
-PATCH: disable writes `retired(manual)`, enable validates each credential and
-resets health on success. A batch path must never leave `is_active=0` while the
-health row still says `active` or `cooling`.
-
-### Failure matrix
-
-The classification is semantic, not a binary success/failure flag. The same
-HTTP status can produce different actions depending on the `FailureClass`.
-
-| Upstream signal | Class | Responsible entity | Action |
-|---|---|---|---|
-| 401 / 403 / `invalid_api_key` | Credential | Credential | `retired` (`auth_rejected`) |
-| 402 / `insufficient_quota` / balance exhausted | Billing | Account or credential | `open` (`billing_exhausted`); repeated opens retire |
-| 429 rate limit | Quota | Credential / account | `cooling`; `Retry-After` is honored; repeated cooling escalates to `open` |
-| 404 / 400 model missing or unsupported | ModelUnavailable | Route (platform model ↔ upstream model) | `virtual_model_route_health` cooling; the credential and channel are untouched |
-| 408 / 504 / 524 / transport | Transport | Endpoint | Endpoint-level circuit (process-local) |
-| 500 / 502 / 503 / 529 / overloaded | UpstreamServerError / Capacity | Channel or endpoint | Channel/endpoint-level circuit; the credential is untouched |
-| 400 / 413 / 415 / 422 / unsupported parameter | InvalidPayload / UnsupportedParam | Client request | No health write; the error is returned to the caller |
-| 2xx empty body | — | — | Rematch; no health write |
-| 3xx / unreadable envelope / parse | Parse / EnvelopeUnrecognized | Endpoint | Endpoint-level circuit |
-
-A successful call is also a health check: it resets `failure_streak`,
-`cooldown_count` and `state` to `active` for the credential/model. Steady-state
-successes are throttled so the hot path does not write the health table on every
-call. The same success writes `provider_credentials.validated_at` (second
-granularity, monotonic), so `validated_at` means **the last successful call**,
-not merely the last manual test. Explicit validation and enable-through-validate
-also count. The marketing `credential_verified` task passes for a submitted
-credential once `validated_at` is set.
-
-### Cooling and escalation
-
-- Cooling growth is linear by default: `N`, `2N`, `3N`, … until the configured
-  `resilience_max_cooldowns` (default 5) is reached. The next episode becomes
-  `open` instead of another cooling.
-- Repeated `open` episodes retire the entity. A success or explicit reset
-  clears both counters.
-- `resilience_backoff_growth = exponential` keeps the legacy `N, 2N, 4N, …`
-  behavior.
-- Duration = `max(cooldown_floor_secs, Retry-After) × count`, capped by
-  `resilience_backoff_cap_secs`; `open` uses the same ladder at the
-  `max_cooldowns` step.
-- Cooling/open expiry is evaluated on read; a maintenance sweep also
-  normalizes expired rows to `active` while preserving the counters.
-- `retired` is never auto-recovered. An operator must validate and re-enable
-  the credential (or reset the route) explicitly.
-
-### Validation on submit and enable
-
-- Submitting a provider credential performs a real `driver.validate` call before
-  the row is stored.
-- Enabling a credential (`PATCH is_active=true`) also performs a real
-  `driver.validate`; a failure returns 422 `credential_validation_failed` and
-  the credential stays disabled.
-- The validation endpoint (`POST .../validate`) resets the health counters on
-  success. This is one of the explicit recovery paths for a disabled
-  credential.
-- Any successful upstream call also records `validated_at`; a manual test is not
-  required for the marketing `credential_verified` task to pass.
-- Batch enable validates each target with bounded concurrency and reports
-  per-item results; failed items stay disabled.
-
-### Fail-closed rule
-
-When a channel has credential rows but every row is disabled, the gateway
-returns 503 `credential_unavailable`. It never treats the empty candidate set as
-an anonymous channel. If every remaining candidate is merely cooling, the
-gateway keeps the documented fail-open behavior and attempts one of them.
-
-Upstream account blocks (`upstream_account_blocks`) add an account-level
-disable window for shared upstream accounts. They are persisted separately and
-survive restarts.
-
+On an upstream failure, the current request classifies the failure and fails
+over to the next candidate when the responsibility rule allows it. A success
+resets nothing across requests. Administrators can inspect recent failures by
+querying immutable call records and validation evidence; a credential is never
+auto-retired from a transient failure. Account blocks are explicit rows with an
+optional deadline, checked on read.
 
 ## Permissions
 

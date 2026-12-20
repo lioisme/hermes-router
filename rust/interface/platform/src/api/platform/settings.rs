@@ -135,9 +135,9 @@ async fn settings_payload(app: &PlatformState) -> Result<Value, GatewayError> {
     let price_sync_interval_hours = db::settings::price_sync_interval_hours(&app.pool).await?;
     let catalog_auto_sync_enabled = db::settings::catalog_auto_sync_enabled(&app.pool).await?;
     let catalog_sync_interval_hours = db::settings::catalog_sync_interval_hours(&app.pool).await?;
-    // UNTRIHEXIUM_V1(134次令⑪):调用资金冻结启停 + TTL 预取(字面量外插入,同 YT-12 律)
     let wallet_hold_enabled = db::settings::wallet_hold_enabled(&app.pool).await?;
     let wallet_hold_ttl_secs = db::settings::wallet_hold_ttl_secs(&app.pool).await?;
+    // UNTRIHEXIUM_V1(134次令⑪):调用资金冻结启停 + TTL 预取(字面量外插入,同 YT-12 律)
     // FERRUM_V1(INV-2 补面):错误率熔断三键预取(同上宏递归上限法)
     let resilience_error_rate_window_secs =
         db::settings::resilience_error_rate_window_secs(&app.pool).await?;
@@ -296,10 +296,6 @@ async fn settings_payload(app: &PlatformState) -> Result<Value, GatewayError> {
         }
     });
     if let Some(settings) = payload.get_mut("settings").and_then(Value::as_object_mut) {
-        // POLONIUM_V1 D8e(第七十二次业主令⑥;ADR-PO-06):预扣四键
-        // (`wallet_hold_enabled` / `_ttl_secs` / `_default_completion_tokens` /
-        // `_prompt_bound_tokens`)随预扣制整链退役 —— 管理面出参与 PUT 字段一并删除
-        // (读取器已无,键行由迁移 2014 清算)。
         // HYDRARGYUM_V1 D4(令① / 审计 L-12/L-16):读侧容量硬顶三键出参(原为代码常量)。
         // 同 YT-12/D1 律:新增键走字面量之外的插入路径(免动 `json!` 递归旋钮)。
         for (key, value) in [
@@ -308,9 +304,8 @@ async fn settings_payload(app: &PlatformState) -> Result<Value, GatewayError> {
                 analytics_hour_max_window_secs,
             ),
             (db::settings::KEY_CATALOG_WINDOW_HOURS, catalog_window_hours),
-            (db::settings::KEY_INGRESS_LINES_MAX, ingress_lines_max),
-            // UNTRIHEXIUM_V1(134次令⑪):冻结 TTL(数值键,域 = GATEWAY_NUMERIC_BOUNDS)
             (db::settings::KEY_WALLET_HOLD_TTL_SECS, wallet_hold_ttl_secs),
+            (db::settings::KEY_INGRESS_LINES_MAX, ingress_lines_max),
             // IODINE_V1 D1(令①):Uptime 窗口
             (db::settings::KEY_UPTIME_WINDOW_DAYS, uptime_window_days),
             (
@@ -360,7 +355,6 @@ async fn settings_payload(app: &PlatformState) -> Result<Value, GatewayError> {
             db::settings::KEY_CATALOG_AUTO_SYNC_ENABLED.to_string(),
             json!(catalog_auto_sync_enabled),
         );
-        // UNTRIHEXIUM_V1(134次令⑪):调用资金冻结启停(布尔,同字面量外插入律)
         settings.insert(
             db::settings::KEY_WALLET_HOLD_ENABLED.to_string(),
             json!(wallet_hold_enabled),
@@ -508,7 +502,6 @@ struct UpdateSettingsRequest {
     topup_enabled: Option<bool>,
     #[serde(default)]
     withdraw_enabled: Option<bool>,
-    // UNTRIHEXIUM_V1(134次令⑪):调用资金冻结启停 + TTL(缺省 = 保留原值)
     #[serde(default)]
     wallet_hold_enabled: Option<bool>,
     #[serde(default)]
@@ -653,10 +646,6 @@ struct UpdateSettingsRequest {
     archive_call_logs_rows: Option<i64>,
     #[serde(default)]
     archive_wallet_tx_rows: Option<i64>,
-    #[serde(default)]
-    archive_ledger_rows: Option<i64>,
-    #[serde(default)]
-    archive_outbox_rows: Option<i64>,
     #[serde(default)]
     archive_quota_usage_rows: Option<i64>,
     #[serde(default)]
@@ -1146,8 +1135,6 @@ async fn update_settings(
         )
         .await?;
     }
-    // UNTRIHEXIUM_V1(134次令⑪):调用资金冻结启停 + TTL(布尔写规范形态;
-    // TTL 域 = GATEWAY_NUMERIC_BOUNDS 单源,越界 400 同族)
     if let Some(v) = body.wallet_hold_enabled {
         db::settings::set(
             &app.pool,
@@ -1166,6 +1153,8 @@ async fn update_settings(
         )
         .await?;
     }
+    // UNTRIHEXIUM_V1(134次令⑪):调用资金冻结启停 + TTL(布尔写规范形态;
+    // TTL 域 = GATEWAY_NUMERIC_BOUNDS 单源,越界 400 同族)
     // SAMARIUM_V1(V-SM-19):收银台 SSRF 守卫豁免(布尔,写规范形态)
     if let Some(v) = body.payment_checkout_guard_bypassed {
         db::settings::set(
@@ -1460,14 +1449,6 @@ async fn update_settings(
             body.archive_wallet_tx_rows,
         ),
         (
-            db::settings::KEY_ARCHIVE_LEDGER_ROWS,
-            body.archive_ledger_rows,
-        ),
-        (
-            db::settings::KEY_ARCHIVE_OUTBOX_ROWS,
-            body.archive_outbox_rows,
-        ),
-        (
             db::settings::KEY_ARCHIVE_QUOTA_USAGE_ROWS,
             body.archive_quota_usage_rows,
         ),
@@ -1548,14 +1529,6 @@ async fn update_settings(
         (
             db::settings::KEY_ARCHIVE_WALLET_TX_ROWS,
             body.archive_wallet_tx_rows,
-        ),
-        (
-            db::settings::KEY_ARCHIVE_LEDGER_ROWS,
-            body.archive_ledger_rows,
-        ),
-        (
-            db::settings::KEY_ARCHIVE_OUTBOX_ROWS,
-            body.archive_outbox_rows,
         ),
         (
             db::settings::KEY_ARCHIVE_QUOTA_USAGE_ROWS,

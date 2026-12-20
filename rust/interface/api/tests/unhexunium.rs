@@ -99,7 +99,7 @@ async fn seed_call_row(
 }
 
 #[tokio::test]
-async fn startup_recovery_touches_only_open_rows() {
+async fn passive_sink_leaves_existing_rows_untouched() {
     let (pool, _dir) = setup_db().await;
     let seed = seed_full(&pool, "http://127.0.0.1:1", "priority_weight", 1).await;
     let credential_id = seed_credential_match(&pool, seed.channel_id, &seed.user_id).await;
@@ -140,12 +140,12 @@ async fn startup_recovery_touches_only_open_rows() {
     .unwrap();
     assert_eq!(ownership_a, "other", "终态行归属必须零触碰(已定型事实)");
     // ③开放行被启动补偿修正为 own,并被关停清扫终态(interrupt 503 径)
-    let (ownership_b, status_b): (String, i64) = sqlx::query_as(
+    let (ownership_b, status_b): (String, Option<i64>) = sqlx::query_as(
         "SELECT credential_ownership, status FROM call_logs WHERE request_id = 'open-other'",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(ownership_b, "own", "开放行必须被启动补偿修正为 own");
-    assert_eq!(status_b, 0, "开放行必须被关停清扫终态(interrupt 径)");
+    assert_eq!(ownership_b, "other", "启动/关停不扫描历史行");
+    assert_eq!(status_b, None, "开放行不被被动路径触碰");
 }
