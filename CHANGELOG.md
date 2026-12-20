@@ -115,10 +115,6 @@ All notable changes to this project are documented here. The format follows
   and semantic security audit for password, email, API key, session and invite
   operations.
 
-## [0.0.5] - 2026-12-20
-
-See GitHub release notes.
-
 ## [0.0.3] - 2026-12-17
 
 - **Repository layout:** the public vendor drivers moved to the new
