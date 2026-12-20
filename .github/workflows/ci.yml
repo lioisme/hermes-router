@@ -669,6 +669,103 @@ jobs:
           curl -sf http://127.0.0.1:2017/v1/models | grep -q '"object":"list"' || exit 1
           echo SMOKE_OK
 
+  # 发行矩阵的编译检查提前到合并之前:8 个发行目标逐个 cargo check(含测试目标)。
+  # 否则"main 全绿"只在宿主机成立,某个目标编不过要等到打 tag 的 Release 才暴露。
+  # 工具链装法与 release.yml 的 build job 同源;PR 不跑(dev/main push 与 nightly 覆盖)。
+  targets:
+    name: Cross-target check (${{ matrix.target }})
+    needs: webui
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            rust_target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: linux-arm64
+            rust_target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: macos-arm64
+            rust_target: aarch64-apple-darwin
+            os: macos-latest
+          - target: macos-amd64
+            rust_target: x86_64-apple-darwin
+            os: macos-latest
+          - target: windows-amd64
+            rust_target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: windows-arm64
+            rust_target: aarch64-pc-windows-msvc
+            os: windows-latest
+          - target: android-arm64
+            rust_target: aarch64-linux-android
+            os: ubuntu-24.04
+          - target: android-amd64
+            rust_target: x86_64-linux-android
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: hermes-router
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: ${{ matrix.rust_target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+            hermes-driver
+          key: check-${{ matrix.rust_target }}
+
+      # Linux 交叉:zig 充当 C 交叉编译器(libsqlite3-sys / ring 的原生代码)。
+      - name: Zig as the C cross compiler (Linux targets)
+        if: runner.os == 'Linux' && !contains(matrix.rust_target, 'android')
+        run: |
+          pip install ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > /usr/local/bin/zig
+          chmod +x /usr/local/bin/zig
+          t="${{ matrix.rust_target }}"; u="${t//-/_}"
+          echo "CC_${u}=zig cc -target ${t}" >> "$GITHUB_ENV"
+          echo "CXX_${u}=zig c++ -target ${t}" >> "$GITHUB_ENV"
+          echo "AR_${u}=zig ar" >> "$GITHUB_ENV"
+
+      - name: Install Android NDK toolchain
+        if: contains(matrix.rust_target, 'android')
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r28c
+          add-to-path: false
+
+      - name: Configure Android compiler env
+        if: contains(matrix.rust_target, 'android')
+        run: |
+          toolbin="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          t="${{ matrix.rust_target }}"
+          u="${t^^}"; u="${u//-/_}"
+          api=24
+          echo "PATH=$toolbin:$PATH" >> "$GITHUB_ENV"
+          echo "CC_${t//-/_}=$toolbin/${t}${api}-clang" >> "$GITHUB_ENV"
+          echo "AR_${t//-/_}=$toolbin/llvm-ar" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${{ steps.ndk.outputs.ndk-path }}" >> "$GITHUB_ENV"
+
+      - name: cargo check (workspace, all targets)
+        run: cargo check --workspace --all-targets -j 2 --target ${{ matrix.rust_target }}
+
   docker:
     name: Docker image build
     runs-on: ubuntu-latest
@@ -714,7 +811,7 @@ jobs:
     name: gate
     if: always()
     runs-on: ubuntu-latest
-    needs: [identity, webui, rust, memory, library-kit, e2e-perf, e2e, audit, functional, smoke, docker]
+    needs: [identity, webui, rust, memory, library-kit, e2e-perf, e2e, audit, functional, smoke, docker, targets]
     defaults:
       run:
         working-directory: .
@@ -722,11 +819,14 @@ jobs:
       - name: Require every CI job to succeed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
           node -e '
           const needs = JSON.parse(process.env.NEEDS);
+          // targets 刻意不在 PR 上跑;PR 事件下它的 skipped 不算失败。
+          const skippedOk = process.env.EVENT === "pull_request" ? ["targets"] : [];
           const bad = Object.entries(needs)
-            .filter(([, job]) => job.result !== "success")
+            .filter(([id, job]) => job.result !== "success" && !(job.result === "skipped" && skippedOk.includes(id)))
             .map(([id, job]) => `${id}=${job.result}`);
           if (bad.length > 0) {
             console.error(`::error::CI gate failed: ${bad.join(", ")}`);
