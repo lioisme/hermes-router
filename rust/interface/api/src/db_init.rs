@@ -71,15 +71,19 @@ pub async fn init_pool(config: &Config) -> Result<SqlitePool, sqlx::Error> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .foreign_keys(true)
-        // 一个写连接串行化全部请求与读写：SQLite 只有一个写者，池化多连接
-        // 只会制造 busy；写事务短、无后台写者，同进程内不需要等待锁。
-        .busy_timeout(std::time::Duration::from_millis(0))
+        // OGANESSON_V1 T6.1:WAL 读并发 + 单写者;池大小与写等待回到既有配置
+        // (`DB_MAX_CONNECTIONS` 缺省 8、`HERMES_ROUTER_DB_BUSY_TIMEOUT_MS` 缺省
+        // 10000)。单连接 busy_timeout=0 在并发页面请求下会把每个请求(含静态资源
+        // 的会话/配置读)串行化并直接 503 db_busy。
+        .busy_timeout(std::time::Duration::from_millis(
+            config.db_busy_timeout_ms.max(100),
+        ))
         .pragma("journal_size_limit", "67108864")
         .pragma("cache_size", "-512")
         .pragma("mmap_size", "0")
         .pragma("temp_store", "FILE");
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
+        .max_connections(config.db_max_connections.max(1))
         .connect_with(options)
         .await?;
     info!("DB pool initialized: {}", config.database_url);
