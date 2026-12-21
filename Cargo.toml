@@ -205,6 +205,8 @@ tokio-rustls = "0.26"
 # OGANESSON_V1 T4:VLESS 回环 SOCKS5 桥(RAW/WS/TLS/REALITY)
 webpki-roots = "1"
 ring = "0.17"
+# OGANESSON_V1 T4.4:REALITY X25519(同一临时私钥两次 ECDH)
+curve25519-dalek = { version = "4", default-features = false }
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 [profile.release]
 lto = true

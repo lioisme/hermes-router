@@ -133,7 +133,7 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Payments | `/payment-drivers`, `/payment-providers` CRUD/reveal/probe, `/payment-orders` reconcile/settle-manual/cancel, `/payment-notify-attempts` |
 | Operations | `POST /backup`, `POST /restore`, `POST /rotate-secret` (initial admin), `GET /audit-events` |
 | Reserved names | `/reserved-groups`, `/reserved-names` |
-| Provider instances | `/provider-instances` and credential/OAuth administration; `GET /provider-drivers` returns the runtime driver catalog plus `unlinked_drivers` (instance rows whose driver is not linked in this binary) |
+| Provider instances | `/provider-instances` and credential/OAuth administration; `GET /provider-drivers` returns the runtime driver catalog plus `unlinked_drivers` (instance rows whose driver is not linked in this binary); writes accept `config.proxy_url` (sealed, see CONFIGURATION) and `GET /provider-instances/{id}/proxy-url/reveal` returns the plaintext with an audit event |
 | Announcements | `/announcements` CRUD |
 
 ### Deletion and ownership semantics

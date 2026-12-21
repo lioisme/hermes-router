@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Provider egress proxies now accept standard VLESS links: in-process loopback
+  SOCKS5 bridge, `security=none|tls`, `type=tcp|raw|ws`, REALITY (X25519
+  ephemeral key, HKDF AuthKey, HMAC-signed temporary certificate) and
+  `flow=xtls-rprx-vision` with Vision padding plus the TLS 1.3 splice (`Direct`)
+  switch. Unsupported flows, security/transport combinations and `pqv` fail
+  closed with `proxy_unsupported`; malformed links fail with
+  `proxy_misconfigured`. Proxy URLs stay sealed in
+  `provider_instances.proxy_url_cipher`.
 - Provider egress proxies are sealed into `provider_instances.proxy_url_cipher`
   (AAD bound to the instance row) with a masked `proxy_url_hint`; `config` no
   longer stores `proxy_url` and `migrate` seals legacy values during 37→38

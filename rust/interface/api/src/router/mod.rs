@@ -13,6 +13,8 @@ pub(crate) mod invoker;
 pub mod record;
 pub mod registry;
 pub mod vless_bridge;
+pub(crate) mod vless_reality;
+pub(crate) mod vless_vision;
 
 pub use decision::{DbDecisionSink, DecisionRowInput, NoopDecisionSink};
 pub use invoker::{InvokeOutcome, ModelInvoker};

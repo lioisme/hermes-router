@@ -32,6 +32,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 
+use super::vless_vision::{TunnelInner, Vision, VisionIo};
+
 /// 代理(链路)注册上限
 const MAX_ROUTES: usize = 256;
 /// 并发 VLESS 隧道上限
@@ -71,9 +73,9 @@ impl BridgeError {
     }
 }
 
-trait AsyncStream: AsyncRead + AsyncWrite + Unpin + Send {}
+pub(crate) trait AsyncStream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> AsyncStream for T {}
-type BoxStream = Box<dyn AsyncStream>;
+pub(crate) type BoxStream = Box<dyn AsyncStream>;
 
 #[derive(Clone)]
 struct Route {
@@ -104,7 +106,7 @@ pub async fn resolve_proxy_url(raw: &str) -> Result<String, BridgeError> {
         return Ok(trimmed.to_string());
     }
     let link = parse_vless_link(trimmed).map_err(BridgeError::Invalid)?;
-    validate_supported(&link)?;
+    validate_supported(trimmed, &link)?;
     let bridge = bridge().await?;
     let user = bridge.route_for(trimmed, link)?;
     Ok(format!(
@@ -113,15 +115,29 @@ pub async fn resolve_proxy_url(raw: &str) -> Result<String, BridgeError> {
     ))
 }
 
-/// 首轮承载范围之外的选项显式拒绝(不静默降级)。
-fn validate_supported(link: &VlessLink) -> Result<(), BridgeError> {
-    if link.flow.as_deref().is_some_and(|f| !f.is_empty()) {
-        // `xtls-rprx-vision` 的流内协议未承载前不得把 flow 交给服务端
-        // (否则服务端按 Vision 解码普通字节流 = 虚假接通)。
-        return Err(BridgeError::Unsupported("flow"));
+/// 承载范围之外的选项显式拒绝(不静默降级)。
+fn validate_supported(raw: &str, link: &VlessLink) -> Result<(), BridgeError> {
+    if let Some(flow) = link.flow.as_deref().filter(|f| !f.is_empty()) {
+        // 只承载 `xtls-rprx-vision`(含 `-udp443` 变体,线上按 16 字节 flow 发送);
+        // 其他 flow 显式拒绝。Xray 服务端要求 Vision 外层为 TLS1.3 / REALITY 直连
+        // (RAW/TCP),WS 等组合不支持。
+        if flow != "xtls-rprx-vision" && flow != "xtls-rprx-vision-udp443" {
+            return Err(BridgeError::Unsupported("flow"));
+        }
+        if !matches!(link.security, Security::Tls | Security::Reality)
+            || link.transport != Transport::Raw
+        {
+            return Err(BridgeError::Unsupported("flow"));
+        }
     }
-    if link.security == Security::Reality && !reality::ENABLED {
-        return Err(BridgeError::Unsupported("security=reality"));
+    if link.security == Security::Reality {
+        if !reality::ENABLED {
+            return Err(BridgeError::Unsupported("security=reality"));
+        }
+        if crate::router::vless_reality::link_uses_pqv(raw) {
+            // pqv(ML-DSA-65 附加校验)未承载:显式拒绝而非静默忽略。
+            return Err(BridgeError::Unsupported("reality pqv"));
+        }
     }
     Ok(())
 }
@@ -341,6 +357,36 @@ async fn open_tunnel(
     .map_err(|_| BridgeError::Io("connect timeout".into()))?
     .map_err(|e| BridgeError::Io(e.to_string()))?;
     let _ = tcp.set_nodelay(true);
+    let flow = effective_flow(link);
+    let header = encode_request_header(&link.id, flow, COMMAND_TCP, target, target_port);
+    if flow.is_some() {
+        // Vision 路径:transport 已校验为 RAW,security 为 TLS1.3 / REALITY。
+        let (rd, wr) = tcp.into_split();
+        let bounded = super::vless_vision::BoundedIo::new(rd, wr);
+        let tls = match link.security {
+            Security::Tls => tls_connect_vision(bounded, link).await?,
+            Security::Reality => crate::router::vless_reality::connect_io(bounded, link).await?,
+            Security::None => return Err(BridgeError::Unsupported("flow")),
+        };
+        let mut io = VisionIo::new(tls);
+        io.write_all(&header)
+            .await
+            .map_err(|e| BridgeError::Io(e.to_string()))?;
+        io.flush()
+            .await
+            .map_err(|e| BridgeError::Io(e.to_string()))?;
+        return Ok(Box::new(VlessStream {
+            inner: TunnelInner::Vision(io),
+            header_done: false,
+            buf: Vec::new(),
+            pos: 0,
+            vision: Some(Vision::new(link.id)),
+            wq: Vec::new(),
+            wq_pos: 0,
+            obuf: Vec::new(),
+            obuf_pos: 0,
+        }));
+    }
     let mut stream: BoxStream = Box::new(tcp);
     match link.security {
         Security::None => {}
@@ -350,13 +396,6 @@ async fn open_tunnel(
     if link.transport == Transport::WebSocket {
         stream = ws_connect(stream, link).await?;
     }
-    let header = encode_request_header(
-        &link.id,
-        link.flow.as_deref(),
-        COMMAND_TCP,
-        target,
-        target_port,
-    );
     stream
         .write_all(&header)
         .await
@@ -366,11 +405,28 @@ async fn open_tunnel(
         .await
         .map_err(|e| BridgeError::Io(e.to_string()))?;
     Ok(Box::new(VlessStream {
-        inner: stream,
+        inner: TunnelInner::Plain(stream),
         header_done: false,
         buf: Vec::new(),
         pos: 0,
+        vision: None,
+        wq: Vec::new(),
+        wq_pos: 0,
+        obuf: Vec::new(),
+        obuf_pos: 0,
     }))
+}
+
+/// IPv4/IPv6 字面量 host 直接作为字面量;其余按域名透传。
+/// 请求头 flow 归一:Xray 把 `xtls-rprx-vision-udp443` 按 16 字节前缀发送。
+fn effective_flow(link: &VlessLink) -> Option<&str> {
+    link.flow.as_deref().map(|f| {
+        if f == "xtls-rprx-vision-udp443" {
+            "xtls-rprx-vision"
+        } else {
+            f
+        }
+    })
 }
 
 // ─── TLS(标准 TLS;`allowInsecure=1` 关校验)────────────────────────────────
@@ -444,20 +500,43 @@ impl rustls::client::danger::ServerCertVerifier for NoVerify {
     }
 }
 
-async fn tls_connect(stream: BoxStream, link: &VlessLink) -> Result<BoxStream, BridgeError> {
+fn tls_server_name(
+    link: &VlessLink,
+) -> Result<rustls::pki_types::ServerName<'static>, BridgeError> {
     let sni = link
         .sni
         .clone()
         .or_else(|| link.ws_host.clone())
         .unwrap_or_else(|| host_string(&link.host));
-    let server_name = rustls::pki_types::ServerName::try_from(sni.clone())
-        .map_err(|_| BridgeError::Invalid(LinkError::Invalid("sni")))?;
+    rustls::pki_types::ServerName::try_from(sni)
+        .map_err(|_| BridgeError::Invalid(LinkError::Invalid("sni")))
+}
+
+async fn tls_connect(stream: BoxStream, link: &VlessLink) -> Result<BoxStream, BridgeError> {
+    let server_name = tls_server_name(link)?;
     let connector = tokio_rustls::TlsConnector::from(tls_config(link.allow_insecure)?);
     let tls = connector
         .connect(server_name, stream)
         .await
         .map_err(|e| BridgeError::Io(format!("tls handshake: {e}")))?;
     Ok(Box::new(tls))
+}
+
+/// Vision 外层 TLS:必须协商到 TLS1.3(Xray 服务端拒绝更低版本)。
+async fn tls_connect_vision(
+    bounded: super::vless_vision::BoundedIo,
+    link: &VlessLink,
+) -> Result<tokio_rustls::client::TlsStream<super::vless_vision::BoundedIo>, BridgeError> {
+    let server_name = tls_server_name(link)?;
+    let connector = tokio_rustls::TlsConnector::from(tls_config(link.allow_insecure)?);
+    let tls = connector
+        .connect(server_name, bounded)
+        .await
+        .map_err(|e| BridgeError::Io(format!("tls handshake: {e}")))?;
+    if tls.get_ref().1.protocol_version() != Some(rustls::ProtocolVersion::TLSv1_3) {
+        return Err(BridgeError::Io("vision requires outer TLS 1.3".into()));
+    }
+    Ok(tls)
 }
 
 // ─── WebSocket(tokio-tungstenite;跑在任意已连接流之上)──────────────────────
@@ -594,10 +673,88 @@ impl AsyncWrite for WsIo {
 // ─── VLESS 响应头剥离:首个读之前消费 `[version, addons_len, addons…]` ──────
 
 struct VlessStream {
-    inner: BoxStream,
+    inner: TunnelInner,
     header_done: bool,
     buf: Vec<u8>,
     pos: usize,
+    vision: Option<Vision>,
+    /// Vision 上行待写队列(编码后的帧或裸字节)
+    wq: Vec<u8>,
+    wq_pos: usize,
+    /// Vision 下行已解包、待交付的字节
+    obuf: Vec<u8>,
+    obuf_pos: usize,
+}
+
+impl VlessStream {
+    /// 从内层读一块数据追加到 buf;EOF 返回 Ok(false)。
+    fn poll_fill(&mut self, cx: &mut Context<'_>) -> Poll<std::io::Result<bool>> {
+        if self.pos > 0 {
+            self.buf.drain(..self.pos);
+            self.pos = 0;
+        }
+        let mut tmp = [0u8; 8192];
+        let mut rb = ReadBuf::new(&mut tmp);
+        match self.inner.poll_read(cx, &mut rb) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
+            Poll::Ready(Ok(())) => {
+                let n = rb.filled().len();
+                if n == 0 {
+                    Poll::Ready(Ok(false))
+                } else {
+                    self.buf.extend_from_slice(rb.filled());
+                    Poll::Ready(Ok(true))
+                }
+            }
+        }
+    }
+
+    fn poll_drain_wq(&mut self, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        while self.wq_pos < self.wq.len() {
+            match self.inner.poll_write(cx, &self.wq[self.wq_pos..]) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(0)) => {
+                    return Poll::Ready(Err(io_err("vless write zero")));
+                }
+                Poll::Ready(Ok(n)) => self.wq_pos += n,
+            }
+        }
+        self.wq.clear();
+        self.wq_pos = 0;
+        Poll::Ready(Ok(()))
+    }
+
+    /// 排水 + 冲刷;若队列里最后带 Direct 帧,外层 TLS 冲完后切裸 TCP。
+    fn poll_flush_vision(&mut self, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        match self.poll_drain_wq(cx) {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+            Poll::Ready(Ok(())) => {}
+        }
+        match self.inner.poll_flush(cx) {
+            Poll::Pending => return Poll::Pending,
+            Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+            Poll::Ready(Ok(())) => {}
+        }
+        let switch = self
+            .vision
+            .as_ref()
+            .is_some_and(|v| v.switch_write_after_flush && !v.write_direct);
+        if switch {
+            if let TunnelInner::Vision(io) = &mut self.inner {
+                if let Err(e) = io.switch_write_raw() {
+                    return Poll::Ready(Err(io_err(e)));
+                }
+            }
+            if let Some(v) = self.vision.as_mut() {
+                v.write_direct = true;
+                v.switch_write_after_flush = false;
+            }
+        }
+        Poll::Ready(Ok(()))
+    }
 }
 
 impl AsyncRead for VlessStream {
@@ -608,44 +765,98 @@ impl AsyncRead for VlessStream {
     ) -> Poll<std::io::Result<()>> {
         let this = self.get_mut();
         loop {
+            // ── VLESS 响应头 ──
             if !this.header_done {
-                match decode_response_header(&this.buf) {
+                let start = this.pos.min(this.buf.len());
+                match decode_response_header(&this.buf[start..]) {
                     Ok(Some((_, consumed))) => {
-                        this.buf.drain(..consumed);
+                        this.pos = start + consumed;
                         this.header_done = true;
-                    }
-                    Ok(None) => {
-                        // 继续从上游读响应头字节
-                        let mut tmp = [0u8; 256];
-                        let mut rb = ReadBuf::new(&mut tmp);
-                        match Pin::new(&mut this.inner).poll_read(cx, &mut rb) {
-                            Poll::Pending => return Poll::Pending,
-                            Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
-                            Poll::Ready(Ok(())) => {
-                                if rb.filled().is_empty() {
-                                    return Poll::Ready(Err(io_err(
-                                        "vless stream closed before header",
-                                    )));
-                                }
-                                this.buf.extend_from_slice(rb.filled());
-                                continue;
-                            }
+                        if this.pos >= this.buf.len() {
+                            this.buf.clear();
+                            this.pos = 0;
                         }
+                        continue;
                     }
+                    Ok(None) => {}
                     Err(e) => return Poll::Ready(Err(io_err(e))),
                 }
+                match this.poll_fill(cx) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                    Poll::Ready(Ok(true)) => continue,
+                    Poll::Ready(Ok(false)) => {
+                        return Poll::Ready(Err(io_err("vless stream closed before header")));
+                    }
+                }
             }
-            if this.pos < this.buf.len() {
-                let n = (this.buf.len() - this.pos).min(buf.remaining());
-                buf.put_slice(&this.buf[this.pos..this.pos + n]);
-                this.pos += n;
-                if this.pos >= this.buf.len() {
+            if this.vision.is_none() {
+                if this.pos < this.buf.len() {
+                    let n = (this.buf.len() - this.pos).min(buf.remaining());
+                    buf.put_slice(&this.buf[this.pos..this.pos + n]);
+                    this.pos += n;
+                    if this.pos >= this.buf.len() {
+                        this.buf.clear();
+                        this.pos = 0;
+                    }
+                    return Poll::Ready(Ok(()));
+                }
+                return this.inner.poll_read(cx, buf);
+            }
+            // ── Vision 下行 ──
+            loop {
+                if this.obuf_pos < this.obuf.len() {
+                    let n = (this.obuf.len() - this.obuf_pos).min(buf.remaining());
+                    buf.put_slice(&this.obuf[this.obuf_pos..this.obuf_pos + n]);
+                    this.obuf_pos += n;
+                    if this.obuf_pos >= this.obuf.len() {
+                        this.obuf.clear();
+                        this.obuf_pos = 0;
+                    }
+                    return Poll::Ready(Ok(()));
+                }
+                if this.vision.as_ref().is_some_and(|v| v.read_direct) {
+                    return this.inner.poll_read(cx, buf);
+                }
+                if this.pos < this.buf.len() {
+                    let v = this.vision.as_ref().unwrap();
+                    if v.initial_pending() && this.buf.len() - this.pos < 21 {
+                        // 首个帧前缀(uuid16+头)尚未凑齐:继续等,不误判直通
+                        match this.poll_fill(cx) {
+                            Poll::Pending => return Poll::Pending,
+                            Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                            Poll::Ready(Ok(true)) => continue,
+                            Poll::Ready(Ok(false)) => {}
+                        }
+                    }
+                    let chunk: Vec<u8> = this.buf[this.pos..].to_vec();
                     this.buf.clear();
                     this.pos = 0;
+                    let mut out = Vec::new();
+                    let direct = this.vision.as_mut().unwrap().process_read(&chunk, &mut out);
+                    if direct {
+                        if let TunnelInner::Vision(io) = &mut this.inner {
+                            if let Err(e) = io.switch_read_raw() {
+                                return Poll::Ready(Err(io_err(e)));
+                            }
+                        }
+                        if let Some(v) = this.vision.as_mut() {
+                            v.read_direct = true;
+                        }
+                    }
+                    if !out.is_empty() {
+                        this.obuf = out;
+                        this.obuf_pos = 0;
+                    }
+                    continue;
                 }
-                return Poll::Ready(Ok(()));
+                match this.poll_fill(cx) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                    Poll::Ready(Ok(true)) => continue,
+                    Poll::Ready(Ok(false)) => return Poll::Ready(Ok(())),
+                }
             }
-            return Pin::new(&mut this.inner).poll_read(cx, buf);
         }
     }
 }
@@ -656,32 +867,109 @@ impl AsyncWrite for VlessStream {
         cx: &mut Context<'_>,
         data: &[u8],
     ) -> Poll<std::io::Result<usize>> {
-        Pin::new(&mut self.get_mut().inner).poll_write(cx, data)
+        let this = self.get_mut();
+        if this.vision.is_none() {
+            return this.inner.poll_write(cx, data);
+        }
+        let direct = this.vision.as_ref().is_some_and(|v| v.write_direct);
+        if direct {
+            if this.wq_pos < this.wq.len() {
+                match this.poll_drain_wq(cx) {
+                    Poll::Pending => return Poll::Pending,
+                    Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                    Poll::Ready(Ok(())) => {}
+                }
+            }
+            return this.inner.poll_write(cx, data);
+        }
+        let pending_switch = this
+            .vision
+            .as_ref()
+            .is_some_and(|v| v.switch_write_after_flush);
+        if pending_switch {
+            match this.poll_flush_vision(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(())) => {}
+            }
+            return this.inner.poll_write(cx, data);
+        }
+        if this.wq.len().saturating_sub(this.wq_pos) > 64 * 1024 {
+            match this.poll_drain_wq(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(())) => {}
+            }
+        }
+        let mut switch_after = false;
+        if let Some(v) = this.vision.as_mut() {
+            v.encode_write(data, &mut this.wq, &mut switch_after);
+        }
+        if switch_after {
+            if let Some(v) = this.vision.as_mut() {
+                v.switch_write_after_flush = true;
+            }
+        }
+        let _ = this.poll_drain_wq(cx);
+        if switch_after {
+            match this.poll_flush_vision(cx) {
+                Poll::Pending => {}
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(())) => {}
+            }
+        }
+        Poll::Ready(Ok(data.len()))
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+        let this = self.get_mut();
+        if this.vision.is_some() {
+            return this.poll_flush_vision(cx);
+        }
+        if this.wq_pos < this.wq.len() {
+            match this.poll_drain_wq(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(())) => {}
+            }
+        }
+        this.inner.poll_flush(cx)
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+        let this = self.get_mut();
+        if this.vision.is_some() {
+            match this.poll_flush_vision(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(())) => {}
+            }
+            return this.inner.poll_shutdown(cx);
+        }
+        if this.wq_pos < this.wq.len() {
+            match this.poll_drain_wq(cx) {
+                Poll::Pending => return Poll::Pending,
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(())) => {}
+            }
+        }
+        this.inner.poll_shutdown(cx)
     }
 }
 
 // ─── REALITY(T4.4;见子模块)────────────────────────────────────────────────
 
 mod reality {
-    //! OGANESSON_V1 T4.4:REALITY 客户端(TLS 栈改造)。
-    //! 首轮尚未开启:链接声明 `security=reality` 时 `validate_supported` 直接
-    //! 返回 `proxy_unsupported`,不会走到这里。
-    pub(super) const ENABLED: bool = false;
+    //! OGANESSON_V1 T4.4:REALITY 客户端(TLS 栈改造;实现在 `vless_reality`)。
+    pub(super) const ENABLED: bool = true;
 
     use super::{BoxStream, BridgeError, VlessLink};
 
     pub(super) async fn connect(
-        _stream: BoxStream,
-        _link: &VlessLink,
+        stream: BoxStream,
+        link: &VlessLink,
     ) -> Result<BoxStream, BridgeError> {
-        Err(BridgeError::Unsupported("security=reality"))
+        let tls = crate::router::vless_reality::connect_io(stream, link).await?;
+        Ok(Box::new(tls))
     }
 }

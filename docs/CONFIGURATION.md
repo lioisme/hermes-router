@@ -111,6 +111,34 @@ per-request; classified failures feed bounded process-local cooldown state,
 with no persisted health table. The hold settings control request-scoped
 in-memory reservations (no database hold rows or background reclamation).
 
+### Provider egress proxy
+
+A provider instance may route its upstream traffic through an egress proxy. The
+proxy is accepted as `config.proxy_url` on create/update but never stored in
+`config`: it is sealed into `provider_instances.proxy_url_cipher` (associated
+data bound to the row id) and exposed only as `proxy_url_hint`
+(`scheme://host:port`) plus `has_proxy_url`.
+`GET /api/v1/admin/provider-instances/{id}/proxy-url/reveal` returns the
+plaintext and records an admin audit event. The driver must declare
+`egress_proxy_allowed` (see `docs/DRIVERS.md`) or the write is rejected.
+
+| Value | Behaviour |
+|---|---|
+| `http://`, `https://`, `socks5://`, `socks5h://` | Passed through to the driver HTTP stack |
+| `vless://uuid@host:port?...` | Terminated in-process by a loopback SOCKS5 bridge; drivers and HTTP clients need no change |
+
+VLESS links accept `security=none|tls|reality`, `type=tcp|raw|ws`, `sni`,
+`allowInsecure=1` and, for WebSocket, `path` and `host`. REALITY requires `pbk`
+(optionally `sid`); `pqv` is rejected because the ML-DSA-65 certificate
+extension is not implemented. `flow=xtls-rprx-vision` (including the `-udp443`
+spelling) is carried only with `security=tls` (negotiated TLS 1.3) or
+`security=reality` on RAW/TCP: it implements the Vision padding frames and the
+TLS 1.3 splice (`Direct`) switch. Anything outside this set fails closed with
+`proxy_misconfigured` (bad link or proxy) or `proxy_unsupported` (known but not
+carried) instead of silently connecting directly. The loopback bridge, its
+per-process credentials and its tunnel limit start lazily on first use and never
+spawn background workers.
+
 ## Key files
 
 These files live next to the database unless overridden:
