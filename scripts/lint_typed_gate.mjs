@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(process.argv[2] ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'))
-const WEBUI = path.join(ROOT, 'webui')
+const WEBUI = path.join(ROOT, '..', 'hermes-web')
 
 const REQUIRED = [
   '@typescript-eslint/no-floating-promises',

@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Routing policies are now columns of the rows that use them: platform models
+  carry `routing_policy` (`ordered` | `weighted`) and providers carry
+  `credential_policy` (`rotate` | `ordered` | `weighted`). The mixed
+  `routing_policies` registry and its binding endpoints are retired; legacy kinds
+  fold onto the nearest surviving policy during the one-time upgrade. Routes gain
+  an explicit `position`, credentials gain `priority`/`weight`/`position`, and
+  `migrate` upgrades 35→36→37 in one transaction (schema 36 → 37).
 - GitHub binding tokens now persist the complete token snapshot (access,
   refresh, expiry, granted scope and provider account). Expired access tokens
   are refreshed transparently; a 401 or decryption failure no longer deletes the

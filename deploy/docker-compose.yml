@@ -34,6 +34,9 @@ services:
       # the real client IP is preserved behind Docker or a reverse proxy).
       HERMES_ROUTER_TRUSTED_PROXIES: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7"
       DB_MAX_CONNECTIONS: "8"
+      # OGANESSON_V1 T2.4: embedded console on/off (default on; false serves
+      # the document leg as JSON 404 and reports webui=disabled on /health).
+      HERMES_ROUTER_WEBUI_ENABLED: "${WEBUI_ENABLED:-true}"
     # Container guard rails:
     #  1. mem_limit: body/value clones, SQLite page cache and upstream buffers
     #     otherwise have no cgroup limit; with a limit, an overrun is an

@@ -300,7 +300,7 @@ impl ModelInvoker {
             .map_err(|_| GatewayError::provider_capacity_exhausted())?,
         );
         let conversion = self.gateway_settings.load().protocol_conversion_enabled;
-        let route_kind = self.resolve_route_kind(&vm).await;
+        let route_kind = self.resolve_route_kind(&vm);
         // 2026-12-12 业主令②:媒体链与 chat/images/embeddings 同尺 —— 重撮合
         // 尝试上限与失败降级不能缺席。
         let rt = self.routing_runtime().await;
@@ -312,7 +312,6 @@ impl ModelInvoker {
                 .iter()
                 .map(super::session::route_leg_of)
                 .collect::<Vec<_>>(),
-            &vm.price_book(),
             &targets,
             Some(user_id),
         );

@@ -238,6 +238,7 @@ async fn harness() -> Harness {
                 // 无对外基址 = 不发 redirect_uri)
                 auth_rate: hermes_core_primitives::ratelimit::RateLimiter::new(),
                 public_base_url: None,
+                console_base_url: None,
                 master_key: std::sync::Arc::new(parking_lot::RwLock::new(zeroize::Zeroizing::new(
                     "ab".repeat(32),
                 ))),
@@ -265,6 +266,7 @@ async fn harness() -> Harness {
             // 无对外基址 = 不发 redirect_uri)
             auth_rate: hermes_core_primitives::ratelimit::RateLimiter::new(),
             public_base_url: None,
+            console_base_url: None,
             master_key: std::sync::Arc::new(parking_lot::RwLock::new(zeroize::Zeroizing::new(
                 "ab".repeat(32),
             ))),

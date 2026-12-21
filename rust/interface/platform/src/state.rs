@@ -144,6 +144,7 @@ impl axum::extract::FromRef<PlatformState> for hermes_router_iam::IamState {
             auth: app.auth.clone(),
             auth_rate: app.shared_limiters.auth.clone(),
             public_base_url: app.config.public_base_url.clone().map(Arc::new),
+            console_base_url: app.config.console_base_url.clone().map(Arc::new),
             master_key: app.master_secret.clone(),
         }
     }

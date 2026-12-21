@@ -1733,8 +1733,8 @@ async fn all_candidates_fail_returns_5xx_and_logs_error() {
         Some(json!({"model":"my-gpt","messages":[{"role":"user","content":"hi"}]})),
     )
     .await;
-    // UNBITRIUM_V1 D4(业主令⑥):上游 5xx → 网关自有 503(上游码仅台账)。
-    assert_eq!(status, 503, "{body}");
+    // OGANESSON_V1 T3.4:上游 5xx → 网关自有 502(上游码仅台账)。
+    assert_eq!(status, 502, "{body}");
     state.business.reporter.flush().await.unwrap();
     // 令⑨:客户端语义位(`error_message`)= 网关自有文案;上游原文只入取证位。
     let (n, msg, detail): (i64, Option<String>, Option<String>) = sqlx::query_as(

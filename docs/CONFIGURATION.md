@@ -25,10 +25,14 @@ hermes-router retention [OPTIONS]
 | `--bind <addr>` | `BIND_ADDR` | `0.0.0.0` |
 | `--port <port>` | `PORT` | `2017` |
 | `--public-base-url <url>` | `HERMES_ROUTER_PUBLIC_BASE_URL` | empty |
+| `--console-base-url <url>` | `HERMES_ROUTER_CONSOLE_BASE_URL` | empty |
+| — | `HERMES_ROUTER_CORS_ALLOWED_ORIGINS` | empty |
+| — | `HERMES_ROUTER_WEBUI_ENABLED` | `true` |
 | `--trusted-proxy <cidr>` | appends to the trusted proxy list | empty |
 
 `migrate` initializes an empty database from the schema baseline or upgrades an
-existing database (only generation 35→36) to the current generation. `restore`
+existing database along the upgrade chain (35→36→37) to the current generation.
+`restore`
 applies an uploaded pending restore while the server is stopped. `retention`
 runs one explicit retention pass for an external scheduler. None of them starts
 the HTTP server.

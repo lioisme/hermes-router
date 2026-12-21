@@ -1,131 +1,18 @@
-//! 路由策略注册表 / 归因规则 / 决策链仓储(PRASEODYMIUM_V1 D1/D6/D7;迁移 072)。
+//! 归因规则 / 决策链仓储(PRASEODYMIUM_V1 D3/D6/D7)。
 //!
-//! * `routing_policies`(ADR-P1):策略注册表行 —— kind + params_json;平台模型
-//!   (`virtual_models.routing_policy_id`)与渠道(`channels.attempt_policy_id`)
-//!   经外键挂靠。NULL = 跟随旧形态(绞杀者并行期,ADR-P8)。
 //! * `error_rules`(ADR-P3):声明式归因规则行 —— priority 升序首命中;命中计数
 //!   = 观测位。表清空 + 总闸关 = 通用分类器全量接管(回滚位)。
 //! * `routing_decisions`(ADR-P6):决策链落账行(与计费行分离);request_id
 //!   回放维度。批量异步写(`record_decisions`),管理端按 request_id 回放。
+//!
+//! OGANESSON_V1 T3.1:路由策略注册表(`routing_policies` 表)已退役 —— 路由策略与
+//! 凭证策略分别是平台模型行(`virtual_models.routing_policy`)与渠道行
+//! (`channels.credential_policy`)上的列,词表单源在核心 `hermes_core_routing`。
+//! 本模块名保留给归因规则与决策链(表名与既有调用点不变)。
 
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
 use crate::db::now_epoch;
-
-// ─── routing_policies(ADR-P1)────────────────────────────────────────────────
-
-#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
-pub struct RoutingPolicyRow {
-    pub id: i64,
-    pub name: String,
-    pub kind: String,
-    pub params_json: String,
-    pub is_active: i64,
-    pub created_at: i64,
-}
-
-pub async fn list_policies(pool: &SqlitePool) -> Result<Vec<RoutingPolicyRow>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT id, name, kind, params_json, is_active, created_at \
-         FROM routing_policies ORDER BY id ASC",
-    )
-    .fetch_all(pool)
-    .await
-}
-
-pub async fn find_policy(
-    pool: &SqlitePool,
-    id: i64,
-) -> Result<Option<RoutingPolicyRow>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT id, name, kind, params_json, is_active, created_at \
-         FROM routing_policies WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-}
-
-pub async fn create_policy(
-    pool: &SqlitePool,
-    name: &str,
-    kind: &str,
-    params_json: &str,
-    is_active: bool,
-) -> Result<RoutingPolicyRow, sqlx::Error> {
-    let row: RoutingPolicyRow = sqlx::query_as(
-        "INSERT INTO routing_policies (name, kind, params_json, is_active, created_at) \
-         VALUES (?, ?, ?, ?, ?) RETURNING id, name, kind, params_json, is_active, created_at",
-    )
-    .bind(name)
-    .bind(kind)
-    .bind(params_json)
-    .bind(crate::db::b2i(is_active))
-    .bind(now_epoch())
-    .fetch_one(pool)
-    .await?;
-    Ok(row)
-}
-
-#[derive(Debug, Default)]
-pub struct PolicyPatch {
-    pub name: Option<String>,
-    pub kind: Option<String>,
-    pub params_json: Option<String>,
-    pub is_active: Option<bool>,
-}
-
-pub async fn update_policy(
-    pool: &SqlitePool,
-    id: i64,
-    patch: PolicyPatch,
-) -> Result<Option<RoutingPolicyRow>, sqlx::Error> {
-    let existing = find_policy(pool, id).await?;
-    let Some(e) = existing else {
-        return Ok(None);
-    };
-    let name = patch.name.as_deref().unwrap_or(&e.name);
-    let kind = patch.kind.as_deref().unwrap_or(&e.kind);
-    let params_json = patch.params_json.as_deref().unwrap_or(&e.params_json);
-    let is_active = patch.is_active.unwrap_or(e.is_active != 0);
-    sqlx::query_as(
-        "UPDATE routing_policies SET name = ?, kind = ?, params_json = ?, is_active = ? \
-         WHERE id = ? RETURNING id, name, kind, params_json, is_active, created_at",
-    )
-    .bind(name)
-    .bind(kind)
-    .bind(params_json)
-    .bind(crate::db::b2i(is_active))
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-}
-
-pub async fn delete_policy(pool: &SqlitePool, id: i64) -> Result<u64, sqlx::Error> {
-    let r = sqlx::query("DELETE FROM routing_policies WHERE id = ?")
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(r.rows_affected())
-}
-
-/// 解析平台模型生效的路由策略 kind(绞杀者判定单点):
-/// 新体系开 + 模型挂了活跃策略行 ⇒ 该行 kind;否则回落旧列(现状语义)。
-/// 未知 kind / 停用行 / 读库失败一律回落旧列 —— 决策面永不因观测面故障不可用。
-pub async fn resolve_route_kind(
-    pool: &SqlitePool,
-    routing_policy_id: Option<i64>,
-    legacy_strategy: &str,
-) -> String {
-    if let Some(pid) = routing_policy_id {
-        if let Ok(Some(row)) = find_policy(pool, pid).await {
-            if row.is_active != 0 {
-                return row.kind;
-            }
-        }
-    }
-    legacy_strategy.to_string()
-}
 
 // ─── error_rules(ADR-P3)──────────────────────────────────────────────────────
 

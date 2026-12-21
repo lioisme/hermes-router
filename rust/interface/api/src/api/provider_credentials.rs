@@ -690,7 +690,8 @@ async fn submit_credential(
             hermes_router_commerce::idempotency::BeginOutcome::Replay { status, body } => {
                 tx.rollback().await?;
                 return Ok((
-                    StatusCode::from_u16(status).unwrap_or(StatusCode::CREATED),
+                    // OGANESSON_V1 T3.4:回放不是创建事件 —— 非法状态回落 200。
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
                     Json(body),
                 )
                     .into_response());

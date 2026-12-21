@@ -35,19 +35,22 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: hermes-router/webui/package-lock.json
+          cache-dependency-path: hermes-web/package-lock.json
 
       - name: npm ci
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       - name: vue-tsc
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         # EN-01 起根 tsconfig 是 `files: [] + references` 三工程 ⇒ 在根上做单次
         # 无构建检查会**一个文件都不看**(静默全绿),必须走 `-b` 让三个子工程都真被检查。
         run: npx vue-tsc -b --force
@@ -55,16 +58,16 @@ jobs:
       # HORIZON_V1 D12(STK-08):ESLint 门禁 —— 正确性与死代码零豁免
       # (eslint.config.js 记录每条被关掉的风格规则及理由;新增 disable 须同 PR 说明)
       - name: eslint
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run lint
 
       - name: vitest
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx vitest run
 
       # QG-02:覆盖率棘轮(阈值 = 实测现值下取整,只能往上抬;未达阈即 exit ≠ 0)
       - name: vitest coverage thresholds
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run test:coverage
 
       # QG-04:同一次构建产 **hidden** source maps ⇒ 先单独上传工件,再把 `.map` 从 dist
@@ -75,9 +78,10 @@ jobs:
       # 不得插入第二次构建,否则工件里的 map 与生产产物就是两套行号。
       # `if-no-files-found: error` 是自证闸:档位没生效(零 map)当场红,不养静默步骤。
       - name: lobe icons check
+        working-directory: hermes-web
         run: node scripts/lobe_assets.mjs --check
       - name: npm run build
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         env:
           HERMES_ROUTER_SOURCEMAP: hidden
         run: npm run build
@@ -86,12 +90,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: webui-sourcemaps
-          path: hermes-router/webui/dist/**/*.map
+          path: hermes-web/dist/**/*.map
           if-no-files-found: error
           retention-days: 30
 
       - name: strip sourcemaps from dist (QG-04)
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: |
           find dist -name '*.map' -delete
           test -z "$(find dist -name '*.map')"
@@ -99,11 +103,11 @@ jobs:
       # UNQUADUNIUM_V1 令①:静态公开页(/, /about)预渲染进 dist —— 不执行 JS 的
       # 爬虫也能读到正文。数据页刻意不预渲染(构建期无真数据,快照只会烤空态)。
       - name: install chromium (prerender)
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx playwright install chromium
 
       - name: prerender public pages
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run prerender
 
       # QG-06 / RH-16(业主要求⑯)的真正判据:入口首帧不得预载图表块。
@@ -113,7 +117,11 @@ jobs:
       # —— 判据实现见 scripts/validation/chunk_budget.mjs(含两条防空转自证闸)。
       - name: chunk budget — 入口零图表预载(QG-06)
         working-directory: hermes-router
-        run: node scripts/validation/chunk_budget.mjs .
+        run: node hermes-web/scripts/validation/chunk_budget.mjs hermes-web
+
+      - name: sync web dist into the embed dir
+        working-directory: hermes-router
+        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -293,11 +301,14 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
-          path: hermes-router/webui/dist
+          path: hermes-web/dist
 
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
@@ -315,10 +326,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: hermes-router/webui/package-lock.json
+          cache-dependency-path: hermes-web/package-lock.json
 
       - name: npm ci
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       # LUTETIUM_V1 D5:journeys 全覆盖自检 —— 全部 spec 必须被某 project testMatch 覆盖,
@@ -327,7 +338,7 @@ jobs:
         run: node scripts/validation/journey_coverage.mjs
 
       - name: install playwright browsers
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx playwright install --with-deps chromium
 
       - name: e2e perf lane (OSMIUM D1 · 独占 worker,帧预算判据)
@@ -358,11 +369,14 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
-          path: hermes-router/webui/dist
+          path: hermes-web/dist
 
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
@@ -380,10 +394,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: hermes-router/webui/package-lock.json
+          cache-dependency-path: hermes-web/package-lock.json
 
       - name: npm ci
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       # LUTETIUM_V1 D5:journeys 全覆盖自检 —— 全部 spec 必须被某 project testMatch 覆盖,
@@ -392,7 +406,7 @@ jobs:
         run: node scripts/validation/journey_coverage.mjs
 
       - name: install playwright browsers
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx playwright install --with-deps chromium
 
       - name: e2e scope(Q6:PR = 关键 journey + axe;main / nightly = 全矩阵)
@@ -432,6 +446,9 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
@@ -443,7 +460,7 @@ jobs:
         with:
           node-version: 22
       - name: npm ci (SFC compiler for page gates)
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       - name: install ripgrep
@@ -455,10 +472,6 @@ jobs:
           rg --version
 
       # UNQUADUNIUM_V1 令③:图标/正文明暗对比(WCAG;亮/暗双档令牌)
-      - name: icon contrast (WCAG light/dark)
-        run: node scripts/validation/icon_contrast.mjs .
-
-      # 许可证一致性:根 Cargo.toml / package.json / project.ts / 五语 README / LICENSE
       - name: license consistency (AGPL-3.0-only)
         run: node scripts/validation/license_consistency.mjs .
 
@@ -479,34 +492,12 @@ jobs:
         run: node scripts/validation/public_hygiene.mjs ../hermes-core --brand --baseline --forbidden
 
       # ASTATINE_V1 D5（第八十四次业主令⑤）：全站密钥框唯一实现 + Edge 原生眼睛抑制。
-      - name: secret input single-eye gate (ASTATINE_V1)
-        run: node scripts/validation/secret_input_single_eye.mjs .
-
-      # 前端契约门禁:令牌成对 / 文案纪律 / 术语 / 错误码 / 版本 / UI 纪律 / SEO。
-      # 负控先跑(注入违规必红),再跑全量;任一步失败即定位到具体契约。
-      - name: frontend contract gates
+      - name: cross-repo contract gates
         run: |
-          node scripts/validation/ui_discipline.mjs --self-test
-          node scripts/validation/filter_uniformity.mjs --self-test
-          node scripts/validation/skeleton_standard.mjs --self-test
-          node scripts/validation/filter_row_budget.mjs --self-test
-          node scripts/validation/driver_genericity.mjs --self-test
-          node scripts/validation/http_responsibility_single_source.mjs --self-test
-          node scripts/validation/seo_contract.mjs --self-test
-          node scripts/validation/theme_contract.mjs .
-          node scripts/validation/copy_discipline.mjs .
-          node scripts/validation/banned_words.mjs .
-          node scripts/validation/term_drift.mjs .
-          node scripts/validation/marketing_driver_i18n.mjs .
           node scripts/i18n_error_codes.mjs .
           node scripts/validation/project_version.mjs .
-          node scripts/validation/ui_discipline.mjs .
-          node scripts/validation/filter_uniformity.mjs .
-          node scripts/validation/skeleton_standard.mjs .
-          node scripts/validation/filter_row_budget.mjs .
-          node scripts/validation/driver_genericity.mjs .
           node scripts/validation/http_responsibility_single_source.mjs .
-          node scripts/validation/seo_contract.mjs .
+          node scripts/validation/driver_genericity.mjs .
 
       # 版本单源:根 Cargo.toml ⇄ 内部依赖 pin ⇄ Cargo.lock ⇄ 5 份 README badge。
       - name: version carriers single-source check
@@ -784,7 +775,7 @@ jobs:
         run: |
           # Docker Hub rate-limits anonymous tokens per runner IP; back off and retry.
           for attempt in 1 2 3 4 5; do
-            docker buildx build --load               --build-context hermes-core=../hermes-core               --build-context hermes-driver=../hermes-driver               -t hermes-router-gateway:ci . && exit 0
+            docker buildx build --load               --build-context hermes-core=../hermes-core               --build-context hermes-driver=../hermes-driver               --build-context hermes-web=../hermes-web               -t hermes-router-gateway:ci . && exit 0
             echo "docker build failed (attempt $attempt); backing off"
             sleep $((attempt * 30))
           done

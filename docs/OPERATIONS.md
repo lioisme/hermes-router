@@ -71,14 +71,19 @@ The server does not compile or pull the application image during a release.
 
 `hermes-router migrate` is the only supported schema migration path:
 
-- Empty database: create the baseline and seeds (generation 36).
-- Existing database: only generation 35→36 is supported (remove hold/outbox/
-  ledger/health storage, add wallet statement anchors). Other generations are
-  rejected; restore a matching backup or rebuild.
+- Empty database: create the baseline and seeds (generation 37).
+- Existing database: generations 35 and 36 upgrade along the chain 35→36→37 in
+  one transaction (35→36 removes hold/outbox/ledger/health storage and adds wallet
+  statement anchors; 36→37 moves routing and credential policies onto the rows
+  that use them, adds explicit route order and credential scheduling columns, and
+  retires `routing_policies`). Other generations are rejected; restore a matching
+  backup or rebuild.
+- `--dry-run` runs the same chain inside a transaction and rolls it back, so it
+  reports every step without writing.
 - There is no migration ledger or checksum table. Server startup checks only
   `PRAGMA user_version` and never writes.
 - The server refuses to start if `PRAGMA user_version` does not match
-  `SCHEMA_GENERATION` (36).
+  `SCHEMA_GENERATION` (37).
 - `restore` applies an uploaded pending restore only while the server is
   stopped. `retention` runs one explicit retention pass for an external
   scheduler; the server itself has no timers.
@@ -90,9 +95,13 @@ Back up the database and both key files before migrating.
 
 | Endpoint | Meaning |
 |---|---|
-| `/health` | Process is alive; returns version and embedded-WebUI marker |
+| `/health` | Process is alive; returns version and the `webui` marker (`embedded`, `static-dir`, `missing` or `disabled`) |
 | `/ready` | Real database round-trip within 5 s; 503 on failure |
 | `/metrics` | Prometheus text; loopback allowed, otherwise token-protected |
+
+Set `HERMES_ROUTER_WEBUI_ENABLED=false` (compose `WEBUI_ENABLED`) for a
+frontend-only deployment: document routes answer JSON 404, `/health` reports
+`webui: "disabled"`, and the REST API is unaffected.
 
 Use `/ready` for container and load-balancer probes. `/health` is a static
 liveness signal and can stay green when the database is unavailable.

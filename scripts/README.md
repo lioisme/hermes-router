@@ -10,11 +10,6 @@ local-only and are not shipped in the public tree.
 |---|---|
 | `build.ps1` | Full backend rebuild (the frontend dist is built separately) |
 | `deploy.ps1` | Single-machine Docker update (`-Init`, `-TestLeg`, `-Both`, `-Migrate`; see `../deploy/README.md`) |
-| `make_icons.mjs` | Rasterize the site icon |
-| `webui_favicon.mjs` | favicon/site-icon pipeline and `--check` ledger |
-| `webui_sprite.mjs` | Brand sprite pipeline and `--check` (the colour track needs the local React package under `.local/lobe-react`) |
-| `webui_prerender.mjs` | Pre-render public pages |
-| `lobe_assets.mjs` | Verify the Lobe icon pool against `lock.json` (`--check`) |
 
 Binary releases and GitHub Releases are produced by
 `.github/workflows/release.yml`, not by a local release script.
@@ -51,7 +46,7 @@ node scripts/validation/doc_refs.mjs .
 node scripts/validation/public_hygiene.mjs . --brand --baseline --forbidden
 node scripts/validation/driver_set.mjs .
 node tools/boundary/check.mjs
-node scripts/lobe_assets.mjs --check
+(cd ../hermes-web && node scripts/lobe_assets.mjs --check)
 ```
 
 ## Smoke and live tests

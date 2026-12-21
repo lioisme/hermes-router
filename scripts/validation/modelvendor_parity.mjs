@@ -15,8 +15,13 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
+// OGANESSON_V1 T2.4:语料单源 = hermes-core 夹具;TS 镜像 = hermes-web 同级检出。
+const family = join(root, '..')
 const corpus = JSON.parse(
-  readFileSync(join(root, 'scripts', 'validation', 'modelvendor_corpus.json'), 'utf8'),
+  readFileSync(
+    join(family, 'hermes-core', 'rust', 'foundation', 'ai-lexicon', 'tests', 'fixtures', 'modelvendor_corpus.json'),
+    'utf8',
+  ),
 )
 if (!Array.isArray(corpus.entries) || corpus.entries.length < 400) {
   console.error(`语料缺失或规模不足:${corpus.entries?.length ?? 0}(须 ≥400)`)
@@ -25,7 +30,7 @@ if (!Array.isArray(corpus.entries) || corpus.entries.length < 400) {
 
 const { classify, MODEL_VENDOR_KEYS } = await import(
   // 绝对 file:// URL → 原生 type-stripping 可解析;相对串在 ESM 里没有扩展名解析。
-  new URL(`file://${join(root, 'webui', 'src', 'lib', 'domain', 'modelvendor.ts')}`).href
+  new URL(`file://${join(family, 'hermes-web', 'src', 'lib', 'domain', 'modelvendor.ts')}`).href
 )
 
 const keySet = new Set(MODEL_VENDOR_KEYS)

@@ -196,7 +196,7 @@ CREATE TABLE "channel_credentials" (
     key_hint   TEXT NOT NULL DEFAULT '',
     is_active  INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER))
-, kind TEXT NOT NULL DEFAULT 'apikey', oauth_provider_id TEXT, refresh_token_cipher BLOB, expires_at INTEGER, oauth_meta TEXT NOT NULL DEFAULT '{}', account_key TEXT NULL);
+, kind TEXT NOT NULL DEFAULT 'apikey', oauth_provider_id TEXT, refresh_token_cipher BLOB, expires_at INTEGER, oauth_meta TEXT NOT NULL DEFAULT '{}', account_key TEXT NULL, priority INTEGER NOT NULL DEFAULT 0, weight INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0);
 -- table channel_endpoints
 CREATE TABLE "channel_endpoints" (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -219,8 +219,8 @@ CREATE TABLE "channels" (
     -- 元数据默认(API create 路径不显式携带;epoch 形态 DEFAULT,V2 口径一致)
     created_at      INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER)),
     updated_at      INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER)),
-    attempt_policy_id INTEGER NULL
-    REFERENCES routing_policies(id) ON DELETE SET NULL, protocols TEXT NOT NULL DEFAULT '[]', user_agent_strategy TEXT NOT NULL DEFAULT 'built_in' CHECK (user_agent_strategy IN ('built_in', 'passthrough', 'gateway_default', 'custom')));
+    credential_policy TEXT NOT NULL DEFAULT 'rotate'
+        CHECK (credential_policy IN ('rotate', 'ordered', 'weighted')), protocols TEXT NOT NULL DEFAULT '[]', user_agent_strategy TEXT NOT NULL DEFAULT 'built_in' CHECK (user_agent_strategy IN ('built_in', 'passthrough', 'gateway_default', 'custom')));
 -- table client_whitelist
 CREATE TABLE client_whitelist (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -353,9 +353,11 @@ INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('credential_not_set', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('credential_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('cycle_not_offered', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, 1795337122);
-INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_busy', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_busy', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('invalid_credential_weight', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1797811200);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('invalid_route_order', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1797811200);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_constraint', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
-INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_unavailable', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('driver_build_request', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('driver_unsupported', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('email_disabled', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
@@ -499,7 +501,6 @@ INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('route_duplicate', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('route_target_ambiguous', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('route_target_missing', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
-INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('routing_policy_conflict', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('secret_rotation_failed', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('secret_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor+status_code', 9, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('theme_not_found', 404, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
@@ -2337,15 +2338,6 @@ CREATE TABLE routing_decisions (
     elapsed_ms       INTEGER NULL,
     created_at       INTEGER NOT NULL
 );
--- table routing_policies
-CREATE TABLE "routing_policies" (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT NOT NULL UNIQUE,
-    kind        TEXT NOT NULL,
-    params_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(params_json)),
-    is_active   INTEGER NOT NULL DEFAULT 1,
-    created_at  INTEGER NOT NULL
-);
 -- table archive_state
 -- COLD_ARCHIVE_V1:每张按量归档表的热水位;预聚合表永不随归档删除。
 CREATE TABLE archive_state (
@@ -2708,6 +2700,8 @@ CREATE TABLE virtual_model_routes (
     physical_model_id INTEGER NOT NULL REFERENCES physical_models(id) ON DELETE CASCADE,
     weight           INTEGER NOT NULL DEFAULT 100,
     priority         INTEGER NOT NULL DEFAULT 0,
+    -- 分流位置(OGANESSON_V1 T3.1:`ordered` 策略的序键,每个平台模型内从 0 起连续)
+    position         INTEGER NOT NULL DEFAULT 0,
     is_active        INTEGER NOT NULL DEFAULT 1,
     UNIQUE(virtual_model_id, physical_model_id)
 );
@@ -2716,8 +2710,9 @@ CREATE TABLE "virtual_models" (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     name              TEXT NOT NULL UNIQUE,
     description       TEXT NOT NULL DEFAULT '',
-    -- 策略注册表行(NULL = 缺省 priority_weight)
-    routing_policy_id INTEGER NULL REFERENCES routing_policies(id) ON DELETE SET NULL,
+    -- 分流策略(OGANESSON_V1 T3.1:策略是使用方的属性;两值闭集,缺省 ordered)
+    routing_policy TEXT NOT NULL DEFAULT 'ordered'
+        CHECK (routing_policy IN ('ordered', 'weighted')),
     is_active         INTEGER NOT NULL DEFAULT 1,
     created_at        INTEGER NOT NULL,
     input_price       INTEGER NOT NULL DEFAULT 0 CHECK (input_price  BETWEEN 0 AND 1000000000000),

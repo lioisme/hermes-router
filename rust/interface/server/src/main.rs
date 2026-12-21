@@ -16,8 +16,8 @@ use hermes_router_gateway::config::Config;
 /// UNQUADBIUM_V1 令③:一次性数据库迁移子命令(部署时手动执行;运行期零迁移)。
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// 初始化/升级数据库：空库应用基线 schema 与种子；存量库仅支持 35→36
-    /// 一次性升级并封印代次。`--dry-run` 只读预演升级；`--status` 只读打印
+    /// 初始化/升级数据库：空库应用基线 schema 与种子；存量库沿升级链
+    /// （35→36→37）一次性升级并封印代次。`--dry-run` 只读预演升级；`--status` 只读打印
     /// 当前代次（两者互斥）。退出码 0 = 成功，101 = 不支持/IO 失败。
     Migrate {
         /// 只报不写：事务内预演升级并回滚，存量文件零写回。
@@ -123,6 +123,10 @@ struct Args {
     /// OAuth redirect_uri 派生,空 = 不携带)
     #[arg(long)]
     public_base_url: Option<String>,
+    /// 控制台/前端对外基址(OGANESSON_V1 T2.3;覆盖
+    /// $HERMES_ROUTER_CONSOLE_BASE_URL;OAuth 回调与支付 return_url 指向它)
+    #[arg(long)]
+    console_base_url: Option<String>,
     /// 受信代理 CIDR(PRISM_V1 D8;可多次传入,追加于 env/文件解析结果之后;
     /// 真实 IP 解析信任边界)
     #[arg(long = "trusted-proxy")]
@@ -244,6 +248,8 @@ async fn main() {
         port: args.port.unwrap_or(config.port),
         // HARMONY_V1 D7:CLI 覆盖对外基址(缺省保留 env/文件解析结果)
         public_base_url: args.public_base_url.or(config.public_base_url.clone()),
+        // OGANESSON_V1 T2.3:CLI 覆盖控制台基址(缺省保留 env 解析结果)
+        console_base_url: args.console_base_url.or(config.console_base_url.clone()),
         // PRISM_V1 D8:CLI 追加受信代理 CIDR(与 env/文件合并)
         trusted_proxies: {
             let mut list = config.trusted_proxies.clone();

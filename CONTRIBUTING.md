@@ -16,7 +16,7 @@ Prerequisites:
 > `webui/dist` exists. Always build the frontend first on a fresh clone:
 
 ```bash
-cd webui && npm ci && npm run build && cd ..
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 ```
 
 ### Sibling repository
@@ -42,7 +42,7 @@ under `rust/drivers/vendors/`; other public vendors live in `hermes-driver`.
 All of the following must pass before a PR can be merged (CI enforces them):
 
 ```bash
-cd webui && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build && cd ..
+(cd ../hermes-web && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -j 2

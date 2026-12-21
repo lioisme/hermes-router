@@ -19,7 +19,7 @@ const ROOT = process.argv[2] ?? '.'
 // 两条 HTTP 呈现腿都要扫:`/admin/*`、`/v1/*` 在 api crate,而 `/auth/*`(含
 // `/auth/oauth/identities`)在 iam crate —— 只扫前者会把后者的真形状误判成死契约。
 const BACKEND_SRC = ['rust/interface/api/src', 'rust/interface/iam/src', 'rust/interface/platform/src']
-const TYPES = path.join(ROOT, 'webui/src/api/types.ts')
+const TYPES = path.join(ROOT, '..', 'hermes-web/src/api/types.ts')
 
 /** 后端在响应位发的、前端**故意**不具名承载的键(键 → 理由)。
  *  实测现值仅一条(202 防枚举回执,SDK 返回 void)。此表是机制而非兜底:

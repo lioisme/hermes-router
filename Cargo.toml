@@ -107,7 +107,7 @@ tower = { version = "0.5", features = ["util"] }
 # WO-141 令⑤改判:GZIP/Brotli 无损压缩升为业主明令 —— 增补 compression-br,
 # 压缩门覆盖 API JSON 面 + 静态腿(运行时开关 settings `response_compression_enabled`,
 # 默认启用;推理/SSE 流式端点不进压缩门)。
-tower-http = { version = "0.6", features = ["trace", "fs", "compression-gzip", "compression-br", "request-id"] }
+tower-http = { version = "0.6", features = ["trace", "fs", "compression-gzip", "compression-br", "request-id", "cors"] }
 http-body-util = "0.1"
 futures = "0.3"
 async-trait = "0.1"

@@ -232,7 +232,9 @@ fn resolve_provider(
 /// authorize_url(既有契约,补 login_mode 便于前端单点分叉);Widget(Telegram
 /// 等 bot 核验平台)= authorize_url 为 null,改携 bot_username 与显式 state
 /// (前端据此装配官方 widget,载荷桥接既有 callback 的 `code` 参数)。
-/// state 出参与 authorize_url 内嵌同源(双重提交 cookie 仍由 Set-Cookie 闭环)。
+/// state 出参与 authorize_url 内嵌同源。OGANESSON_V1 T2.3:redirect 形态也把
+/// state 交给前端(浏览器 nonce,跨源部署下三方 cookie 不可依赖);widget 形态
+/// 原本就靠出参 state 装配官方 widget。
 fn start_response_body(
     p: &dyn OAuthProvider,
     creds: &ProviderCredentials,
@@ -240,7 +242,11 @@ fn start_response_body(
     nonce: &str,
 ) -> IamResult<serde_json::Value> {
     Ok(match p.login_mode() {
-        LoginMode::Redirect => json!({ "authorize_url": url, "login_mode": "redirect" }),
+        LoginMode::Redirect => json!({
+            "authorize_url": url,
+            "login_mode": "redirect",
+            "state": nonce,
+        }),
         LoginMode::Widget => {
             let bot = creds.client_id.trim();
             if bot.is_empty() {
@@ -296,11 +302,7 @@ pub(crate) async fn oauth_start(
     let nonce = hermes_router_oauth::new_state();
     let verifier = hermes_router_oauth::new_pkce_verifier();
     let state_hash = hermes_core_primitives::crypto::sha256_hex(nonce.as_bytes());
-    let base = resolve_oauth_base(
-        iam.public_base_url.as_deref().map(String::as_str),
-        &headers,
-        peer.0,
-    );
+    let base = resolve_oauth_base(iam.oauth_base_override(), &headers, peer.0);
     let url = p.authorize_url(
         &creds,
         &nonce,
@@ -369,11 +371,7 @@ pub(crate) async fn oauth_link_start(
     let nonce = hermes_router_oauth::new_state();
     let verifier = hermes_router_oauth::new_pkce_verifier();
     let state_hash = hermes_core_primitives::crypto::sha256_hex(nonce.as_bytes());
-    let base = resolve_oauth_base(
-        iam.public_base_url.as_deref().map(String::as_str),
-        &headers,
-        peer.0,
-    );
+    let base = resolve_oauth_base(iam.oauth_base_override(), &headers, peer.0);
     let url = p.authorize_url(
         &creds,
         &nonce,
@@ -434,13 +432,9 @@ pub(crate) async fn oauth_callback(
 ) -> IamResult<Response> {
     // PINNACLE_V1 D2:清除 cookie 的 Secure 判定与 start 时同源(请求域派生);
     // 属性错配会导致 http 线路拒收清除头,残留 state 可被 TTL 内重放路径引用
-    let secure = resolve_oauth_base(
-        iam.public_base_url.as_deref().map(String::as_str),
-        &headers,
-        peer.0,
-    )
-    .map(|(_, s)| s)
-    .unwrap_or(iam.cookie_secure);
+    let secure = resolve_oauth_base(iam.oauth_base_override(), &headers, peer.0)
+        .map(|(_, s)| s)
+        .unwrap_or(iam.cookie_secure);
     let clear = [
         oauth_cookie(OAUTH_STATE_COOKIE, "", secure, true, 0),
         oauth_cookie(OAUTH_MODE_COOKIE, "", secure, true, 0),
@@ -514,19 +508,18 @@ async fn oauth_callback_inner(
     // —— 登录 CSRF 防线(回调必须来自发起登录的同一浏览器);provider/mode/
     // PKCE verifier/TTL 的权威值全部在 `oauth_states` 行(服务端唯一事实源)。
     let state_hash = hermes_core_primitives::crypto::sha256_hex(body.state.as_bytes());
-    let Some(cookie_ref) = cookie_state else {
-        return Err(err(
-            StatusCode::UNAUTHORIZED,
-            "oauth_state_invalid",
-            "oauth state mismatch; restart the sign-in flow",
-        ));
-    };
-    if !constant_time_eq(&cookie_ref, &state_hash) {
-        return Err(err(
-            StatusCode::UNAUTHORIZED,
-            "oauth_state_invalid",
-            "oauth state mismatch; restart the sign-in flow",
-        ));
+    // OGANESSON_V1 T2.3(要求 5):跨源部署下 Set-Cookie 被三方 cookie 策略丢弃 ——
+    // CSRF 绑定改**浏览器 nonce**:start 响应把 state 交给前端保存,回调页先本地
+    // 比对再把 state 送回;服务端以 `oauth_states` 行(单次消费 + TTL + provider
+    // 绑定 + PKCE)为权威。同源旧客户端仍带 cookie 时照旧做常量时间校验(双保险)。
+    if let Some(cookie_ref) = cookie_state {
+        if !constant_time_eq(&cookie_ref, &state_hash) {
+            return Err(err(
+                StatusCode::UNAUTHORIZED,
+                "oauth_state_invalid",
+                "oauth state mismatch; restart the sign-in flow",
+            ));
+        }
     }
     // 服务端裁决:命中即焚(单次消费)+ 到期判定(V86)+ provider 绑定 +
     // verifier 解密 —— 四者一行定夺;mode 由服务端记录给出(唯一事实源)。
@@ -563,12 +556,7 @@ async fn oauth_callback_inner(
     // PINNACLE_V1 D2:exchange 携带与 authorize **同源派生**的 redirect_uri
     // (回调请求与 start 同访问域 → 派生值一致,RFC 6749 §4.1.3 校验必过)
     let redirect = redirect_uri_from_base(
-        resolve_oauth_base(
-            iam.public_base_url.as_deref().map(String::as_str),
-            &headers,
-            peer.0,
-        )
-        .as_ref(),
+        resolve_oauth_base(iam.oauth_base_override(), &headers, peer.0).as_ref(),
         &provider,
     );
     let token = p

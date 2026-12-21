@@ -36,7 +36,7 @@ git clone https://github.com/lioisme/hermes-driver.git ../hermes-driver
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
 git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
 
-cd webui && npm ci && npm run build && cd ..
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -63,7 +63,7 @@ node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/validation/spelling.mjs .
 node scripts/validation/sqlite_boundary.mjs .
-node scripts/lobe_assets.mjs --check
+(cd ../hermes-web && node scripts/lobe_assets.mjs --check)
 node tools/boundary/check.mjs
 node tools/boundary/check_metadata.mjs
 ```
@@ -71,7 +71,7 @@ node tools/boundary/check_metadata.mjs
 Frontend checks:
 
 ```bash
-cd webui && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build && cd ..
+(cd ../hermes-web && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build)
 ```
 
 A red gate is a finding, not an obstacle: identify whether it is a measurement
@@ -147,9 +147,9 @@ threshold, delete a test, or invent a baseline to make a gate green.
 | Deployment, backup, metrics | `docs/OPERATIONS.md` |
 | Data lifecycle and archives | `docs/DATA.md` |
 | Build, tests, gates | `docs/DEVELOPMENT.md` |
-| Web console | `docs/WEBUI.md` |
-| Design tokens | `docs/DESIGN.md` |
-| Vendored UI modifications | `docs/VENDORED_UI.md` |
+| Web console | paired `hermes-web` repository (its own docs) |
+| Design tokens | paired `hermes-web` repository (its own docs) |
+| Vendored UI | paired `hermes-web` repository (its own docs) |
 | Terminology | `docs/TERMS.md` |
 
 ## Deployment

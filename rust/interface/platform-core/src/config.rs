@@ -133,6 +133,19 @@ pub struct Config {
     /// 锁定);None/空 = 随当前访问域派生(受信 XFH/Host,多线路),无合法来源
     /// 时不携带(GitHub 登记回调兜底;Google 等强制平台须配置)。
     pub public_base_url: Option<String>,
+    /// OGANESSON_V1 T2.3(要求 5):**控制台/前端对外基址**
+    /// (`HERMES_ROUTER_CONSOLE_BASE_URL` / `--console-base-url`;仅部署期配置,
+    /// 不是运行时设置)。OAuth 回调落前端域、支付 `return_url` 指向控制台;
+    /// None/空 = 回落 `public_base_url` / 请求域派生(单线路既有语义不变)。
+    pub console_base_url: Option<String>,
+    /// OGANESSON_V1 T2.3:跨源白名单(`HERMES_ROUTER_CORS_ALLOWED_ORIGINS`,逗号
+    /// 分隔的完整 origin;空 = 不启用 CORS,同源部署零变化)。不启 credentials
+    /// (前端用 Authorization 头,不依赖跨站 cookie)。
+    pub cors_allowed_origins: Vec<String>,
+    /// OGANESSON_V1 T2.4:内嵌前端启停(`HERMES_ROUTER_WEBUI_ENABLED`,缺省 true;
+    /// false ⇒ 文档腿统一 JSON 404、`/health.webui = "disabled"`)。Docker
+    /// compose 可配置;前后端分离部署可关闭以缩小二进制面。
+    pub webui_enabled: bool,
 }
 
 /// 主密钥持久化文件名(与数据库同目录;PORTAL_V2 §5.1.1)。
@@ -329,6 +342,11 @@ fn persist_secret_file(path: &std::path::Path, secret: &str) -> std::io::Result<
 /// 须为 http(s) URL 且去尾斜杠;非法值启动即 panic(fail-fast —— 该值错误
 /// 会导致 OAuth 回调整体失效,静默降级只会延迟暴露)。
 fn normalize_public_base_url(raw: &str) -> Option<String> {
+    normalize_base_url(raw, "HERMES_ROUTER_PUBLIC_BASE_URL")
+}
+
+/// 基址归一(public/console 同形;空 = None,非法启动即 panic)。
+fn normalize_base_url(raw: &str, env_name: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -339,7 +357,7 @@ fn normalize_public_base_url(raw: &str) -> Option<String> {
     match stripped {
         Some(rest) if !rest.is_empty() => Some(trimmed.trim_end_matches('/').to_string()),
         _ => panic!(
-            "HERMES_ROUTER_PUBLIC_BASE_URL is not a valid public base URL (expected absolute URL with scheme https:// or http://, no query/fragment): `{trimmed}`"
+            "{env_name} is not a valid base URL (expected absolute URL with scheme https:// or http://, no query/fragment): `{trimmed}`"
         ),
     }
 }
@@ -428,6 +446,25 @@ impl Config {
                 "HERMES_ROUTER_PUBLIC_BASE_URL",
                 "",
             )),
+            // OGANESSON_V1 T2.3:控制台基址(空 = None,回落 public_base_url/请求域)
+            console_base_url: normalize_base_url(
+                &env_or("HERMES_ROUTER_CONSOLE_BASE_URL", ""),
+                "HERMES_ROUTER_CONSOLE_BASE_URL",
+            ),
+            // OGANESSON_V1 T2.3:跨源白名单(默认空 = 不启用)
+            cors_allowed_origins: env_or("HERMES_ROUTER_CORS_ALLOWED_ORIGINS", "")
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.trim_end_matches('/').to_string())
+                .collect(),
+            // OGANESSON_V1 T2.4:内嵌前端启停(默认 on)
+            webui_enabled: !matches!(
+                env_or("HERMES_ROUTER_WEBUI_ENABLED", "true")
+                    .to_ascii_lowercase()
+                    .as_str(),
+                "false" | "0" | "off" | "no"
+            ),
         }
     }
 }
@@ -456,6 +493,9 @@ pub(crate) mod tests_support_config {
             db_max_connections: 1,
             db_busy_timeout_ms: 0,
             public_base_url: None,
+            console_base_url: None,
+            cors_allowed_origins: Vec::new(),
+            webui_enabled: true,
         }
     }
 

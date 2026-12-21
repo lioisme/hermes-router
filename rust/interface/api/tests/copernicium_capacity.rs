@@ -692,7 +692,7 @@ async fn credential_limit_rejects_without_egress_or_d04_fee_and_release_restores
         .await
         .unwrap();
     let (status, error, _) = chat(&fixture.state, &fixture.token).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{error}");
     assert_eq!(error["error"]["code"], "provider_capacity_exhausted");
     assert_eq!(
         mock.hits.load(Ordering::SeqCst),
@@ -736,7 +736,7 @@ async fn instance_limit_is_shared_by_two_credentials_and_multiple_model_routes()
         "two occupied slots must belong to distinct credentials"
     );
     let (status, error, _) = chat(&fixture.state, &fixture.token).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{error}");
     assert_eq!(error["error"]["code"], "provider_capacity_exhausted");
     assert_eq!(
         mock.hits.load(Ordering::SeqCst),
@@ -823,7 +823,7 @@ async fn sse_capacity_is_held_until_drop_after_first_frame_or_before_body_poll()
         );
         let hits = mock.hits.load(Ordering::SeqCst);
         let (status, error, _) = chat(&fixture.state, &fixture.token).await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{error}");
         assert_eq!(error["error"]["code"], "provider_capacity_exhausted");
         assert_eq!(mock.hits.load(Ordering::SeqCst), hits);
         assert_platform_rejection_is_free(&fixture, "provider_capacity_exhausted").await;
@@ -867,7 +867,7 @@ async fn images_embeddings_and_chat_share_the_same_instance_capacity() {
     ] {
         let (status, error, _) =
             call(&fixture.state, "POST", path, &fixture.token, Some(request)).await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}: {error}");
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{path}: {error}");
         assert_eq!(error["error"]["code"], "provider_capacity_exhausted");
         assert_eq!(mock.hits.load(Ordering::SeqCst), 1);
     }
@@ -990,7 +990,7 @@ async fn credential_capacity_dto_is_owner_scoped_and_cooldown_zero_clears_live_s
     mock.release.notify_waiters();
     assert!(first.await.unwrap().0.is_server_error());
     let (status, error, _) = chat(&fixture.state, &fixture.token).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{error}");
     assert_eq!(error["error"]["code"], "provider_credential_cooling");
     assert_eq!(mock.hits.load(Ordering::SeqCst), 1);
     patch_config(
@@ -1057,7 +1057,7 @@ async fn first_failure_cools_credential_across_endpoints_and_routes_until_ttl_ex
         "first failure must not reselect the same credential at another endpoint/model"
     );
     let (status, error, _) = chat(&fixture.state, &fixture.token).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{error}");
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{error}");
     assert_eq!(error["error"]["code"], "provider_credential_cooling");
     assert_eq!(mock.hits.load(Ordering::SeqCst), 1);
     assert_platform_rejection_is_free(&fixture, "provider_credential_cooling").await;
@@ -1069,7 +1069,7 @@ async fn first_failure_cools_credential_across_endpoints_and_routes_until_ttl_ex
             if status == StatusCode::OK {
                 break;
             }
-            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+            assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
             assert_eq!(body["error"]["code"], "provider_credential_cooling");
             assert_eq!(
                 mock.hits.load(Ordering::SeqCst),

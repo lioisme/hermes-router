@@ -13,30 +13,31 @@ client model → virtual model → virtual model route(s) → channel → endpoi
 | Entity | Table | Role |
 |---|---|---|
 | Platform model | `virtual_models` | Public model name, prices, modalities, tier, routing policy |
-| Route | `virtual_model_routes` | Links a platform model to an upstream model with weight and priority |
+| Route | `virtual_model_routes` | Links a platform model to an upstream model with weight, priority and explicit position |
 | Upstream model | `physical_models` | Upstream model id on a specific provider |
-| Channel | `channels` | Upstream connection: protocol set, UA policy, attempt policy |
+| Channel | `channels` | Upstream connection: protocol set, UA policy, credential policy |
 | Endpoint | `channel_endpoints` | Base URL, priority, protocol subset, enabled flag |
-| Credential | `channel_credentials` | Encrypted upstream key or OAuth material |
+| Credential | `channel_credentials` | Encrypted upstream key or OAuth material with scheduling facts |
 | Account block | `upstream_account_blocks` | Upstream account disable window |
 
-A platform model may have several routes. Each route contributes a weight and a
-priority; lower priority values are preferred, and weights break ties within a
-priority band.
+A platform model may have several routes. `ordered` uses each route's explicit
+`position` (creation order within the model); `weighted` uses `priority`
+(lower first) and `weight`.
 
 ## Routing policies
 
-The policy for a platform model is stored in `routing_policies` and selected by
-`kind`:
+The policy for a platform model is a column on the model itself
+(`virtual_models.routing_policy`). Two policies exist:
 
 | Kind | Behavior |
 |---|---|
-| `priority_weight` | Default. Order by priority, then weighted choice within the band |
-| `weighted_round_robin` | Smooth weighted round-robin across eligible routes |
-| `failover` | Try routes in priority order until one succeeds |
-| `random` | Uniform random choice among eligible routes |
-| `least_inflight` | Prefer the route with the fewest in-flight requests |
-| `least_cost` | Prefer the route with the lowest current cost |
+| `ordered` | Default. Try routes by `position` (creation order; administrators can reorder), then id |
+| `weighted` | Group by `priority` (lower first); within a band pick the first by smooth weighted round-robin and fall back through the band by weight |
+
+An upstream model never reports whether it is busy or idle. The platform model
+walks the policy order and tries the next candidate when the current one
+refuses the attempt (rate limit, capacity, upstream error). `ordered` makes
+that sequence explicit; `weighted` spreads load across a band.
 
 An attempt can fail over to the next candidate within the retry budget. The
 single decision is the core HTTP responsibility classifier:
@@ -81,18 +82,23 @@ media all use the same all-candidates-busy wait loop; the request remains
 
 ## Endpoint and credential scheduling
 
-Within a channel, the invoker plans an ordered list of `(endpoint, credential)`
-attempts:
+Within a channel, the invoker plans an ordered list of `(credential, endpoint)`
+attempts: credentials are ranked by `priority` (higher first), `position`
+(lower first) and pool index; each credential is then paired with the channel's
+active endpoints in `priority` order, truncated by the host attempt cap.
 
-| Credential strategy | Behavior |
+The provider's credential policy (`channels.credential_policy`) chooses the
+first credential:
+
+| Credential policy | Behavior |
 |---|---|
-| `credential_major` | Default. Iterate credentials first, endpoints second |
-| `round_robin_endpoint_major` | Rotate endpoints first, credentials second |
-| `weighted_random` | Weighted random credential choice per endpoint |
-| `fill_first` | Drain the first healthy credential before moving on |
+| `rotate` | Default. Start each request one step further around the rank, so requests spread evenly across the pool |
+| `ordered` | Always start at the highest-ranked credential (primary/backup) |
+| `weighted` | Within the highest `priority` band, pick the starting credential by smooth weighted round-robin on `weight`; lower bands are only reached after the higher band is exhausted |
 
-A channel can carry an `attempt_policy` that overrides retry and timeout
-parameters for its routes.
+`rotate` and `weighted` advance their cursor only when a credential is actually
+attempted; skipped candidates do not consume their turn. A provider with no
+credential rows is an anonymous channel: each endpoint is tried once.
 
 ## Credential and upstream failover
 

@@ -20,4 +20,4 @@
 # 抓包 golden 必须**逐字节保真**:HTTP 报头的行分隔符是 CRLF,而 `* text=auto eol=lf`
 # 会把入库 blob 归一成 LF ⇒ 新检出上 `include_str!` 的 golden 与出站字节不再相等
 # (实测:HEAD 的 blob 545 B → 530 B,NEPTUNIUM_V1 D9 首提交即踩到)。故显式关掉归一化。
-rust/drivers/vendors/opencode/fixtures/* -text
+# (opencode 厂商抓包夹具已随驱动迁出;旧 -text 规则随路径退役)

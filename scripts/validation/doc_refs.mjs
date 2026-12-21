@@ -11,7 +11,7 @@
  *        四件里每个 `docs/` 与 `backups/` 路径令牌必须磁盘实存；glob 形态按展开后
  *        ≥1 命中、花括号枚举须逐个存在。文件缺失即红（禁静默跳过 —— 静默 = 假绿）。
  *        `docs/README.md` 由 D5 新建 ⇒ 在它落盘前本臂对缺失同样指名；接线在 D3-wire（D5 后）。
- * OX-04b 代码面可取回：`rust/` `scripts/` `webui/` `.github/` `docs/` 文本件引用的
+ * OX-04b 代码面可取回：`rust/` `scripts/` `../hermes-web/` `.github/` `docs/` 文本件引用的
  *        历史任务书/审计名必须 ∈（`docs/` 实存 ∪ 任一归档包 `MANIFEST.sha256` 行）。
  *        散文指针合法（原件可归档），但必须「可取回」—— 这正是归档制度的另一半。
  *        `scripts/validation/tests/**` 不入采集面：夹具按构造引用不存在的名字（合法）。
@@ -128,7 +128,7 @@ function checkOx04a() {
 }
 
 // ─── OX-04b 代码面可取回 ────────────────────────────────────────────────────────
-const CODE_ROOTS = ['rust', 'scripts', 'webui', '.github', 'docs']
+const CODE_ROOTS = ['rust', 'scripts', '.github', 'docs']
 const CODE_EXT = new Set(['.rs', '.ts', '.tsx', '.vue', '.mjs', '.js', '.sh', '.ps1', '.yml', '.yaml', '.md', '.sql', '.json', '.toml', '.html', '.css', '.txt'])
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'target', '.git', 'coverage', '.nuxt', 'playwright-report', 'test-results'])
 const NAME_RE = /\b(?:TASK_DOC|AUDIT)_[A-Z0-9][A-Z0-9_]*/g

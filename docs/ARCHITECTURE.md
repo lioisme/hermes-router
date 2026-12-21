@@ -58,7 +58,7 @@ pinned by `.github/hermes-core-revision`.
    database exits instead of competing for the write lock.
 2. Resolve the master key and JWT signing key.
 3. Verify the database exists and `PRAGMA user_version` equals `SCHEMA_GENERATION`
-   (36). Missing/drifted databases must be initialized or restored offline with
+   (37). Missing/drifted databases must be initialized or restored offline with
    `hermes-router migrate`.
 4. Open the single SQLite connection, load read-only configuration, build the
    driver fleet and assemble the Axum application.
@@ -107,18 +107,17 @@ policy. See [CORE_BOUNDARY.md](CORE_BOUNDARY.md).
 ## Persistence
 
 The schema baseline is `rust/db/schema_baseline.sql`; the generation constant is
-`SCHEMA_GENERATION = 36` in `rust/interface/api/src/db_init.rs`. An empty
+`SCHEMA_GENERATION = 37` in `rust/interface/api/src/db_init.rs`. An empty
 database is initialized from the baseline and seeds. An existing database must
-match the generation exactly; the only supported upgrade is 35→36, applied only
-through the migration command. There is no migration ledger or checksum table.
+match the generation exactly; supported upgrades are the chain 35→36→37, applied
+only through the migration command. There is no migration ledger or checksum table.
 
 Important table groups:
 
 - `users`, `user_sessions`, `api_keys`, `auth_events`, `login_throttle`, `oauth_*`
 - `channels`, `channel_endpoints`, `channel_credentials`
 - `provider_instances`, `provider_credentials`
-- `physical_models`, `virtual_models`, `virtual_model_routes`,
-  `routing_policies`
+- `physical_models`, `virtual_models`, `virtual_model_routes`
 - `wallets`, `wallet_transactions`, `wallet_topups`,
   `withdrawal_orders`
 - `invite_codes`, `invite_relations`, `gifts`, `gift_models`, `tasks`,

@@ -22,7 +22,7 @@ use crate::state::PlatformState;
 #[folder = "../../../webui/dist"]
 struct EmbeddedAssets;
 
-// --- SEO manifest (build-time, see webui/vite.config.ts::seoManifest) ---
+// --- SEO manifest (build-time, see hermes-web/vite.config.ts::seoManifest) ---
 
 /// 构建期 `dist/seo-manifest.json` 的一条路由(路径 + 五语文案 + 收录闸)。
 #[derive(Debug, Clone, Deserialize)]
@@ -304,7 +304,7 @@ fn og_locale(lang: &str) -> &'static str {
     }
 }
 
-/// 五语 → BCP-47 文档语言(与 `webui/src/locales/langs.ts::DOCUMENT_LANGS` 同值)。
+/// 五语 → BCP-47 文档语言(与 `hermes-web/src/locales/langs.ts::DOCUMENT_LANGS` 同值)。
 fn document_lang(lang: &str) -> &'static str {
     match lang {
         "en" => "en",
@@ -770,6 +770,10 @@ pub async fn serve_or_spa(State(app): State<PlatformState>, req: Request) -> Res
     use tower::ServiceExt;
     let path = req.uri().path().to_string();
     if is_api_path(&path) {
+        return not_found_json();
+    }
+    // OGANESSON_V1 T2.4:内嵌前端停用 ⇒ 文档腿统一 JSON 404(不暴露 SPA)。
+    if !app.config.webui_enabled {
         return not_found_json();
     }
     // UNQUADUNIUM_V1 令①:canonical/OG/语言协商要读请求头(消费前取出,dev 腿仍可 oneshot)

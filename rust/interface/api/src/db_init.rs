@@ -34,11 +34,21 @@ use crate::config::{Config, DbKind};
 /// v16(WO-166 令③⑤):任务条件归门槛(`reward_task_gates`)+ flow 配对轨 token 列;
 /// 存量库须按对应发行说明一次性迁移后 `migrate` 封印,
 /// `migrate` 自动跑一次 rollup 重建回填 tokens(识别维需 Rust 归一)。
-pub const SCHEMA_GENERATION: i64 = 36;
+/// v37(OGANESSON_V1 T3.1):分流策略落列 —— `virtual_models.routing_policy` /
+/// `channels.credential_policy` 取代混两族的 `routing_policies` 注册表(表退役);
+/// `virtual_model_routes.position` 给 `ordered` 定序;`channel_credentials` 增
+/// `priority`/`weight`/`position`。存量库由 `migrate` 沿 35→36→37 一次性升级。
+pub const SCHEMA_GENERATION: i64 = 37;
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
-const UPGRADE_35_TO_36_SQL: &str = include_str!("db/upgrade_35_to_36.sql");
+
+/// 升级链:`(起始代次, 升级脚本)`,按代次升序;每支脚本把库升到下一代次。
+/// 脚本自身不开事务、不碰 PRAGMA —— 事务与代次封印由 `upgrade_to_current` 负责。
+const UPGRADE_CHAIN: &[(i64, &str)] = &[
+    (35, include_str!("db/upgrade_35_to_36.sql")),
+    (36, include_str!("db/upgrade_36_to_37.sql")),
+];
 
 pub async fn init_pool(config: &Config) -> Result<SqlitePool, sqlx::Error> {
     // T4:Postgres 本期未编译进二进制 —— 显式拒绝,禁止静默回落 SQLite
@@ -144,7 +154,10 @@ fn baseline_connect_options(config: &Config, create: bool) -> SqliteConnectOptio
         .create_if_missing(create)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
-        .busy_timeout(std::time::Duration::from_millis(0))
+        // OGANESSON_V1:迁移/建库连接给 5s 忙等 —— 同一进程刚关闭的连接池
+        // (WAL checkpoint / 锁释放)与紧随其后的 BEGIN IMMEDIATE 存在瞬态竞争,
+        // 0ms 忙等会把一次瞬态竞争变成硬错误(database is locked)。
+        .busy_timeout(std::time::Duration::from_secs(5))
         .foreign_keys(false)
 }
 
@@ -168,7 +181,7 @@ pub async fn init_fresh_database(config: &Config) -> Result<(), sqlx::Error> {
         sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, true)).await?;
     sqlx::raw_sql(BASELINE_SQL).execute(&mut conn).await?;
     rebuild_error_registry_conn(&mut conn).await?;
-    stamp_schema_generation(&mut conn).await?;
+    stamp_schema_generation(&mut conn, SCHEMA_GENERATION).await?;
     run_startup_seeds(&mut conn).await?;
     conn.close().await?;
     info!(
@@ -210,65 +223,121 @@ async fn ensure_generation_matches(conn: &mut sqlx::SqliteConnection) -> Result<
     Ok(())
 }
 
-async fn stamp_schema_generation(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx::Error> {
-    sqlx::raw_sql(&format!("PRAGMA user_version = {SCHEMA_GENERATION};"))
+async fn stamp_schema_generation(
+    conn: &mut sqlx::SqliteConnection,
+    generation: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::raw_sql(&format!("PRAGMA user_version = {generation};"))
         .execute(&mut *conn)
         .await
         .map(|_| ())
 }
 
-/// 只支持当前生产代次 35 -> 36：移除 hold/outbox/ledger/health 存储。
+/// 存量库沿 `UPGRADE_CHAIN` 升到当前代次:每支脚本升一代并封印,登记簿重建收尾,
+/// 全程一个事务。已是当前代次则无事;链上没有它的代次 = 拒绝,不做自动修补。
 pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Error> {
     let mut conn =
         sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
-    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-        .fetch_one(&mut conn)
-        .await?;
+    let version = database_generation_on(&mut conn).await?;
     if version == SCHEMA_GENERATION {
         conn.close().await?;
         info!(generation = SCHEMA_GENERATION, "database already current");
         return Ok(());
     }
-    if version != 35 {
-        return Err(sqlx::Error::Protocol(format!(
-            "unsupported schema generation {version}; this build upgrades only generation 35 -> {SCHEMA_GENERATION}"
-        )));
-    }
+    let steps = upgrade_steps(version)?;
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::raw_sql(UPGRADE_35_TO_36_SQL)
-        .execute(&mut *tx)
-        .await?;
+    apply_upgrade_steps(&mut tx, &steps).await?;
     rebuild_error_registry_tx(&mut tx).await?;
-    stamp_schema_generation(&mut tx).await?;
     tx.commit().await?;
     conn.close().await?;
     info!(generation = SCHEMA_GENERATION, "database upgraded");
     Ok(())
 }
 
-/// `status/--dry-run` 专用：只报不写。
+/// `--dry-run` 专用:与真实迁移同形(`BEGIN IMMEDIATE` + 整条升级链 + 代次封印 +
+/// 登记簿重建)走完后回滚,只报不写。`PRAGMA user_version` 是事务性的,回滚后库原样。
 pub async fn migrate_dry_run_report(config: &Config) -> Result<Vec<String>, sqlx::Error> {
     let mut conn =
         sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
-    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-        .fetch_one(&mut conn)
-        .await?;
+    let version = database_generation_on(&mut conn).await?;
     if version == SCHEMA_GENERATION {
         return Ok(Vec::new());
     }
-    if version != 35 {
+    let steps = upgrade_steps(version)?;
+    let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+    apply_upgrade_steps(&mut tx, &steps).await?;
+    rebuild_error_registry_tx(&mut tx).await?;
+    tx.rollback().await?;
+    Ok(steps
+        .iter()
+        .map(|step| {
+            format!(
+                "would upgrade schema generation {} -> {}",
+                step.from, step.to
+            )
+        })
+        .collect())
+}
+
+async fn apply_upgrade_steps(
+    tx: &mut sqlx::SqliteConnection,
+    steps: &[UpgradeStep<'_>],
+) -> Result<(), sqlx::Error> {
+    for step in steps {
+        sqlx::raw_sql(step.sql).execute(&mut *tx).await?;
+        stamp_schema_generation(tx, step.to).await?;
+    }
+    Ok(())
+}
+
+/// 升级链上从 `version` 起的全部步骤;链上没有则拒绝。
+fn upgrade_steps(version: i64) -> Result<Vec<UpgradeStep<'static>>, sqlx::Error> {
+    let steps: Vec<UpgradeStep<'static>> = UPGRADE_CHAIN
+        .iter()
+        .filter(|(from, _)| *from >= version)
+        .map(|(from, sql)| UpgradeStep {
+            from: *from,
+            to: from + 1,
+            sql,
+        })
+        .collect();
+    let complete = matches!(
+        (steps.first(), steps.last()),
+        (Some(first), Some(last)) if first.from == version && last.to == SCHEMA_GENERATION
+    );
+    if !complete {
+        let supported = UPGRADE_CHAIN
+            .iter()
+            .map(|(from, _)| from.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
         return Err(sqlx::Error::Protocol(format!(
-            "unsupported schema generation {version}; this build upgrades only generation 35 -> {SCHEMA_GENERATION}"
+            "unsupported schema generation {version}; this build upgrades only generations \
+             {supported} -> {SCHEMA_GENERATION}"
         )));
     }
-    let mut tx = conn.begin_with("BEGIN").await?;
-    sqlx::raw_sql(UPGRADE_35_TO_36_SQL)
-        .execute(&mut *tx)
-        .await?;
-    let _ = tx.rollback().await;
-    Ok(vec![format!(
-        "would upgrade schema generation 35 -> {SCHEMA_GENERATION}"
-    )])
+    Ok(steps)
+}
+
+struct UpgradeStep<'a> {
+    from: i64,
+    to: i64,
+    sql: &'a str,
+}
+
+async fn database_generation_on(conn: &mut sqlx::SqliteConnection) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("PRAGMA user_version")
+        .fetch_one(&mut *conn)
+        .await
+}
+
+/// 存量库迁移前的代次读数(`hermes-router migrate --status`)。
+pub async fn database_generation(config: &Config) -> Result<i64, sqlx::Error> {
+    let mut conn =
+        sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
+    let version = database_generation_on(&mut conn).await?;
+    conn.close().await?;
+    Ok(version)
 }
 
 /// `hermes-router migrate --status`：只读代次读数。
@@ -277,17 +346,6 @@ pub async fn migration_status(config: &Config) -> Result<String, sqlx::Error> {
     Ok(format!(
         "database generation: {generation}\nbinary generation:   {SCHEMA_GENERATION}"
     ))
-}
-
-/// 存量库迁移前的代次读数。
-pub async fn database_generation(config: &Config) -> Result<i64, sqlx::Error> {
-    let mut conn =
-        sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
-    let version: i64 = sqlx::query_scalar("PRAGMA user_version")
-        .fetch_one(&mut conn)
-        .await?;
-    conn.close().await?;
-    Ok(version)
 }
 
 /// 代码派生种子(每启幂等重播;原 run_migrations 尾段原样迁移)。

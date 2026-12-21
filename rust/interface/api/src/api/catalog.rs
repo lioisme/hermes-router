@@ -665,7 +665,7 @@ mod tests {
 
     fn vm(id: i64, name: &str) -> virtual_models::VirtualModelRow {
         virtual_models::VirtualModelRow {
-            routing_policy_id: None,
+            routing_policy: "ordered".into(),
             vendor_key: None,
             id,
             name: name.into(),

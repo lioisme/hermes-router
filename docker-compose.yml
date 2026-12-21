@@ -5,6 +5,7 @@ services:
       additional_contexts:
         hermes-core: ../hermes-core
         hermes-driver: ../hermes-driver
+        hermes-web: ../hermes-web
     image: ghcr.io/lioisme/hermes-router:latest
     container_name: hermes-router
     restart: unless-stopped
@@ -34,6 +35,10 @@ services:
       HERMES_ROUTER_ENV: production
       # 公网 OAuth 回调基址(显式锁定 redirect_uri,免依赖代理 proto 头):
       # HERMES_ROUTER_PUBLIC_BASE_URL: https://your-domain.example
+      # 控制台/前端基址(前后端分域部署;OAuth 回调与支付 return_url 指向它)
+      # HERMES_ROUTER_CONSOLE_BASE_URL: https://console.example
+      # 内嵌前端启停(OGANESSON_V1 T2.4;默认启用;false ⇒ 文档腿 JSON 404)
+      HERMES_ROUTER_WEBUI_ENABLED: "${WEBUI_ENABLED:-true}"
     # POLONIUM_V1 D7d:容器护栏(与 deploy/docker-compose.yml 同口径,见该文件注释)
     mem_limit: 1536m
     logging:

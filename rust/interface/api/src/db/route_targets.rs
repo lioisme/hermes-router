@@ -206,7 +206,7 @@ pub async fn invocation_targets_for_channels(
     let ids = serde_json::json!(channel_ids).to_string();
     let channels: Vec<ChannelRow> = sqlx::query_as(
         "SELECT c.id, c.slug, c.user_agent, c.is_active, c.created_at, c.updated_at, \
-                c.protocols, c.attempt_policy_id, pi.driver_name, c.user_agent_strategy, \
+                c.protocols, c.credential_policy, pi.driver_name, c.user_agent_strategy, \
                 COALESCE(pi.tls_verify, 1) AS tls_verify \
          FROM channels c LEFT JOIN provider_instances pi ON pi.channel_id = c.id \
          WHERE c.id IN (SELECT value FROM json_each(?))",
@@ -254,7 +254,8 @@ pub async fn invocation_targets_for_channels(
     }
     let credentials: Vec<ChannelCredentialRow> = sqlx::query_as(
         "SELECT id, channel_id, label, key_cipher, key_hint, is_active, created_at, kind, \
-                oauth_provider_id, refresh_token_cipher, expires_at, oauth_meta, account_key \
+                oauth_provider_id, refresh_token_cipher, expires_at, oauth_meta, account_key, \
+                priority, weight, position \
          FROM channel_credentials WHERE channel_id IN (SELECT value FROM json_each(?)) \
          ORDER BY id",
     )
@@ -328,6 +329,8 @@ pub struct RouteTargetRow {
     pub physical_model_id: i64,
     pub weight: i64,
     pub priority: i64,
+    /// `ordered` 策略的序键(管理台按此呈现 `ordered` 的尝试顺序)。
+    pub position: i64,
     pub is_active: i64,
     pub channel_id: i64,
     /// PINNACLE_V1 D4:显示名桥接列随 `physical_models.name` 退役
@@ -343,13 +346,13 @@ pub struct RouteTargetRow {
 }
 
 /// ORION_V1 D5:路由列表(含上游模型归属 JOIN;序与 virtual_models::list_routes
-/// 一致 = priority ASC, weight DESC)。
+/// 一致 = position ASC, id ASC,即 `ordered` 策略的尝试顺序)。
 pub async fn list_routes_with_target(
     pool: &sqlx::SqlitePool,
     virtual_model_id: i64,
 ) -> Result<Vec<RouteTargetRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT r.id, r.virtual_model_id, r.physical_model_id, r.weight, r.priority, r.is_active, \
+        "SELECT r.id, r.virtual_model_id, r.physical_model_id, r.weight, r.priority, r.position, r.is_active, \
                 pm.channel_id, pm.vendor_model_id, \
                 c.slug AS channel_slug, \
                 pm.is_active AS pm_is_active, c.is_active AS channel_is_active \
@@ -357,7 +360,7 @@ pub async fn list_routes_with_target(
          JOIN physical_models pm ON pm.id = r.physical_model_id \
          JOIN channels c ON c.id = pm.channel_id \
          WHERE r.virtual_model_id = ? \
-         ORDER BY r.priority ASC, r.weight DESC",
+         ORDER BY r.position ASC, r.id ASC",
     )
     .bind(virtual_model_id)
     .fetch_all(pool)
@@ -372,7 +375,7 @@ pub async fn get_route_with_target(
     route_id: i64,
 ) -> Result<Option<RouteTargetRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT r.id, r.virtual_model_id, r.physical_model_id, r.weight, r.priority, r.is_active, \
+        "SELECT r.id, r.virtual_model_id, r.physical_model_id, r.weight, r.priority, r.position, r.is_active, \
                 pm.channel_id, pm.vendor_model_id, \
                 c.slug AS channel_slug, \
                 pm.is_active AS pm_is_active, c.is_active AS channel_is_active \

@@ -374,7 +374,14 @@ async fn create_order(
         .map(str::to_string)
         .unwrap_or_else(|| origin.clone());
     let notify_url = format!("{}/payments/notify/{}", notify_origin, provider.id);
-    let return_url = format!("{}/payments/{}", origin, row.topup_no);
+    // OGANESSON_V1 T2.3:支付结果页在**控制台域**(前后端分域时不经 API 域)。
+    let console_origin = app
+        .config
+        .console_base_url
+        .as_deref()
+        .map(|base| base.trim_end_matches('/').to_string())
+        .unwrap_or_else(|| origin.clone());
+    let return_url = format!("{}/payments/{}", console_origin, row.topup_no);
     let protocol = Protocol::from_kind(&provider.kind).ok_or_else(|| {
         GatewayError::bad_gateway("unknown payment provider kind")
             .with_code("payment_response_unrecognized")

@@ -35,6 +35,8 @@ services:
       # deployment .env; deploy.ps1 also writes the live value.
       HERMES_ROUTER_PUBLIC_BASE_URL: "http://your-test-host.example:2018"
       HERMES_ROUTER_TRUSTED_PROXIES: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7"
+      # OGANESSON_V1 T2.4: embedded console on/off (default on).
+      HERMES_ROUTER_WEBUI_ENABLED: "${WEBUI_ENABLED:-true}"
     mem_limit: 1536m
     logging:
       driver: json-file

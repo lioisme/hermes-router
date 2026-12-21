@@ -16,7 +16,7 @@ The web console is embedded at compile time with `rust-embed`. `webui/dist` must
 exist before any Cargo command:
 
 ```bash
-cd webui && npm ci && npm run build && cd ..
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 cargo build --release -p hermes-router-server
 ```
 
@@ -29,7 +29,7 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -j 2
 
-cd webui && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build && cd ..
+(cd ../hermes-web && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build)
 
 node scripts/validation/license_consistency.mjs .
 node scripts/validation/doc_refs.mjs .
@@ -65,11 +65,13 @@ and produce misleading failures.
 ## Database schema
 
 - The only schema source is `rust/db/schema_baseline.sql`; `SCHEMA_GENERATION`
-  in `rust/interface/api/src/db_init.rs` is `36`.
+  in `rust/interface/api/src/db_init.rs` is `37`.
 - An empty database is created from the baseline with `hermes-router migrate`.
-  The only supported data upgrade is generation 35→36 (remove hold/outbox/ledger/
-  health storage, add wallet statement anchors). The server startup itself never
-  writes seeds, repairs or migrations.
+  Supported data upgrades are the chain 35→36→37 (35→36 removes
+  hold/outbox/ledger/health storage and adds wallet statement anchors; 36→37 moves
+  routing and credential policies onto the rows that use them, adds explicit route
+  order and credential scheduling columns, and retires `routing_policies`). The
+  server startup itself never writes seeds, repairs or migrations.
 - There is no migration ledger; startup validates only `PRAGMA user_version`.
 - The server refuses to start when `PRAGMA user_version` differs from
   `SCHEMA_GENERATION`. Runtime migrations do not exist.
@@ -79,7 +81,7 @@ and produce misleading failures.
 | Layer | Entry point | Scope |
 |---|---|---|
 | Rust unit/integration | `cargo test --workspace -j 2` | Domain logic, HTTP handlers, migrations, driver contracts |
-| Frontend unit | `npx vitest run` in `webui/` | Stores, components, i18n, API clients |
+| Frontend unit | `npx vitest run` in `../hermes-web/` | Stores, components, i18n, API clients |
 | Browser e2e | `node scripts/validation/e2e_run.mjs` | Real gateway + mock upstream + Playwright journeys |
 | Functional matrix | `node scripts/validation/phase_a.mjs --task all` | Task-based API scenarios across domains |
 | Smoke | CI smoke job (`phase_a.mjs` boot path) | Start, migrate, register, key, inference |

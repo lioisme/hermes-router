@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..', '..');
-const webui = path.join(root, 'webui');
+// OGANESSON_V1 T2.4:前端源码/产物在 hermes-web 同级检出(WEB_DIR 可覆盖)。
+const webui = process.env.WEB_DIR
+  ? path.resolve(root, process.env.WEB_DIR)
+  : path.join(root, '..', 'hermes-web');
 const stateDir = path.join(webui, 'e2e', '.state');
 const envFile = path.join(stateDir, 'env.json');
 

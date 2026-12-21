@@ -39,6 +39,14 @@ pub struct ChannelCredentialRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[sqlx(default)]
     pub account_key: Option<String>,
+    /// ── OGANESSON_V1 T3.1:凭证调度三事实(渠道 `credential_policy` 的输入)──
+    /// 优先级(越大越先)、权重(`weighted` 层内份额)、位置(同优先级同权重时的稳定序)。
+    #[sqlx(default)]
+    pub priority: i64,
+    #[sqlx(default)]
+    pub weight: i64,
+    #[sqlx(default)]
+    pub position: i64,
 }
 
 impl ChannelCredentialRow {
@@ -157,13 +165,16 @@ pub async fn create<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
     key_hint: &str,
 ) -> Result<ChannelCredentialRow, sqlx::Error> {
     sqlx::query_as::<_, ChannelCredentialRow>(
-        "INSERT INTO channel_credentials (channel_id, label, key_cipher, key_hint) \
-         VALUES (?, ?, ?, ?) RETURNING *",
+        "INSERT INTO channel_credentials (channel_id, label, key_cipher, key_hint, position) \
+         VALUES (?, ?, ?, ?, \
+            (SELECT COALESCE(MAX(position), -1) + 1 FROM channel_credentials \
+             WHERE channel_id = ?)) RETURNING *",
     )
     .bind(channel_id)
     .bind(label)
     .bind(key_cipher)
     .bind(key_hint)
+    .bind(channel_id)
     .fetch_one(executor)
     .await
 }
@@ -187,8 +198,10 @@ pub async fn create_oauth<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
     sqlx::query_as::<_, ChannelCredentialRow>(
         "INSERT INTO channel_credentials \
              (channel_id, label, key_cipher, key_hint, kind, oauth_provider_id, \
-              refresh_token_cipher, expires_at, oauth_meta) \
-         VALUES (?, ?, ?, ?, 'oauth', ?, ?, ?, ?) RETURNING *",
+              refresh_token_cipher, expires_at, oauth_meta, position) \
+         VALUES (?, ?, ?, ?, 'oauth', ?, ?, ?, ?, \
+            (SELECT COALESCE(MAX(position), -1) + 1 FROM channel_credentials \
+             WHERE channel_id = ?)) RETURNING *",
     )
     .bind(channel_id)
     .bind(label)
@@ -198,6 +211,7 @@ pub async fn create_oauth<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
     .bind(refresh_cipher)
     .bind(expires_at)
     .bind(oauth_meta)
+    .bind(channel_id)
     .fetch_one(executor)
     .await
 }
@@ -247,7 +261,8 @@ pub async fn list_oauth(
     .await
 }
 
-/// PATCH 语义:label/is_active 显式更新;key_cipher 非空 = 重写(连带 hint)。
+/// PATCH 语义:label/is_active/priority/weight/position 显式更新;
+/// key_cipher 非空 = 重写(连带 hint)。
 /// FORGE_V1 D5:Executor 泛型(批量事务内可用)。
 #[allow(clippy::too_many_arguments)]
 pub async fn update<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
@@ -258,23 +273,38 @@ pub async fn update<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
     key_cipher: Option<&[u8]>,
     key_hint: Option<&str>,
     is_active: Option<bool>,
+    scheduling: CredentialScheduling,
 ) -> Result<Option<ChannelCredentialRow>, sqlx::Error> {
     sqlx::query_as::<_, ChannelCredentialRow>(
         "UPDATE channel_credentials SET \
          label = COALESCE(?, label), \
          key_cipher = COALESCE(?, key_cipher), \
          key_hint = COALESCE(?, key_hint), \
-         is_active = COALESCE(?, is_active) \
+         is_active = COALESCE(?, is_active), \
+         priority = COALESCE(?, priority), \
+         weight = COALESCE(?, weight), \
+         position = COALESCE(?, position) \
          WHERE id = ? AND channel_id = ? RETURNING *",
     )
     .bind(label)
     .bind(key_cipher)
     .bind(key_hint)
     .bind(is_active.map(crate::db::b2i))
+    .bind(scheduling.priority)
+    .bind(scheduling.weight)
+    .bind(scheduling.position)
     .bind(id)
     .bind(channel_id)
     .fetch_optional(executor)
     .await
+}
+
+/// OGANESSON_V1 T3.1:[`update`] 的调度字段补丁(`None` = 保留原值)。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CredentialScheduling {
+    pub priority: Option<i64>,
+    pub weight: Option<i64>,
+    pub position: Option<i64>,
 }
 
 /// DUBNIUM_D8 域单源「占位落行 → 以行 id 为 AAD 重封」的写回步:
@@ -389,16 +419,38 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(count_active(&pool, cid).await.unwrap(), 2);
+        // OGANESSON_V1 T3.1:创建即末位;调度缺省 = 优先级 0 / 权重 1
+        assert_eq!((k1.position, k2.position), (0, 1));
+        assert_eq!((k1.priority, k1.weight), (0, 1));
 
         // PATCH:停用 k2 + 重写 k1 密文
-        update(&pool, cid, k2.id, None, None, None, Some(false))
-            .await
-            .unwrap()
-            .unwrap();
+        update(
+            &pool,
+            cid,
+            k2.id,
+            None,
+            None,
+            None,
+            Some(false),
+            CredentialScheduling {
+                priority: Some(5),
+                weight: Some(3),
+                position: None,
+            },
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(count_active(&pool, cid).await.unwrap(), 1);
         let active = list_active(&pool, cid).await.unwrap();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].id, k1.id);
+        let k2 = find_by_id(&pool, cid, k2.id).await.unwrap().unwrap();
+        assert_eq!(
+            (k2.priority, k2.weight, k2.position),
+            (5, 3, 1),
+            "调度字段可改,未给出的位置保留"
+        );
 
         // 轮询序 = id ASC(不含停用行)
         let updated = update(
@@ -409,6 +461,7 @@ mod tests {
             Some(b"cipher-1b"),
             Some("••••k1b"),
             None,
+            Default::default(),
         )
         .await
         .unwrap()

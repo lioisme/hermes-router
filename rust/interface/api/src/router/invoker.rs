@@ -149,10 +149,6 @@ pub(crate) struct RoutingRuntime {
     pub(crate) rules: Vec<crate::db::routing_policies::ErrorRuleRow>,
 }
 
-/// UNQUADPENTIUM_V1 令⑪:旧 `routing_strategy` 列退役后的缺省策略 kind
-/// (与原列缺省同值;`routing_policy_id` NULL 或策略行失效时兜底)。
-pub(crate) const DEFAULT_ROUTE_KIND: &str = "priority_weight";
-
 /// POLONIUM_V1 D8b(第七十二次业主令⑥;ADR-PO-06):只读余额闸的估算上界常量。
 ///
 /// 旧形态三键(`wallet_hold_prompt_bound_tokens` / `wallet_hold_default_completion_tokens`
@@ -811,9 +807,18 @@ mod tests {
             .execute(&faults)
             .await
             .unwrap();
-        for (query, code) in [
-            ("INSERT INTO gate_fault VALUES(1)", "db_constraint"),
-            ("SELECT * FROM missing_gate_table", "db_unavailable"),
+        // OGANESSON_V1 T3.4:约束冲突 = 500(调用点缺陷),不可用/忙 = 503(可重试)。
+        for (query, code, status) in [
+            (
+                "INSERT INTO gate_fault VALUES(1)",
+                "db_constraint",
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                "SELECT * FROM missing_gate_table",
+                "db_unavailable",
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
         ] {
             let invoker = Arc::get_mut(&mut app.business.invoker).unwrap();
             invoker.billing = Arc::new(FailingGate {
@@ -829,7 +834,7 @@ mod tests {
                 )
                 .await
                 .unwrap_err();
-            assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
+            assert_eq!(error.status, status);
             assert_eq!(error.error.code.as_deref(), Some(code));
             assert!(!error.error.message.contains("gate_fault"));
         }
@@ -854,7 +859,7 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert_eq!(error.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(error.error.code.as_deref(), Some("db_busy"));
         sqlx::query("ROLLBACK").execute(&mut *lock).await.unwrap();
         app.business.reporter.shutdown().await.unwrap();
@@ -958,7 +963,7 @@ mod tests {
     /// 测试行视图(USD/1M 入参 × 1e6 → micro-USD/1M 整数;COBALT_V1 D12 单轨:无倍率)。
     fn vm_row(input: f64, output: f64, cache: f64) -> virtual_models::VirtualModelRow {
         virtual_models::VirtualModelRow {
-            routing_policy_id: None,
+            routing_policy: "ordered".into(),
             publisher_user_id: None,
             vendor_key: None,
             id: 1,
@@ -1136,9 +1141,10 @@ mod tests {
         );
         // UNBITRIUM_V1 D4(业主令⑥):上游 429 不再透传 —— 客户端态 = 网关 503,
         // 上游真实状态住 `upstream_status`(台账位)。
-        // UNTRIHEXIUM_V1 令⑬:429 = Quota 类 ⇒ 单列码 `upstream_quota_exhausted`
-        // (旧泛码 `upstream_error` 随 Quota 独立臂退役;状态/推进语义不变)。
-        assert_eq!(e.status, StatusCode::SERVICE_UNAVAILABLE);
+        // UNTRIHEXIUM_V1 令⑬:429 = Quota 类 ⇒ 单列码 `upstream_quota_exhausted`。
+        // OGANESSON_V1 T3.4:Quota = 可重试事实 ⇒ 429 + Retry-After(缺省 60s)。
+        assert_eq!(e.status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(e.retry_after_secs, Some(60));
         assert_eq!(e.upstream_status, Some(429));
         assert_eq!(e.error.code.as_deref(), Some("upstream_quota_exhausted"));
         assert!(should_advance(&e));

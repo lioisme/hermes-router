@@ -35,29 +35,36 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: hermes-router/webui/package-lock.json
+          cache-dependency-path: hermes-web/package-lock.json
 
       - name: npm ci
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       - name: npm run build
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run build
 
       # UNQUADUNIUM_V1 令①:静态公开页预渲染(见 scripts/webui_prerender.mjs 的范围纪律)
       - name: install chromium (prerender)
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx playwright install chromium
 
       - name: prerender public pages
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run prerender
+
+      - name: sync web dist into the embed dir
+        working-directory: hermes-router
+        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
 
       - uses: actions/upload-artifact@v4
         with:

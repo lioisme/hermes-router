@@ -39,6 +39,9 @@ async fn preset_pool() -> (SqlitePool, tempfile::TempDir) {
         db_max_connections: 1,
         db_busy_timeout_ms: 5000,
         public_base_url: None,
+        console_base_url: None,
+        cors_allowed_origins: Vec::new(),
+        webui_enabled: true,
     };
     let pool = db_init::init_pool(&cfg).await.unwrap();
     db_init::init_fresh_database(&cfg).await.unwrap();

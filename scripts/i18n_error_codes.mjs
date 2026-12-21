@@ -25,6 +25,8 @@ import path from 'node:path';
 import process from 'node:process';
 
 const repo = path.resolve(import.meta.dirname, '..');
+// OGANESSON_V1 T2.4:前端已分仓 —— 词典/映射表在 hermes-web 同级检出。
+const web = path.resolve(repo, '..', 'hermes-web');
 const asJson = process.argv.includes('--json');
 /** 扫描面下限:码源少于该数 = rg 形态失效(空转必红,教训见审计 LM-06 的 `lm6_seen<10`) */
 const MIN_CODE_SOURCE = 80;
@@ -99,13 +101,13 @@ for (const [re, pick, multi] of CODE_PATTERNS) {
   }
 }
 
-const http = fs.readFileSync(path.join(repo, 'webui/src/api/http.ts'), 'utf8');
+const http = fs.readFileSync(path.join(web, 'src/api/http.ts'), 'utf8');
 const table = /const ERROR_CODE_KEYS[^=]*=\s*\{([\s\S]*?)\n\}/.exec(http)?.[1] ?? '';
 const mapped = new Set([...table.matchAll(/^\s*([a-z0-9_]+):/gm)].map(m => m[1]));
 
 // 主口径 = 词典 `errCodes` 组(`apiErrorMessage` 按 `errCodes.<码>` 直查);
 // 手工 ERROR_CODE_KEYS 表仅作历史别名并入。
-const zh = fs.readFileSync(path.join(repo, 'webui/src/locales/zh.ts'), 'utf8');
+const zh = fs.readFileSync(path.join(web, 'src/locales/zh.ts'), 'utf8');
 const dict = /errCodes: \{([\s\S]*?)\n  \}/.exec(zh)?.[1] ?? '';
 for (const m of dict.matchAll(/^\s*([a-z0-9_]+):/gm)) mapped.add(m[1]);
 if (!dict) {
@@ -151,20 +153,20 @@ const countHits = (relDir, needle, exts) => {
 };
 for (const code of INFORMED_CONSENT_CODES) {
   const guarded = ['virtual-models.ts'];
-  const noForce = guarded.filter(f => !/\bforce = false\b/.test(readIfExists(path.join('webui/src/api/resources', f))));
+  const noForce = guarded.filter(f => !/\bforce = false\b/.test(readIfExists(path.join(web, 'src/api/resources', f))));
   if (noForce.length) legGuardFails.push(`RS-D3 ${code}:api 层缺 force 参数位 → ${noForce.join(',')}`);
   // 判据读**去注释后的代码**(本仓在册:注释与被扫字面量共词 = 自触发假绿;
   // 负控实测:只改比较式、注释仍含码名时必须判红)
-  const codeOnly = readIfExists('webui/src/composables/lastLegForce.ts')
+  const codeOnly = readIfExists(path.join(web, 'src/composables/lastLegForce.ts'))
     .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   if (!codeOnly.includes(code)) legGuardFails.push(`RS-D3 ${code}:护栏未以稳定码为判据(文案在 locales ≠ 通路;注释提及不算)`);
   if (!/useConfirm/.test(codeOnly)) legGuardFails.push(`RS-D3 ${code}:护栏未接确认交互`);
-  const wired = countHits('webui/src', 'withLastLegForce', ['.vue', '.ts']);
+  const wired = countHits(path.join(web, 'src'), 'withLastLegForce', ['.vue', '.ts']);
   if (wired < 3) legGuardFails.push(`RS-D3 ${code}:接线面 ${wired} 处 <3(route/channel/physical-model 三面须齐)`);
 }
 if (!asJson) {
   if (legGuardFails.length === 0) {
-    console.log(`[i18n-codes] PASS RS-D3 知情放行码有真通路(码 ${INFORMED_CONSENT_CODES.length} · force 位 1/1(route 面;channel/physical-model 面随 S10/G14 退役) · 接线 ${countHits('webui/src', 'withLastLegForce', ['.vue', '.ts'])} 处)`);
+    console.log(`[i18n-codes] PASS RS-D3 知情放行码有真通路(码 ${INFORMED_CONSENT_CODES.length} · force 位 1/1(route 面;channel/physical-model 面随 S10/G14 退役) · 接线 ${countHits(path.join(web, 'src'), 'withLastLegForce', ['.vue', '.ts'])} 处)`);
   }
   for (const f of legGuardFails) console.log(`[i18n-codes] FAIL ${f}`);
 }

@@ -474,14 +474,31 @@ impl GatewayError {
         )
     }
 
+    /// OGANESSON_V1 T3.4:容量耗尽 = 可重试事实 → 429 + Retry-After(缺省 5s;
+    /// 调用点可用实际排队结果覆盖秒数)。
     pub fn provider_capacity_exhausted() -> Self {
-        Self::service_unavailable("Provider capacity is temporarily unavailable.")
-            .with_code("provider_capacity_exhausted")
+        let mut error = Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            ApiError::new(
+                "Provider capacity is temporarily unavailable.",
+                ERROR_TYPE_RATE_LIMIT,
+            )
+            .with_code("provider_capacity_exhausted"),
+        );
+        error.retry_after_secs = Some(5);
+        error
     }
 
+    /// 冷却中的凭据 = 可重试事实 → 429;调用点按实际冷却窗注入 Retry-After。
     pub fn provider_credential_cooling() -> Self {
-        Self::service_unavailable("Provider credentials are temporarily cooling down.")
-            .with_code("provider_credential_cooling")
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            ApiError::new(
+                "Provider credentials are temporarily cooling down.",
+                ERROR_TYPE_RATE_LIMIT,
+            )
+            .with_code("provider_credential_cooling"),
+        )
     }
 
     /// 管理端资源不存在(非 OpenAI 方言,通用 not_found_error)。
@@ -576,9 +593,11 @@ pub const DB_FAULT_UNAVAILABLE: &str = "db_unavailable";
 /// 供 `scripts/validation/error_registry_parity.mjs` 读取(与已入库 SQL 两输入互证),
 /// 也是 `db_error_code()` 的取值单源。
 pub const DB_FAULT_CODES: [(&str, u16); 3] = [
+    // 约束冲突到这一层 = 调用点缺陷(500);busy/unavailable = 服务暂不可用
+    // (503,可重试;OGANESSON_V1 T3.4)。
     (DB_FAULT_CONSTRAINT, 500),
-    (DB_FAULT_BUSY, 500),
-    (DB_FAULT_UNAVAILABLE, 500),
+    (DB_FAULT_BUSY, 503),
+    (DB_FAULT_UNAVAILABLE, 503),
 ];
 
 pub fn db_error_code(e: &sqlx::Error) -> &'static str {
@@ -598,7 +617,8 @@ pub fn db_error_code(e: &sqlx::Error) -> &'static str {
 
 impl From<sqlx::Error> for GatewayError {
     fn from(e: sqlx::Error) -> Self {
-        // V-014:分档落码(状态码保持 500 —— 对外仍是平台故障;分档只服务归因)
+        // V-014:分档落码;OGANESSON_V1 T3.4:busy/unavailable → 503(可重试),
+        // 约束冲突 → 500(调用点缺陷信号)。
         let code = db_error_code(&e);
         tracing::error!(error = %e, code, "db error");
         let mut api = ApiError::new(
@@ -606,7 +626,14 @@ impl From<sqlx::Error> for GatewayError {
             ERROR_TYPE_SERVER,
         );
         api.code = Some(code.to_string());
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, api)
+        let status = DB_FAULT_CODES
+            .iter()
+            .find(|(known, _)| *known == code)
+            .map(|(_, status)| {
+                StatusCode::from_u16(*status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
+            })
+            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        Self::new(status, api)
     }
 }
 
@@ -652,7 +679,12 @@ mod tests {
     #[tokio::test]
     async fn db_fault_classes_cover_the_sqlite_result_codes() {
         for (code, status) in DB_FAULT_CODES {
-            assert_eq!(status, 500, "对外仍是平台故障(分档只服务归因): {code}");
+            let expected = if code == DB_FAULT_CONSTRAINT {
+                500
+            } else {
+                503
+            };
+            assert_eq!(status, expected, "分档状态: {code}");
         }
         let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
         sqlx::query("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL UNIQUE)")

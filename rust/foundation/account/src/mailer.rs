@@ -252,7 +252,7 @@ fn render(name: &str, ctx: &minijinja::Value) -> AccountResult<String> {
 // 三主题强调位与自定义槽吃同一份上下文变量。**模板文件禁强调色 hex 字面量**
 // (审计臂 RU-H8);classic/minimal 的中性灰阶是设计位,不入本派生。
 
-/// 出厂品牌色(与 `webui/src/assets/index.css` 的 `--brand` 出厂实测色同值;
+/// 出厂品牌色(与 `hermes-web/src/assets/index.css` 的 `--brand` 出厂实测色同值;
 /// 空设置即回落此值,与前端「恢复默认」同一终点)。
 pub const MAIL_BRAND_COLOR_DEFAULT: &str = "#d34516";
 

@@ -131,15 +131,15 @@ async fn upstream_5xx_row_carries_transparent_frame_code() {
     let user = access_token(&state, &seed.user_id);
 
     let (status, _) = chat(&state, &user).await;
-    // UNBITRIUM_V1 D4(业主令⑥):上游 5xx 不再透传 —— 客户端态 = 网关自有 503;
+    // OGANESSON_V1 T3.4:上游 5xx → 网关自有 502(上游状态仅台账)。
     // 上游真实 500 住 `upstream_status`(归因位,仅管理端)。
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "网关自有 503");
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "网关自有 502");
     state.business.reporter.flush().await.unwrap();
     let (st, hs, ups, code) = latest_row(&pool, &seed.user_id).await;
     assert_eq!(st, 0, "status = error");
     assert_eq!(
         hs,
-        Some(503),
+        Some(502),
         "失败行 http_status = 网关响应帧码(与响应帧同码)"
     );
     assert_eq!(ups, Some(500), "upstream_status = 上游应答码(归因位)");
@@ -205,8 +205,8 @@ async fn user_scope_whitelists_http_status_only() {
     assert!(!rows.is_empty());
     let row = &rows[0];
     assert!(row.get("http_status").is_some(), "用户面放行 http_status");
-    // UNBITRIUM D4:上游 5xx → 网关 503(客户端面与上游状态解耦)。
-    assert!(row.get("http_status").and_then(Value::as_i64) == Some(503));
+    // OGANESSON_V1 T3.4:上游 5xx → 网关 502(客户端面与上游状态解耦)。
+    assert!(row.get("http_status").and_then(Value::as_i64) == Some(502));
     for banned in [
         "error_code",
         "error_source",
@@ -246,7 +246,7 @@ async fn admin_scope_carries_full_row() {
     let rows = body["data"].as_array().expect("data 在位");
     assert!(!rows.is_empty());
     let row = &rows[0];
-    assert_eq!(row["http_status"], json!(503), "admin 面新列在位(网关自有)");
+    assert_eq!(row["http_status"], json!(502), "admin 面新列在位(网关自有)");
     assert_eq!(row["upstream_status"], json!(500), "上游码(归因位)在位");
     assert!(
         row.get("upstream_detail").is_some(),

@@ -230,12 +230,11 @@ impl ModelInvoker {
         let mut capacity_changed = self.inflight.capacity.subscribe_availability();
         let mut capacity_waiter = None;
         // PRASEODYMIUM_V1 D1:images 链同 chat —— 注册表判定单点。
-        let route_kind_img = self.resolve_route_kind(&vm).await;
+        let route_kind_img = self.resolve_route_kind(&vm);
         let order = self.order_routable_by_kind(
             &route_kind_img,
             vm.id,
             &routes.iter().map(route_leg_of).collect::<Vec<_>>(),
-            &vm.price_book(),
             &targets,
             Some(user_id),
         );

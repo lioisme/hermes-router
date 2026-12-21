@@ -20,8 +20,16 @@ spec:
     spec:
       containers:
         - name: hermes-router-gateway
-          image: ghcr.io/lioisme/hermes-router:latest
+          # OGANESSON_V1 T5.3:钉发行版(与工作区版本锁步),不跟 latest 漂移。
+          image: ghcr.io/lioisme/hermes-router:0.0.3
           imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 2017
           env:
@@ -35,6 +43,10 @@ spec:
               value: "0"
             - name: MIMALLOC_PURGE_DELAY
               value: "0"
+            # OGANESSON_V1 T2.4: embedded console (default on; set "false" to
+            # serve only the REST API and answer document routes with JSON 404).
+            - name: HERMES_ROUTER_WEBUI_ENABLED
+              value: "true"
             - name: HERMES_ROUTER_ENV
               value: production
           # BERKELIUM_V1 D11(令⑪):资源口径与 compose 对齐(稳态 ~21-64MiB;

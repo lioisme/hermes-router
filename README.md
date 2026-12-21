@@ -139,7 +139,7 @@ git clone https://github.com/lioisme/hermes-driver.git hermes-driver
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
 git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
-cd webui && npm ci && npm run build && cd ..
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 cargo build --release -p hermes-router-server
 # binary: target/release/hermes-router
 ```
@@ -196,7 +196,9 @@ one-shot schema migration for existing databases. See
 - [Marketing](docs/MARKETING.md) · [Data](docs/DATA.md)
 - [Credentials](docs/CREDENTIALS.md) · [Protocols](docs/PROTOCOLS.md)
 - [Operations](docs/OPERATIONS.md) · [Development](docs/DEVELOPMENT.md)
-- [WebUI](docs/WEBUI.md) · [Design](docs/DESIGN.md) · [Terminology](docs/TERMS.md)
+- [Terminology](docs/TERMS.md)
+
+Console UI and design docs live in the paired `hermes-web` repository.
 - [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md)
 
 ## Community

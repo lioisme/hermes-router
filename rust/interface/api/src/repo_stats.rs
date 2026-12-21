@@ -7,7 +7,7 @@
 use axum::extract::State;
 use hermes_router_platform::PlatformState;
 
-/// ⚠ 与 `webui/src/lib/project.ts::PROJECT_REPO_URL` 同事实双源(仓改名 R-156-6
+/// ⚠ 与 `hermes-web/src/lib/project.ts::PROJECT_REPO_URL` 同事实双源(仓改名 R-156-6
 /// 业主动作落地时同批双改;改名前上游 404 → fail-open「—」)。
 const REPO_STARS_UPSTREAM: &str = "https://api.github.com/repos/lioisme/hermes-router";
 

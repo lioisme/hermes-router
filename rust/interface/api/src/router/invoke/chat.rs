@@ -342,12 +342,11 @@ impl ModelInvoker {
         let mut capacity_waiter = None;
         // PRASEODYMIUM_V1 D1:路由策略序 = 注册表判定单点(旋转态族经注册表实现,
         // D12 等值锚;UNQUADPENTIUM_V1 令⑪:旧列回落路径随开关退役)。
-        let route_kind = self.resolve_route_kind(&vm).await;
+        let route_kind = self.resolve_route_kind(&vm);
         let order = self.order_routable_by_kind(
             &route_kind,
             vm.id,
             &routes.iter().map(route_leg_of).collect::<Vec<_>>(),
-            &vm.price_book(),
             &targets,
             Some(user_id),
         );

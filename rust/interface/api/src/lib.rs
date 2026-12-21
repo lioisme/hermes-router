@@ -981,6 +981,8 @@ pub fn build_app(state: AppState) -> Router {
             "/public/repo/stats",
             get(repo_stats::public_repo_stats_handler),
         );
+    // OGANESSON_V1 T2.3:白名单快照(平台状态随 with_state 移入,先取值)。
+    let platform_cors_origins = platform.config.cors_allowed_origins.clone();
     let platform_router = Router::new()
         .nest("/api/v1", platform_api_v1)
         .route("/health", get(health_handler))
@@ -1015,6 +1017,31 @@ pub fn build_app(state: AppState) -> Router {
         )
         .with_state(platform);
     let app = Router::new().merge(business_router).merge(platform_router);
+    // OGANESSON_V1 T2.3:跨源白名单(默认空 = 不挂 CORS,同源部署零变化;
+    // 不启 credentials —— 前端以 Authorization 头认证,不依赖跨站 cookie)。
+    let app = if platform_cors_origins.is_empty() {
+        app
+    } else {
+        use axum::http::header::{ACCEPT_LANGUAGE, AUTHORIZATION, CONTENT_TYPE};
+        let origins: Vec<axum::http::HeaderValue> = platform_cors_origins
+            .iter()
+            .filter_map(|origin| origin.parse().ok())
+            .collect();
+        app.layer(
+            tower_http::cors::CorsLayer::new()
+                .allow_origin(tower_http::cors::AllowOrigin::list(origins))
+                .allow_methods([
+                    axum::http::Method::GET,
+                    axum::http::Method::POST,
+                    axum::http::Method::PUT,
+                    axum::http::Method::PATCH,
+                    axum::http::Method::DELETE,
+                    axum::http::Method::OPTIONS,
+                ])
+                .allow_headers([AUTHORIZATION, CONTENT_TYPE, ACCEPT_LANGUAGE])
+                .max_age(std::time::Duration::from_secs(600)),
+        )
+    };
     // APOGEE_V1 D6.1:身份/管理/公开面请求体上限(settings `body_limit_mb_api`,
     // 缺省 8MB;原 axum 默认 2MB 无键 —— 备份/恢复与批量 JSON 曾受截断)。
     // 外层先插,gateway_routes 内层 `DefaultBodyLimit` 覆盖为推理面上限。
@@ -1362,7 +1389,9 @@ pub(crate) async fn ready_report(
 async fn health_handler(
     State(state): State<PlatformState>,
 ) -> (HeaderMap, axum::Json<serde_json::Value>) {
-    let webui = if !state.config.static_dir.is_empty() {
+    let webui = if !state.config.webui_enabled {
+        serde_json::json!("disabled")
+    } else if !state.config.static_dir.is_empty() {
         let static_ok = std::path::Path::new(&state.config.static_dir)
             .join("index.html")
             .exists();
