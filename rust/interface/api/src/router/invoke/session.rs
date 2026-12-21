@@ -77,6 +77,38 @@ impl ModelInvoker {
         }
     }
 
+    /// OGANESSON_V1 T3.3:四条协议链共用的单次尝试开站入口(单一尝试引擎)。
+    /// 固定顺序:余额闸 → 选腿后资金冻结 → inflight 开站;任一步失败即中止本次尝试。
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn begin_attempt(
+        &self,
+        request_id: &str,
+        user_id: &str,
+        hold_hint: Option<u32>,
+        vm: &virtual_models::VirtualModelRow,
+        who: &AttemptRef,
+        balance_gate_done: &mut bool,
+    ) -> Result<(), GatewayError> {
+        self.ensure_balance_gate(
+            user_id,
+            request_id,
+            hold_hint,
+            vm,
+            who.producer_user_id.as_deref(),
+            balance_gate_done,
+        )
+        .await?;
+        self.attempt_hold(
+            user_id,
+            request_id,
+            who.producer_user_id.as_deref(),
+            hold_hint,
+            vm,
+        )
+        .await?;
+        self.live_attempt_begin(request_id, who.clone()).await
+    }
+
     pub(crate) async fn live_attempt_begin(
         &self,
         request_id: &str,

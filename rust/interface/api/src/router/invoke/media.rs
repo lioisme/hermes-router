@@ -452,24 +452,15 @@ impl ModelInvoker {
                         ),
                     };
                     let start = Instant::now();
-                    self.ensure_balance_gate(
-                        user_id,
+                    self.begin_attempt(
                         request_id,
+                        user_id,
                         Some(0),
                         &vm,
-                        who.producer_user_id.as_deref(),
+                        &who,
                         &mut balance_gate_done,
                     )
                     .await?;
-                    self.attempt_hold(
-                        user_id,
-                        request_id,
-                        who.producer_user_id.as_deref(),
-                        Some(0),
-                        &vm,
-                    )
-                    .await?;
-                    self.live_attempt_begin(request_id, who.clone()).await?;
 
                     let outcome = match &call {
                         MediaCall::Speech(request) => driver

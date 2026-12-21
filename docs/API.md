@@ -79,7 +79,7 @@ catalog routes also accept API keys.
 | Rankings | `GET /analytics/rankings` (anonymous when `rankings_public` and `usage_analytics_public`) |
 | API keys | `POST/GET /keys`, `POST /keys/batch`, `DELETE/PATCH /keys/{id}`, `GET /keys/{id}/reveal` |
 | Provider instances | `GET /provider-instances`, `GET /provider-instances/{id}` (read-only; administration lives under `/admin/provider-instances`) |
-| Provider credentials | `GET/POST /provider-instances/{id}/credentials`, `/provider-credentials`, batch, validate, reveal, metrics, balance, claim, captcha config; `/admin/provider-credentials/{id}` supports `PATCH` and `DELETE`; responses include `health`; SMS credential acquisition accepts an optional `password` when the provider declares it |
+| Provider credentials | `GET/POST /provider-instances/{id}/credentials`, `/provider-credentials`, batch, validate, reveal, metrics, balance, claim, captcha config; `/admin/provider-credentials/{id}` supports `PATCH` (including `priority`, `weight`, `position` scheduling fields) and `DELETE`; responses include `health` and scheduling fields; SMS credential acquisition accepts an optional `password` when the provider declares it |
 | Upstream OAuth | `/provider-instances/{id}/oauth-providers`, `oauth/start`, `start-qr`, `start-sms`, `complete`; public callback at `/upstream-oauth/callback` and `/auth/callback` |
 | Announcements | `GET /announcements`, `POST /read-all`, `POST /{uid}/view`, `POST /{uid}/read` |
 | Marketing | `GET /rewards/activities`, `POST /rewards/activities/{id}/claim`, `GET /rewards/cards`, `GET /rewards/cards/{id}`, `GET /rewards/issues`, `POST /rewards/codes/redeem`, `POST /rewards/binding-token/reveal`; activity rows include the gift payload, task progress, limits, `popup` and `verification_required`; a claim rejection returns `failed_tasks` |
@@ -114,10 +114,10 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 
 | Domain | Representative routes |
 |---|---|
-| Channels | `/channels`, batch, `{id}`, endpoints CRUD/batch, credentials CRUD/batch/reveal/balance, test, models, cascade, probe, account-window reset |
+| Channels | `/channels`, batch, `{id}` (including `credential_policy`), endpoints CRUD/batch, credentials CRUD/batch/reveal/balance (including `priority`/`weight`/`position`), test, models, cascade, probe, account-window reset |
 | Upstream models | `/physical-models` CRUD/batch/cascade; `/instance-models` CRUD/batch; `POST /provider-instances/{id}/catalog/cleanup` removes every local model absent upstream (referenced rows included; routes cascade, platform models remain) |
-| Platform models | `/virtual-models` CRUD/batch, `{id}/routes` CRUD/batch, route health reset, routing policy |
-| Routing | `/routing-policies` CRUD, `/channels/{id}/attempt-policy`, `/routing-decisions`, `{request_id}` |
+| Platform models | `/virtual-models` CRUD/batch (`routing_policy`), `{id}/routes` CRUD/batch, `{id}/routes/reorder` (full ordered `route_ids`), route health reset |
+| Routing | `/routing-decisions`, `{request_id}`, `/error-rules` CRUD/reorder, `/error-registry`, `/account-blocks`, `/channels/{id}/account-window/reset` |
 | Identification | `/client-whitelist`, `/model-vendor-rules`, `/email-domain-rules`, `/model-tags` |
 | Catalog | `/model-sync/status`, metadata runs, task runs, catalog models/sources/import/snapshots/overrides |
 | Usage | `/usage/logs`, speed, sources, summary, timeseries, daily; match traces are admin-only |
@@ -133,7 +133,7 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Payments | `/payment-drivers`, `/payment-providers` CRUD/reveal/probe, `/payment-orders` reconcile/settle-manual/cancel, `/payment-notify-attempts` |
 | Operations | `POST /backup`, `POST /restore`, `POST /rotate-secret` (initial admin), `GET /audit-events` |
 | Reserved names | `/reserved-groups`, `/reserved-names` |
-| Provider instances | `/provider-instances` and credential/OAuth administration; `GET /provider-drivers` returns the runtime driver catalog plus `unlinked_drivers` (instance rows whose driver is not linked in this binary); writes accept `config.proxy_url` (sealed, see CONFIGURATION) and `GET /provider-instances/{id}/proxy-url/reveal` returns the plaintext with an audit event |
+| Provider instances | `/provider-instances` and credential/OAuth administration; `GET /provider-drivers` returns the runtime driver catalog plus `unlinked_drivers` (instance rows whose driver is not linked in this binary); writes accept `config.proxy_url` (sealed, see CONFIGURATION), `credential_policy` (`rotate` | `ordered` | `weighted`) and `GET /provider-instances/{id}/proxy-url/reveal` returns the plaintext with an audit event |
 | Announcements | `/announcements` CRUD |
 
 ### Deletion and ownership semantics

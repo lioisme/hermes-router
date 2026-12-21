@@ -67,6 +67,13 @@ querying immutable call records and validation evidence; a credential is never
 auto-retired from a transient failure. Account blocks are explicit rows with an
 optional deadline, checked on read.
 
+Credential order is an explicit per-provider policy
+(`channels.credential_policy`: `rotate`, `ordered` or `weighted`) over the
+`channel_credentials.priority` / `weight` / `position` columns. Update the policy
+via `PATCH /admin/provider-instances/{id}` and the three scheduling fields via
+`PATCH /admin/provider-credentials/{id}`. The ordering rules and retired-kind
+folding are defined in `ROUTING.md`.
+
 ## Permissions
 
 | Role | Capabilities |
