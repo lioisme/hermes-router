@@ -9,6 +9,8 @@
 use hermes_core_primitives::vless::{parse_vless_link, Address};
 use hermes_router_gateway::router::vless_bridge;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -772,4 +774,134 @@ async_test!(
 async_test!(
     vless_vision_tls13_splice_direct,
     body_vless_vision_tls13_splice_direct
+);
+
+// ─── OGANESSON_V1 T6:桥接并发压力(40 路 RAW + 20 路 Vision TLS 并发)─────────
+
+async fn body_vless_bridge_concurrent_requests_stress() {
+    const N: usize = 40;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handled = Arc::new(AtomicUsize::new(0));
+    let handled_srv = Arc::clone(&handled);
+    let server = tokio::spawn(async move {
+        let mut tasks = Vec::with_capacity(N);
+        for _ in 0..N {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let handled = Arc::clone(&handled_srv);
+            tasks.push(tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let consumed = read_until_http_request(&mut sock, &mut buf).await;
+                let (_, id, cmd, addr, target_port) = parse_request(&buf).unwrap();
+                assert_eq!(id, expected_id());
+                assert_eq!(cmd, 1);
+                assert_eq!(addr, "example.test");
+                assert_eq!(target_port, 8080);
+                let http = String::from_utf8_lossy(&buf[consumed..]).into_owned();
+                assert!(http.starts_with("GET /stress-"), "{http}");
+                sock.write_all(&[0, 0]).await.unwrap();
+                sock.write_all(HTTP_OK).await.unwrap();
+                sock.write_all(b"stress-ok").await.unwrap();
+                sock.flush().await.unwrap();
+                handled.fetch_add(1, Ordering::SeqCst);
+            }));
+        }
+        for t in tasks {
+            t.await.unwrap();
+        }
+        handled.load(Ordering::SeqCst)
+    });
+    let link = format!("vless://{UUID}@127.0.0.1:{port}?security=none&type=tcp");
+    let socks = vless_bridge::resolve_proxy_url(&link).await.unwrap();
+    let client = socks_client(&socks);
+    let futs = (0..N).map(|i| {
+        let client = client.clone();
+        async move {
+            let resp = client
+                .get(format!("http://example.test:8080/stress-{i}"))
+                .send()
+                .await
+                .expect("concurrent vless request");
+            assert_eq!(resp.status(), 200);
+            assert_eq!(resp.text().await.unwrap(), "stress-ok");
+        }
+    });
+    futures::future::join_all(futs).await;
+    assert_eq!(server.await.unwrap(), N);
+}
+
+async fn body_vless_vision_bridge_concurrent_requests_stress() {
+    const N: usize = 20;
+    let acceptor = tls_acceptor();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        let mut tasks = Vec::with_capacity(N);
+        for _ in 0..N {
+            let (sock, _) = listener.accept().await.unwrap();
+            let acceptor = acceptor.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut tls = acceptor.accept(sock).await.unwrap();
+                let (flow, id) = read_vless_request(&mut tls).await;
+                assert_eq!(flow, "xtls-rprx-vision");
+                tls.write_all(&[0, 0]).await.unwrap();
+                tls.flush().await.unwrap();
+                let mut frames = SrvFrames::new(id);
+                let mut seen = Vec::new();
+                loop {
+                    let (cmd, content) = frames.next(&mut tls).await;
+                    assert_ne!(cmd, 2, "stop-and-wait stress must stay in padding mode");
+                    seen.extend_from_slice(&content);
+                    if seen.windows(4).any(|w| w == b"\r\n\r\n") || cmd == 1 {
+                        break;
+                    }
+                }
+                let req = String::from_utf8_lossy(&seen);
+                assert!(req.starts_with("GET /vstress-"), "{req}");
+                let mut out = Vec::new();
+                srv_frame(
+                    &mut out,
+                    Some(&id),
+                    0,
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n",
+                    5,
+                );
+                srv_frame(&mut out, None, 1, b"vision-ok!!", 3);
+                tls.write_all(&out).await.unwrap();
+                tls.flush().await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }));
+        }
+        for t in tasks {
+            t.await.unwrap();
+        }
+    });
+    let link = format!(
+        "vless://{UUID}@127.0.0.1:{port}?security=tls&sni=example.test&allowInsecure=1&flow=xtls-rprx-vision&type=tcp"
+    );
+    let socks = vless_bridge::resolve_proxy_url(&link).await.unwrap();
+    let client = socks_client(&socks);
+    let futs = (0..N).map(|i| {
+        let client = client.clone();
+        async move {
+            let resp = client
+                .get(format!("http://example.test:8080/vstress-{i}"))
+                .send()
+                .await
+                .expect("concurrent vision request");
+            assert_eq!(resp.status(), 200);
+            assert_eq!(resp.text().await.unwrap(), "vision-ok!!");
+        }
+    });
+    futures::future::join_all(futs).await;
+    server.await.unwrap();
+}
+
+async_test!(
+    vless_bridge_concurrent_requests_stress,
+    body_vless_bridge_concurrent_requests_stress
+);
+async_test!(
+    vless_vision_bridge_concurrent_requests_stress,
+    body_vless_vision_bridge_concurrent_requests_stress
 );
