@@ -94,6 +94,28 @@ The server does not compile or pull the application image during a release.
 Run migrations before serving traffic. Do not run two migrators concurrently.
 Back up the database and both key files before migrating.
 
+## Provider egress proxy
+
+Provider instances can carry an egress proxy in `config.proxy_url`; it is sealed
+into `provider_instances.proxy_url_cipher` and only a masked `proxy_url_hint`
+is returned in list/detail responses. Reading the plaintext requires
+`GET /api/v1/admin/provider-instances/{id}/proxy-url/reveal`, which records an
+admin audit event.
+
+- HTTP/HTTPS/SOCKS5/SOCKS5H proxies are passed to the driver HTTP stack.
+- `vless://` links are terminated in-process by a loopback SOCKS5 bridge that
+  starts lazily on the first use and never spawns a background worker. Startup
+  is visible as the `vless loopback SOCKS5 bridge started` log line.
+- Unsupported or invalid proxy settings fail closed with
+  `proxy_misconfigured` (bad link/proxy) or `proxy_unsupported` (known but not
+  carried). Check the instance configuration; the gateway never silently
+  connects directly.
+- REALITY clients present an `X25519MLKEM768` key share and are interoperable
+  with current Xray-core and sing-box servers (CI runs both as test servers).
+  Vision (`flow=xtls-rprx-vision`) works over TLS 1.3 or REALITY on RAW/TCP and
+  switches to direct copy on inner TLS 1.3 records. Links carrying `pqv` are
+  rejected with `proxy_unsupported`.
+
 ## Health and readiness
 
 | Endpoint | Meaning |
