@@ -2183,7 +2183,7 @@ CREATE TABLE "provider_instances" (
     is_public INTEGER NOT NULL DEFAULT 1 CHECK (is_public IN (0,1)),
     created_at    INTEGER NOT NULL,
     updated_at    INTEGER NOT NULL
-, instance_uid TEXT, tls_verify INTEGER NOT NULL DEFAULT 1 CHECK (tls_verify IN (0, 1)));
+, instance_uid TEXT, tls_verify INTEGER NOT NULL DEFAULT 1 CHECK (tls_verify IN (0, 1)), proxy_url_cipher BLOB, proxy_url_hint TEXT NOT NULL DEFAULT '');
 -- table reserved_groups
 CREATE TABLE "reserved_groups" (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -71,19 +71,22 @@ The server does not compile or pull the application image during a release.
 
 `hermes-router migrate` is the only supported schema migration path:
 
-- Empty database: create the baseline and seeds (generation 37).
-- Existing database: generations 35 and 36 upgrade along the chain 35→36→37 in
+- Empty database: create the baseline and seeds (generation 38).
+- Existing database: generations 35–37 upgrade along the chain 35→36→37→38 in
   one transaction (35→36 removes hold/outbox/ledger/health storage and adds wallet
   statement anchors; 36→37 moves routing and credential policies onto the rows
   that use them, adds explicit route order and credential scheduling columns, and
-  retires `routing_policies`). Other generations are rejected; restore a matching
+  retires `routing_policies`; 37→38 moves the provider egress proxy into an
+  encrypted column `provider_instances.proxy_url_cipher` with a masked hint and
+  seals legacy `config.proxy_url` values during the same migration). Other
+  generations are rejected; restore a matching
   backup or rebuild.
 - `--dry-run` runs the same chain inside a transaction and rolls it back, so it
   reports every step without writing.
 - There is no migration ledger or checksum table. Server startup checks only
   `PRAGMA user_version` and never writes.
 - The server refuses to start if `PRAGMA user_version` does not match
-  `SCHEMA_GENERATION` (37).
+  `SCHEMA_GENERATION` (38).
 - `restore` applies an uploaded pending restore only while the server is
   stopped. `retention` runs one explicit retention pass for an external
   scheduler; the server itself has no timers.

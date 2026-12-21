@@ -219,7 +219,7 @@ pub async fn invocation_targets_for_channels(
         "SELECT pi.id, pi.instance_uid, pi.slug, pi.display_name, pi.driver_name, \
                 pi.channel_id, c.protocols, pi.config, c.is_active, pi.is_public, \
                 pi.tls_verify, c.user_agent_strategy, c.user_agent, \
-                pi.created_at, pi.updated_at \
+                pi.created_at, pi.updated_at, pi.proxy_url_cipher, pi.proxy_url_hint \
          FROM provider_instances pi JOIN channels c ON c.id = pi.channel_id \
          WHERE pi.channel_id IN (SELECT value FROM json_each(?))",
     )

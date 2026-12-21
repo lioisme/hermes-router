@@ -38,7 +38,10 @@ use crate::config::{Config, DbKind};
 /// `channels.credential_policy` 取代混两族的 `routing_policies` 注册表(表退役);
 /// `virtual_model_routes.position` 给 `ordered` 定序;`channel_credentials` 增
 /// `priority`/`weight`/`position`。存量库由 `migrate` 沿 35→36→37 一次性升级。
-pub const SCHEMA_GENERATION: i64 = 37;
+/// v38(OGANESSON_V1 T4.1):实例出网代理迁加密列 —— `provider_instances`
+/// 增 `proxy_url_cipher`(AAD 绑定实例行 id)与 `proxy_url_hint`(脱敏回显);
+/// `migrate` 在 37→38 后把存量 `config.proxy_url` 密封并从 config 移除。
+pub const SCHEMA_GENERATION: i64 = 38;
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
@@ -48,6 +51,7 @@ pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
 const UPGRADE_CHAIN: &[(i64, &str)] = &[
     (35, include_str!("db/upgrade_35_to_36.sql")),
     (36, include_str!("db/upgrade_36_to_37.sql")),
+    (37, include_str!("db/upgrade_37_to_38.sql")),
 ];
 
 pub async fn init_pool(config: &Config) -> Result<SqlitePool, sqlx::Error> {
@@ -247,6 +251,7 @@ pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Erro
     let steps = upgrade_steps(version)?;
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
     apply_upgrade_steps(&mut tx, &steps).await?;
+    seal_legacy_proxy_urls(&mut tx, &config.channel_secret).await?;
     rebuild_error_registry_tx(&mut tx).await?;
     tx.commit().await?;
     conn.close().await?;
@@ -266,6 +271,7 @@ pub async fn migrate_dry_run_report(config: &Config) -> Result<Vec<String>, sqlx
     let steps = upgrade_steps(version)?;
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
     apply_upgrade_steps(&mut tx, &steps).await?;
+    seal_legacy_proxy_urls(&mut tx, &config.channel_secret).await?;
     rebuild_error_registry_tx(&mut tx).await?;
     tx.rollback().await?;
     Ok(steps
@@ -286,6 +292,71 @@ async fn apply_upgrade_steps(
     for step in steps {
         sqlx::raw_sql(step.sql).execute(&mut *tx).await?;
         stamp_schema_generation(tx, step.to).await?;
+    }
+    Ok(())
+}
+
+/// OGANESSON_V1 T4.1(37→38 一次性收尾):把存量 `provider_instances.config`
+/// 里的明文 `proxy_url` 密封进 `proxy_url_cipher`(AAD = 实例行 id)并把该键从
+/// config 移除;`proxy_url_hint` 只留 scheme://host:port。幂等(已密封行跳过)。
+/// 不存在需要密封的行时不要求主密钥;存在而主密钥为空 = 拒绝(绝不写明文)。
+async fn seal_legacy_proxy_urls(
+    tx: &mut sqlx::SqliteConnection,
+    master_secret: &str,
+) -> Result<(), sqlx::Error> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, config FROM provider_instances \
+         WHERE proxy_url_cipher IS NULL AND instr(config, '\"proxy_url\"') > 0",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    if rows.is_empty() {
+        return Ok(());
+    }
+    if master_secret.is_empty() {
+        return Err(sqlx::Error::Protocol(
+            "master key is required to seal legacy provider proxy_url values; set HERMES_ROUTER_CHANNEL_SECRET before running migrate"
+                .into(),
+        ));
+    }
+    for (id, config) in rows {
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&config) else {
+            continue;
+        };
+        let raw = value
+            .get("proxy_url")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let Some(raw) = raw else {
+            if let Some(obj) = value.as_object_mut() {
+                obj.remove("proxy_url");
+            }
+            sqlx::query("UPDATE provider_instances SET config = ? WHERE id = ?")
+                .bind(value.to_string())
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            continue;
+        };
+        let cipher =
+            hermes_router_platform::crypto::instance_proxy_secret::encrypt(master_secret, id, &raw)
+                .map_err(|e| sqlx::Error::Protocol(format!("seal legacy proxy_url: {e}")))?;
+        let hint = hermes_core_drivers::proxy::proxy_hint(&raw);
+        if let Some(obj) = value.as_object_mut() {
+            obj.remove("proxy_url");
+        }
+        sqlx::query(
+            "UPDATE provider_instances \
+             SET config = ?, proxy_url_cipher = ?, proxy_url_hint = ? WHERE id = ?",
+        )
+        .bind(value.to_string())
+        .bind(cipher)
+        .bind(&hint)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(())
 }

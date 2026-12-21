@@ -38,6 +38,11 @@ pub fn admin_routes() -> Router<BusinessState> {
             get(list_instance_endpoints),
         )
         .route("/admin/provider-instances/{id}/probe", post(probe_instance))
+        // OGANESSON_V1 T4.1:代理明文 reveal(审计落账;GET 型同 credential reveal 口径)
+        .route(
+            "/admin/provider-instances/{id}/proxy-url/reveal",
+            get(reveal_instance_proxy),
+        )
         // UNBIOCTIUM 批5 令⑩:凭据冷却人工解除(限制面管理位收口)
         .route(
             "/admin/provider-instances/{id}/cooldowns/reset",
@@ -197,10 +202,18 @@ fn guard_endpoints(seeds: &[provider_instances::EndpointSeed]) -> Result<(), Gat
     Ok(())
 }
 
+/// OGANESSON_V1 T4.1(F3):代理指令 —— 配置里出现/清除 `proxy_url` 时据此
+/// 写入加密列(密文/脱敏回显);`Keep` = 本次补丁未触碰代理。
+enum ProxyUpdate {
+    Keep,
+    Set(String),
+    Clear,
+}
+
 fn validate_config(
     manifest: &hermes_core_drivers::DriverManifest,
     config: &Value,
-) -> Result<String, GatewayError> {
+) -> Result<(String, ProxyUpdate), GatewayError> {
     let Some(obj) = config.as_object() else {
         return Err(GatewayError::bad_request("config must be a JSON object")
             .with_code("invalid_instance_config"));
@@ -238,20 +251,25 @@ fn validate_config(
     // 驱动声明位开启时可用(声明位关闭 = 400 `proxy_not_supported`,opencode
     // 指纹链禁代理的表达面);语法校验单源 = `drivers_trait::validate_proxy_url`。
     if let Some(raw) = obj.get("proxy_url") {
-        if !manifest.egress_proxy_allowed {
-            return Err(GatewayError::bad_request(&format!(
-                "driver '{}' does not support egress proxy (egress_proxy_allowed=false)",
-                manifest.name
-            ))
-            .with_code("proxy_not_supported"));
+        // null / 空串 = 清除代理(合法);非空才要求驱动声明位与 URL 校验。
+        if !raw.is_null() {
+            if !manifest.egress_proxy_allowed {
+                return Err(GatewayError::bad_request(&format!(
+                    "driver '{}' does not support egress proxy (egress_proxy_allowed=false)",
+                    manifest.name
+                ))
+                .with_code("proxy_not_supported"));
+            }
+            let raw = raw.as_str().ok_or_else(|| {
+                GatewayError::bad_request("config key 'proxy_url' must be a string")
+                    .with_code("proxy_url_invalid")
+            })?;
+            if !raw.trim().is_empty() {
+                hermes_core_drivers::validate_proxy_url(raw).map_err(|e| {
+                    GatewayError::bad_request(&e.to_string()).with_code("proxy_url_invalid")
+                })?;
+            }
         }
-        let raw = raw.as_str().ok_or_else(|| {
-            GatewayError::bad_request("config key 'proxy_url' must be a string")
-                .with_code("proxy_url_invalid")
-        })?;
-        hermes_core_drivers::validate_proxy_url(raw).map_err(|e| {
-            GatewayError::bad_request(&e.to_string()).with_code("proxy_url_invalid")
-        })?;
     }
     if let Some(key) = obj
         .keys()
@@ -263,7 +281,60 @@ fn validate_config(
         ))
         .with_code("invalid_instance_config"));
     }
-    Ok(serde_json::to_string(config).unwrap_or_else(|_| "{}".into()))
+    // T4.1:proxy_url 从 config 摘出(落加密列),不随 config 明文入库/回显。
+    let proxy = match obj.get("proxy_url") {
+        None => ProxyUpdate::Keep,
+        Some(Value::Null) => ProxyUpdate::Clear,
+        Some(Value::String(raw)) if raw.trim().is_empty() => ProxyUpdate::Clear,
+        Some(Value::String(raw)) => ProxyUpdate::Set(raw.trim().to_string()),
+        Some(_) => {
+            return Err(
+                GatewayError::bad_request("config key 'proxy_url' must be a string")
+                    .with_code("proxy_url_invalid"),
+            )
+        }
+    };
+    let mut cleaned = obj.clone();
+    cleaned.remove("proxy_url");
+    Ok((
+        serde_json::to_string(&Value::Object(cleaned)).unwrap_or_else(|_| "{}".into()),
+        proxy,
+    ))
+}
+
+/// 按 `ProxyUpdate` 写/清实例代理加密列并回读行(明文只在内存与密文之间流转)。
+async fn apply_proxy_update(
+    app: &BusinessState,
+    row: provider_instances::ProviderInstanceRow,
+    update: ProxyUpdate,
+) -> Result<provider_instances::ProviderInstanceRow, GatewayError> {
+    match update {
+        ProxyUpdate::Keep => Ok(row),
+        ProxyUpdate::Clear => {
+            if row.proxy_url_cipher.is_none() && row.proxy_url_hint.is_empty() {
+                return Ok(row);
+            }
+            provider_instances::set_proxy_secret(&app.pool, row.id, None, "").await?;
+            provider_instances::find_by_id(&app.pool, row.id)
+                .await?
+                .ok_or_else(instance_not_found)
+        }
+        ProxyUpdate::Set(url) => {
+            let master = app.master_secret.read().clone();
+            if master.is_empty() {
+                return Err(crate::api::admin::secret_unavailable_error());
+            }
+            let cipher = hermes_router_platform::crypto::instance_proxy_secret::encrypt(
+                &master, row.id, &url,
+            )
+            .map_err(|_| crate::api::admin::secret_unavailable_error())?;
+            let hint = hermes_core_drivers::proxy::proxy_hint(&url);
+            provider_instances::set_proxy_secret(&app.pool, row.id, Some(&cipher), &hint).await?;
+            provider_instances::find_by_id(&app.pool, row.id)
+                .await?
+                .ok_or_else(instance_not_found)
+        }
+    }
 }
 
 fn validate_base_url(raw: &str) -> Result<String, GatewayError> {
@@ -528,6 +599,10 @@ fn instance_json(
         "capacity": instance_capacity(app, row),
         "protocols": row.protocols_set(),
         "config": row.config_json(),
+        // OGANESSON_V1 T4.1(F3):代理只回显脱敏 hint(scheme://host:port),
+        // 明文只能经 reveal 端点按审计取出;config 内不再含 proxy_url。
+        "proxy_url_hint": row.proxy_url_hint,
+        "has_proxy_url": row.proxy_url_cipher.is_some(),
         // UNBIQUADIUM_V1 D5(令④):生效官网随实例下发(一键跳官网创建凭证)。
         "website": driver_website_for(app, row),
         "is_active": row.is_active(),
@@ -769,7 +844,7 @@ async fn create_instance(
         body.user_agent.as_deref(),
     )?;
     // URANIUM_V1 D2(业主第九十一次令②):API 直建缺省 config 落声明默认(与前端 schemaDefaults 同源)
-    let config = validate_config(
+    let (config, proxy) = validate_config(
         manifest,
         &body
             .config
@@ -863,6 +938,7 @@ async fn create_instance(
         &seed_model_ids,
     )
     .await?;
+    let row = apply_proxy_update(&app, row, proxy).await?;
     if seeded > 0 {
         tracing::info!(
             instance = row.id,
@@ -878,6 +954,45 @@ async fn create_instance(
         Json(json!({ "provider_instance": instance_public(&app, &row).await? })),
     )
         .into_response())
+}
+
+/// OGANESSON_V1 T4.1:`GET /admin/provider-instances/{id}/proxy-url/reveal` ——
+/// 解密并返回实例出网代理明文(无代理 = null);审计留痕。
+async fn reveal_instance_proxy(
+    State(app): State<BusinessState>,
+    admin: AdminContext,
+    ip: hermes_router_http_auth::ClientIp,
+    Path(uid): Path<String>,
+) -> Result<Json<Value>, GatewayError> {
+    let row = provider_instances::find_by_uid(&app.pool, &uid)
+        .await?
+        .ok_or_else(instance_not_found)?;
+    let Some(cipher) = row.proxy_url_cipher.as_deref() else {
+        return Ok(Json(json!({ "proxy_url": null })));
+    };
+    let master = app.master_secret.read().clone();
+    if master.is_empty() {
+        return Err(crate::api::admin::secret_unavailable_error());
+    }
+    let plain =
+        hermes_router_platform::crypto::instance_proxy_secret::decrypt(&master, row.id, cipher)
+            .map_err(|_| crate::api::admin::secret_unavailable_error())?;
+    tracing::info!(instance_id = row.id, "provider instance proxy revealed");
+    if let Err(e) = hermes_router_account::admin_events::record(
+        &app.pool,
+        &admin.0.user_id,
+        "GET",
+        &format!(
+            "/admin/provider-instances/{}/proxy-url/reveal",
+            row.instance_uid
+        ),
+        &ip.0,
+    )
+    .await
+    {
+        tracing::error!(error = %e, instance_id = row.id, "instance proxy reveal audit failed");
+    }
+    Ok(Json(json!({ "proxy_url": plain })))
 }
 
 async fn get_instance(
@@ -959,9 +1074,9 @@ async fn update_instance(
     let driver_name = current.driver_name.clone();
     let manifest = driver_manifest(&app, driver_name.trim())?;
     let protocols = parse_protocols(manifest, body.protocols.as_ref())?;
-    let config = match body.config {
+    let (config, proxy) = match body.config {
         Some(c) => validate_config(manifest, &c)?,
-        None => current.config.clone(),
+        None => (current.config.clone(), ProxyUpdate::Keep),
     };
     // ACTINIUM_V1 D3(令⑤):`base_url` 入参退役 —— 单值字段无法表达接入点池。
     if body
@@ -1049,6 +1164,7 @@ async fn update_instance(
     let row = provider_instances::update(&app.pool, current.id, &patch)
         .await?
         .ok_or_else(instance_not_found)?;
+    let row = apply_proxy_update(&app, row, proxy).await?;
     let limits = crate::router::capacity::capacity_limits(&row.config_json())?;
     app.invoker.update_capacity_limits(row.id, limits);
     for model_id in db::route_targets::virtual_models_for_instance(&app.pool, row.id).await? {

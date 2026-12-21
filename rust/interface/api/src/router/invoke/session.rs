@@ -910,17 +910,37 @@ impl ModelInvoker {
         // RADON_V1 D3:厂商表单答案回到**实例**轴(平台创建实例时按驱动
         // form_schema 校验落库);调用期按执行腿取实例 config,零用户所有权。
         // 旧代直建渠道(无实例行)按无限制运行；负 channel_id 与实例 id 域隔离。
-        let (instance_id, config) = match targets.instances.get(&channel.id) {
+        let (instance_id, config, proxy_cipher) = match targets.instances.get(&channel.id) {
             Some(instance) => (
                 instance.id,
                 serde_json::from_str::<Value>(&instance.config).map_err(|_| {
                     GatewayError::bad_gateway("provider instance config is invalid")
                 })?,
+                instance.proxy_url_cipher.clone(),
             ),
-            None => (-channel.id, Value::Object(serde_json::Map::new())),
+            None => (-channel.id, Value::Object(serde_json::Map::new()), None),
         };
         let capacity = crate::router::capacity::capacity_limits(&config)?;
         let mut vendor_config = crate::router::capacity::without_capacity(config);
+        // OGANESSON_V1 T4.1(F3):出网代理密文列 → 调用期解密后注入 vendor_config
+        // (AAD 绑定实例行 id;prepare_credential 再按 manifest 声明位晋升)。
+        if let Some(cipher) = proxy_cipher.as_deref() {
+            let master_secret = self.channel_secret.read().clone();
+            if master_secret.is_empty() {
+                return Err(GatewayError::bad_gateway(
+                    "provider instance proxy decryption failed",
+                ));
+            }
+            let plain = hermes_router_platform::crypto::instance_proxy_secret::decrypt(
+                &master_secret,
+                instance_id,
+                cipher,
+            )
+            .map_err(|_| GatewayError::bad_gateway("provider instance proxy decryption failed"))?;
+            if let Some(obj) = vendor_config.as_object_mut() {
+                obj.insert("proxy_url".to_string(), Value::String(plain));
+            }
+        }
         // 驱动实例一次解析:出站规格装配(FORGE_V1 D2)+ 协议腿前缀(ORION_V1 D2)
         let driver = self.channel_driver(channel).await.ok();
         // FORGE_V1 D2:出站规格声明引用 —— 凭据组装期 prepare_credential

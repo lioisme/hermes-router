@@ -80,6 +80,8 @@ async fn downgrade_to_gen_36_shape(pool: &DbPool) {
         ALTER TABLE channel_credentials DROP COLUMN priority;
         ALTER TABLE channel_credentials DROP COLUMN weight;
         ALTER TABLE channel_credentials DROP COLUMN position;
+        ALTER TABLE provider_instances DROP COLUMN proxy_url_cipher;
+        ALTER TABLE provider_instances DROP COLUMN proxy_url_hint;
         PRAGMA user_version = 36;",
     )
     .execute(pool)
@@ -209,7 +211,10 @@ async fn upgrade_36_to_37_folds_policies_onto_their_owners() {
     let report = db_init::migrate_dry_run_report(&cfg).await.unwrap();
     assert_eq!(
         report,
-        vec!["would upgrade schema generation 36 -> 37".to_string()]
+        vec![
+            "would upgrade schema generation 36 -> 37".to_string(),
+            "would upgrade schema generation 37 -> 38".to_string(),
+        ]
     );
     assert_eq!(db_init::database_generation(&cfg).await.unwrap(), 36);
 
@@ -269,4 +274,107 @@ async fn upgrade_36_to_37_folds_policies_onto_their_owners() {
         .await
         .unwrap();
     assert!(violations.is_empty(), "{violations:?}");
+}
+
+/// 37→38：存量 `config.proxy_url` 密封进加密列且从 config 移除;回显 hint 脱敏。
+#[tokio::test]
+async fn upgrade_37_to_38_seals_legacy_proxy_url() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = test_config(&dir.path().join("v37_proxy.db").to_string_lossy());
+    db_init::init_fresh_database(&cfg).await.unwrap();
+    let pool = db_init::init_pool(&cfg).await.unwrap();
+    // 还原 gen-37 形状：无代理加密列。
+    sqlx::raw_sql(
+        "ALTER TABLE provider_instances DROP COLUMN proxy_url_cipher;
+         ALTER TABLE provider_instances DROP COLUMN proxy_url_hint;
+         PRAGMA user_version = 37;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO channels (id, slug, protocols) VALUES (7, 'inst-legacy', '[]');
+         INSERT INTO provider_instances
+            (id, instance_uid, slug, display_name, driver_name, channel_id, config, created_at, updated_at)
+         VALUES (9, 'pi_legacy', 'inst-legacy', 'Legacy', 'openai-completions', 7,
+                 '{\"proxy_url\":\"http://user:secret@proxy.example:8080\",\"model\":\"x\"}', 0, 0);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    db_init::migrate_existing_database(&cfg).await.unwrap();
+    let pool = db_init::init_pool(&cfg).await.unwrap();
+    assert_eq!(generation(&pool).await, db_init::SCHEMA_GENERATION);
+    let (config, cipher, hint): (String, Vec<u8>, String) = sqlx::query_as(
+        "SELECT config, proxy_url_cipher, proxy_url_hint FROM provider_instances WHERE id = 9",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let config_json: serde_json::Value = serde_json::from_str(&config).unwrap();
+    assert!(
+        config_json.get("proxy_url").is_none(),
+        "config 不得保留明文代理: {config}"
+    );
+    assert_eq!(config_json["model"], "x", "其它配置键保留");
+    assert_eq!(
+        hint, "http://proxy.example:8080",
+        "hint 只留 scheme://host:port"
+    );
+    assert!(!hint.contains("secret"));
+    let plain = hermes_router_platform::crypto::instance_proxy_secret::decrypt(
+        &cfg.channel_secret,
+        9,
+        &cipher,
+    )
+    .unwrap();
+    assert_eq!(plain, "http://user:secret@proxy.example:8080");
+    // AAD 绑定实例行 id：换 id 必败
+    assert!(
+        hermes_router_platform::crypto::instance_proxy_secret::decrypt(
+            &cfg.channel_secret,
+            10,
+            &cipher
+        )
+        .is_err()
+    );
+}
+
+/// 37→38：有存量明文代理而无主密钥 ⇒ 拒绝迁移,绝不写明文/丢代理。
+#[tokio::test]
+async fn upgrade_37_to_38_refuses_without_master_key_when_legacy_proxy_exists() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir
+        .path()
+        .join("v37_nokey.db")
+        .to_string_lossy()
+        .to_string();
+    let mut cfg = test_config(&path);
+    cfg.channel_secret = String::new();
+    db_init::init_fresh_database(&cfg).await.unwrap();
+    let pool = db_init::init_pool(&cfg).await.unwrap();
+    sqlx::raw_sql(
+        "ALTER TABLE provider_instances DROP COLUMN proxy_url_cipher;
+         ALTER TABLE provider_instances DROP COLUMN proxy_url_hint;
+         INSERT INTO channels (id, slug, protocols) VALUES (7, 'inst-legacy', '[]');
+         INSERT INTO provider_instances
+            (id, instance_uid, slug, display_name, driver_name, channel_id, config, created_at, updated_at)
+         VALUES (9, 'pi_legacy', 'inst-legacy', 'Legacy', 'openai-completions', 7,
+                 '{\"proxy_url\":\"http://proxy.example:8080\"}', 0, 0);
+         PRAGMA user_version = 37;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let err = db_init::migrate_existing_database(&cfg)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("master key is required"), "{err}");
+    // 事务回滚：库仍在 37,明文未被静默丢弃
+    assert_eq!(db_init::database_generation(&cfg).await.unwrap(), 37);
 }

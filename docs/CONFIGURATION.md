@@ -31,7 +31,7 @@ hermes-router retention [OPTIONS]
 | `--trusted-proxy <cidr>` | appends to the trusted proxy list | empty |
 
 `migrate` initializes an empty database from the schema baseline or upgrades an
-existing database along the upgrade chain (35→36→37) to the current generation.
+existing database along the upgrade chain (35→36→37→38) to the current generation.
 `restore`
 applies an uploaded pending restore while the server is stopped. `retention`
 runs one explicit retention pass for an external scheduler. None of them starts

@@ -95,6 +95,28 @@ pub mod credential_secret {
     }
 }
 
+/// OGANESSON_V1 T4.1(F3):实例出网代理 AEAD —— AAD 绑定
+/// `hermes-router:instance-proxy:{instance_id}`(与凭据域隔离;密文互换必败)。
+pub mod instance_proxy_secret {
+    use super::{crypto, CryptoError};
+
+    pub fn encrypt(secret: &str, instance_id: i64, plain: &str) -> Result<Vec<u8>, CryptoError> {
+        crypto::seal(
+            secret,
+            &format!("hermes-router:instance-proxy:{instance_id}"),
+            plain.as_bytes(),
+        )
+    }
+
+    pub fn decrypt(secret: &str, instance_id: i64, cipher: &[u8]) -> Result<String, CryptoError> {
+        crypto::open(
+            secret,
+            &format!("hermes-router:instance-proxy:{instance_id}"),
+            cipher,
+        )
+    }
+}
+
 /// 支付通道密钥 AEAD(BISMUTH_V1):AAD 绑定 `hermes-router:payment:{provider_id}`
 /// —— 第五密文域(shared::crypto 域纪律注释同步)。解密可达点 = 支付适配器装配
 /// 与管理端 reveal(BI-14 白名单臂);明文零外泄零入日志(C-6 扩词)。

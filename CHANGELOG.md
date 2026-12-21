@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Provider egress proxies are sealed into `provider_instances.proxy_url_cipher`
+  (AAD bound to the instance row) with a masked `proxy_url_hint`; `config` no
+  longer stores `proxy_url` and `migrate` seals legacy values during 37→38
+  (schema 37 → 38).
 - Routing policies are now columns of the rows that use them: platform models
   carry `routing_policy` (`ordered` | `weighted`) and providers carry
   `credential_policy` (`rotate` | `ordered` | `weighted`). The mixed

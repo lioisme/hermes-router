@@ -36,6 +36,12 @@ pub struct ProviderInstanceRow {
     pub user_agent: String,
     pub created_at: TimeStamp,
     pub updated_at: TimeStamp,
+    /// OGANESSON_V1 T4.1:出网代理密文(AAD 绑定实例行 id;NULL = 无代理)
+    #[sqlx(default)]
+    pub proxy_url_cipher: Option<Vec<u8>>,
+    /// 脱敏回显(scheme://host:port;不含凭据/路径/查询)
+    #[sqlx(default)]
+    pub proxy_url_hint: String,
 }
 
 impl ProviderInstanceRow {
@@ -82,7 +88,7 @@ pub struct ProviderInstanceInsert<'a> {
 }
 
 /// 显式列面(CURIUM D8 / CU-20):`SELECT *` 退役 —— 新列必须显式入列。
-const PROVIDER_INSTANCE_COLS: &str = "pi.id, pi.instance_uid, pi.slug, pi.display_name, pi.driver_name, pi.channel_id, c.protocols, pi.config, c.is_active, pi.created_at, pi.updated_at, pi.is_public, pi.tls_verify, c.user_agent_strategy, c.user_agent";
+const PROVIDER_INSTANCE_COLS: &str = "pi.id, pi.instance_uid, pi.slug, pi.display_name, pi.driver_name, pi.channel_id, c.protocols, pi.config, c.is_active, pi.created_at, pi.updated_at, pi.is_public, pi.tls_verify, c.user_agent_strategy, c.user_agent, pi.proxy_url_cipher, pi.proxy_url_hint";
 const PROVIDER_INSTANCE_FROM: &str =
     "FROM provider_instances pi JOIN channels c ON c.id = pi.channel_id";
 
@@ -634,6 +640,25 @@ pub async fn update(
     .await?;
     tx.commit().await?;
     Ok(row)
+}
+
+/// OGANESSON_V1 T4.1:写/清实例出网代理密文与脱敏回显(`cipher = None` = 清除)。
+pub async fn set_proxy_secret(
+    pool: &hermes_router_db::Pool,
+    id: i64,
+    cipher: Option<&[u8]>,
+    hint: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE provider_instances SET proxy_url_cipher = ?, proxy_url_hint = ?, updated_at = ? WHERE id = ?",
+    )
+    .bind(cipher)
+    .bind(hint)
+    .bind(crate::db::now_epoch())
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// 实例被平台模型引用的路由腿数(删除守卫;0 = 可安全删除)。
