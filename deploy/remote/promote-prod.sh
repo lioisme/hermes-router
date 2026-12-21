@@ -76,7 +76,7 @@ MIGS = [
   (76, "ytterbium model vendor rules",
      "33dd143b3eff8a7662550812bf1ef2026b79448fbff20bd4210c0b61d43bbe86f02c4fd1472f1ddff5dacd4db889b6b7",
      lambda: has_table("model_vendor_rules") and has_index("idx_model_vendor_rules_active")),
-  # MAGPIE_ZCODE 波次:v17 已移除 GitHub/通用前置代理两键;历史迁移 077 不再作为
+  # v17 已移除 GitHub/通用前置代理两键;历史迁移 077 不再作为
   # 当前链的验收谓词(避免对已移除功能做存在性断言)。
   (77, "ytterbium price sync proxy settings (retired in v17)",
      "67fffba62f68090c61465beed49de8e2a3ba8ac58923617ee8229612857ce773609c20dda49fbad3de394e074eaf4382",

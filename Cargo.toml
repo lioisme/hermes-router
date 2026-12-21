@@ -122,7 +122,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "derive"] }
 
 # ── 出站 HTTP 与 TLS(rustls 内嵌根,T1 单源)───────────────────────────
-# MAGPIE_ZCODE:模型同步源载荷 ≈6.7MB;显式启用 gzip/brotli 解压(feature 缺省时
+# 模型同步源载荷 ≈6.7MB;显式启用 gzip/brotli 解压(feature 缺省时
 # 上游协商压缩会报 `error decoding response body`;真实 models.dev 验证发现)。
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "brotli", "socks"] }
 url = "2"

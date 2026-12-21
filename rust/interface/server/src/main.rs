@@ -40,6 +40,41 @@ enum LogMode {
     Both,
 }
 
+/// OGANESSON_V1 T5.1:`HERMES_ROUTER_LOG_RETAIN_DAYS`(缺省 14,1–90)—— 启动时按
+/// 文件修改时间清理每日滚动日志(纯启动期一次性动作,不起后台定时器)。
+fn log_file_expired(
+    modified: std::time::SystemTime,
+    now: std::time::SystemTime,
+    retain_days: u64,
+) -> bool {
+    now.duration_since(modified)
+        .map(|age| age.as_secs() > retain_days.saturating_mul(86_400))
+        .unwrap_or(false)
+}
+
+fn prune_log_files(dir: &str, retain_days: u64, now: std::time::SystemTime) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with("hermes-router.log.") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        if log_file_expired(modified, now, retain_days) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Validate the log destination. A file destination without a log directory is
 /// a configuration error, not a silent fallback to stdout.
 fn parse_log_mode(raw: Option<&str>, has_dir: bool) -> Result<LogMode, String> {
@@ -167,7 +202,7 @@ async fn main() {
     // TUNGSTEN_V1 D14 / LOG_MODE_V1:
     // * `HERMES_ROUTER_LOG_FORMAT=json` → 结构化 JSON 行;缺省文本。
     // * `HERMES_ROUTER_LOG_DIR=<dir>` → 按日滚动文件(保留期见
-    //   `HERMES_ROUTER_LOG_RETAIN_DAYS`,默认 14 天)。
+    //   `HERMES_ROUTER_LOG_RETAIN_DAYS`,默认 14 天;启动时清理过期文件)。
     // * `HERMES_ROUTER_LOG_MODE=stdout|file|both` → 输出目的地。缺省:设置
     //   LOG_DIR 时为 both(容器内 `docker logs` 仍可见),否则 stdout。
     let log_format_json = std::env::var("HERMES_ROUTER_LOG_FORMAT")
@@ -177,6 +212,14 @@ async fn main() {
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
+    if let Some(dir) = &log_dir {
+        let retain = std::env::var("HERMES_ROUTER_LOG_RETAIN_DAYS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(14)
+            .clamp(1, 90);
+        prune_log_files(dir, retain, std::time::SystemTime::now());
+    }
     let log_mode_raw = std::env::var("HERMES_ROUTER_LOG_MODE").ok();
     let log_mode = match parse_log_mode(log_mode_raw.as_deref(), log_dir.is_some()) {
         Ok(mode) => mode,
@@ -438,7 +481,19 @@ async fn main() {
 
 #[cfg(test)]
 mod log_mode_tests {
-    use super::{parse_log_mode, LogMode};
+    use super::{log_file_expired, parse_log_mode, LogMode};
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn log_retention_boundary() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(100 * 86_400);
+        let fresh = now - Duration::from_secs(13 * 86_400);
+        let old = now - Duration::from_secs(15 * 86_400);
+        assert!(!log_file_expired(fresh, now, 14));
+        assert!(log_file_expired(old, now, 14));
+        // 未来时间(时钟回拨)不视为过期
+        assert!(!log_file_expired(now + Duration::from_secs(60), now, 1));
+    }
 
     #[test]
     fn defaults_follow_log_dir_presence() {

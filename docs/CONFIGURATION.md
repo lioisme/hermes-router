@@ -65,13 +65,13 @@ Unknown keys are ignored. Environment variables take precedence over the file.
 | `HERMES_ROUTER_DEPLOYMENT_ROLE` | `standalone` | `standalone`, `staging` or `test-replica` |
 | `HERMES_ROUTER_TRUSTED_PROXIES` | empty | CIDRs allowed to supply forwarded client-IP headers |
 | `HERMES_ROUTER_METRICS_TOKEN` | empty | Bearer token for remote `/metrics`; empty allows loopback only |
-| `DB_MAX_CONNECTIONS` | `1` | Retained for compatibility; the gateway always serializes through one SQLite connection |
-| `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS` | `0` | Retained for compatibility; no in-process writer contention |
+| `DB_MAX_CONNECTIONS` | `8` | SQLite connection pool upper bound (WAL readers; writes serialize) |
+| `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS` | `10000` | Busy timeout in ms while waiting for the single writer |
 | `HERMES_ROUTER_PUBLIC_BASE_URL` | empty | Absolute public origin for OAuth redirects and payment notify URLs |
 | `HERMES_ROUTER_LOG_FORMAT` | text | `json` for structured lines |
 | `HERMES_ROUTER_LOG_MODE` | `both` with a log dir, else `stdout` | `stdout`, `file` or `both` |
 | `HERMES_ROUTER_LOG_DIR` | empty | Daily rolling log directory; empty disables the file writer |
-| `HERMES_ROUTER_LOG_RETAIN_DAYS` | `14` | Rotated log retention in days (1–90) |
+| `HERMES_ROUTER_LOG_RETAIN_DAYS` | `14` | Rotated log retention in days (1–90); expired files are pruned at startup |
 | `HERMES_ROUTER_ARCHIVE_ENABLED` | `true` | Cold-archive settled call logs |
 | `HERMES_ROUTER_ARCHIVE_DIR` | `<db dir>/archive` | Cold archive directory |
 | `HERMES_ROUTER_ARCHIVE_CALL_LOGS_ROWS` | `1000000` | Hot call-log row budget (100000–20000000) |
@@ -86,7 +86,6 @@ underscores, e.g. `archive_call_logs_rows`) and can be changed at runtime via
 | `HERMES_ROUTER_GITHUB_API_BASE` | `https://api.github.com` | GitHub API base for Star gate checks (mock/Enterprise) |
 | `HERMES_ROUTER_RETENTION_*_DAYS` | per table | TTL for marketing/audit/operational rows |
 | `RUST_LOG` | `info` | Tracing filter |
-| `HERMES_ROUTER_ALLOC_STATS` | unset | Any non-empty value emits an allocator/memory diagnostics line every 60s |
 | `MIMALLOC_ALLOW_THP` | `0` in deployment assets | Disable transparent huge pages for this process (2 MB RSS accounting inflates idle private memory) |
 | `MIMALLOC_PURGE_DELAY` | `0` in the root compose and `.env.example`; unset = mimalloc default | Eager purge delay in ms |
 
@@ -172,7 +171,7 @@ falling back silently.
   `docker logs`), `file` (`HERMES_ROUTER_LOG_DIR` daily files) or `both`
   (default when a log directory is set).
 - `HERMES_ROUTER_LOG_RETAIN_DAYS` controls rotated-file retention (default 14,
-  range 1–90).
+  range 1–90); expired files are pruned when the process starts.
 - Every HTTP response carries `x-request-id`; usage and admin decision views can
   be joined on it.
 
