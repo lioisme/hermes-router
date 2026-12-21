@@ -994,42 +994,40 @@ impl ModelInvoker {
             let credential_keys = manifest
                 .map(|m| m.credential_field_keys())
                 .unwrap_or_default();
-            return Ok(slots
-                .into_iter()
-                .map(|slot| {
-                    let key = slot.credential_pos.map(|ki| &keys[ki]);
-                    let mut credential = ChannelCredential {
-                        proxy_url: None,
-                        base_url: String::new(),
-                        api_key: slot
-                            .credential_pos
-                            .map(|ki| plain_keys[ki].clone())
-                            .unwrap_or_default(),
-                        user_agent: Self::channel_user_agent(manifest, channel, client_ua),
-                        vendor_config: key.map_or_else(
-                            || vendor_config.clone(),
-                            |key| {
-                                with_oauth_meta(&vendor_config, &key.oauth_meta, &credential_keys)
-                            },
-                        ),
-                        signing: None,
-                        envelope: None,
-                        response_envelope: None,
-                    };
-                    if let Some(manifest) = manifest {
-                        manifest.prepare_credential(&mut credential);
-                    }
-                    Attempt {
-                        instance_id,
-                        capacity,
-                        endpoint_id: None,
-                        credential_id: key.map(|key| key.id),
-                        credential,
-                        account_key: key.and_then(|key| account_keys.get(&key.id).cloned()),
-                        owner_user_id: key.and_then(|key| submitters.get(&key.id).cloned()),
-                    }
-                })
-                .collect());
+            let mut attempts = Vec::with_capacity(slots.len());
+            for slot in slots {
+                let key = slot.credential_pos.map(|ki| &keys[ki]);
+                let mut credential = ChannelCredential {
+                    proxy_url: None,
+                    base_url: String::new(),
+                    api_key: slot
+                        .credential_pos
+                        .map(|ki| plain_keys[ki].clone())
+                        .unwrap_or_default(),
+                    user_agent: Self::channel_user_agent(manifest, channel, client_ua),
+                    vendor_config: key.map_or_else(
+                        || vendor_config.clone(),
+                        |key| with_oauth_meta(&vendor_config, &key.oauth_meta, &credential_keys),
+                    ),
+                    signing: None,
+                    envelope: None,
+                    response_envelope: None,
+                };
+                if let Some(manifest) = manifest {
+                    manifest.prepare_credential(&mut credential);
+                }
+                Self::resolve_egress_proxy(&mut credential).await?;
+                attempts.push(Attempt {
+                    instance_id,
+                    capacity,
+                    endpoint_id: None,
+                    credential_id: key.map(|key| key.id),
+                    credential,
+                    account_key: key.and_then(|key| account_keys.get(&key.id).cloned()),
+                    owner_user_id: key.and_then(|key| submitters.get(&key.id).cloned()),
+                });
+            }
+            return Ok(attempts);
         }
         let plain_keys = self.decrypt_keys(&keys)?;
         // OGANESSON_V1 T3.1:尝试序列 = 渠道 **凭证策略** 决定的首把凭据 × 名次序回卷
@@ -1092,6 +1090,7 @@ impl ModelInvoker {
             if let Some(m) = manifest {
                 m.prepare_credential(&mut cred);
             }
+            Self::resolve_egress_proxy(&mut cred).await?;
             attempts.push(Attempt {
                 instance_id,
                 capacity,
@@ -1110,6 +1109,38 @@ impl ModelInvoker {
             });
         }
         Ok(attempts)
+    }
+    /// OGANESSON_V1 T4(要求 1):`vless://` 代理经回环 SOCKS5 桥归一为
+    /// `socks5h://` 句柄(懒启动);非法/不支持/超限 = fail-closed(502 稳定码)。
+    async fn resolve_egress_proxy(credential: &mut ChannelCredential) -> Result<(), GatewayError> {
+        let Some(raw) = credential.proxy_url.as_deref() else {
+            return Ok(());
+        };
+        match crate::router::vless_bridge::resolve_proxy_url(raw).await {
+            Ok(url) => {
+                credential.proxy_url = Some(url);
+                Ok(())
+            }
+            Err(e) => {
+                tracing::warn!(detail = %e.detail(), "egress proxy rejected");
+                let base = || {
+                    GatewayError::new(
+                        axum::http::StatusCode::BAD_GATEWAY,
+                        openai::ApiError::new(
+                            "The configured egress proxy is unavailable.",
+                            hermes_router_platform::error::ERROR_TYPE_SERVER,
+                        ),
+                    )
+                };
+                // 稳定码字面量(登记簿 parity 的代码事实抽取形态):
+                // 链接选项未承载 → proxy_unsupported;其余 → proxy_misconfigured。
+                let ge = match e.code() {
+                    "proxy_unsupported" => base().with_code("proxy_unsupported"),
+                    _ => base().with_code("proxy_misconfigured"),
+                };
+                Err(ge.with_fault(FailureClass::BuildRequest.as_str()))
+            }
+        }
     }
     /// 解密全部候选 Key(主密钥缺失/损坏 → 502;C-6:错误不含密文)。
     /// PINNACLE_V1 D0:循环外取一次主密钥快照(同请求内解密口径一致)。
@@ -1921,6 +1952,20 @@ pub(crate) fn map_driver_error(
             .with_code("upstream_parse"),
         )
         .with_fault(FailureClass::Parse.as_str()),
+        // OGANESSON_V1 T4.1(F2):代理配置/构建失败 = 稳定码 `proxy_misconfigured`
+        // (fail-closed;细节含脱敏后的代理串,只入服务端日志)。
+        DriverError::BuildRequest(m) if m.starts_with("proxy_misconfigured:") => {
+            tracing::warn!(detail = %m, "egress proxy misconfigured");
+            GatewayError::new(
+                axum::http::StatusCode::BAD_GATEWAY,
+                ApiError::new(
+                    "The configured egress proxy is unavailable.",
+                    hermes_router_platform::error::ERROR_TYPE_SERVER,
+                )
+                .with_code("proxy_misconfigured"),
+            )
+            .with_fault(FailureClass::BuildRequest.as_str())
+        }
         DriverError::BuildRequest(m) => GatewayError::new(
             axum::http::StatusCode::BAD_GATEWAY,
             openai::err_bad_gateway(&m).with_code("driver_build_request"),

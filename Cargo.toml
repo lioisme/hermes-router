@@ -124,7 +124,7 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 # ── 出站 HTTP 与 TLS(rustls 内嵌根,T1 单源)───────────────────────────
 # MAGPIE_ZCODE:模型同步源载荷 ≈6.7MB;显式启用 gzip/brotli 解压(feature 缺省时
 # 上游协商压缩会报 `error decoding response body`;真实 models.dev 验证发现)。
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "brotli"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "brotli", "socks"] }
 url = "2"
 # STACK_V1 S1.2:percent-encoding 单源(路径段模板编码;authorize/scope 由 oauth2 承担)
 percent-encoding = "2"
@@ -202,6 +202,10 @@ tempfile = "3"
 rcgen = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = "0.26"
+# OGANESSON_V1 T4:VLESS 回环 SOCKS5 桥(RAW/WS/TLS/REALITY)
+webpki-roots = "1"
+ring = "0.17"
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 [profile.release]
 lto = true
 codegen-units = 1

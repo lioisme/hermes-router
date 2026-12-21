@@ -82,8 +82,9 @@ async fn error_registry_seed_is_baseline_data_without_rebuild() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    // OGANESSON_V1 T3.1:-routing_policy_conflict / +invalid_route_order / +invalid_credential_weight ⇒ 294→295。
-    assert_eq!(n, 295);
+    // OGANESSON_V1 T3.1:-routing_policy_conflict / +invalid_route_order / +invalid_credential_weight ⇒ 294→295;
+    // OGANESSON_V1 T4.1:+proxy_misconfigured / +proxy_unsupported ⇒ 295→297。
+    assert_eq!(n, 297);
     let ghost: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM error_registry WHERE code = 'curium_ghost_code'")
             .fetch_one(&pool)

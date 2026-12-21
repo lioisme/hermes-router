@@ -49,6 +49,8 @@ VALUES
     ('db_constraint', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-10-28T00:00:00Z'),
     ('db_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-10-28T00:00:00Z'),
     ('driver_build_request', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
+    ('proxy_misconfigured', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-12-21T00:00:00Z'),
+    ('proxy_unsupported', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-12-21T00:00:00Z'),
     ('driver_unavailable', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 3, '2026-10-28T00:00:00Z'),
     ('driver_unsupported', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('email_disabled', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
@@ -357,6 +359,7 @@ INSERT INTO _tmp_error_registry_guard (ok)
 --   video_not_found / video_route_unavailable)⇒ 289→293。
 -- RHENIUM_V1: +upstream_stream_too_large(流内记录超界,502 语义)⇒ 293→294。
 -- MAGNESIUM_V1 D5: +invalid_analytics_days(用户分析窗口闭集外;400)⇒ 294→295。
+-- OGANESSON_V1 T4.1: +proxy_misconfigured(代理 fail-closed 稳定码)⇒ 295→296。
 -- OGANESSON_V1 T3.1: -routing_policy_conflict(注册表退役;模型/渠道行上的策略列替代)
 --   +invalid_route_order / +invalid_credential_weight(策略与调度写入口校验码)⇒ 294→295。
 -- v25(营销 T3): +reward_total_limit_reached / +reward_per_user_limit_reached
@@ -366,5 +369,5 @@ INSERT INTO _tmp_error_registry_guard (ok)
 -- 2026-12-13 promotion/session: gift/task/activity/code codes replace the retired
 -- reward item/gate/task/drop and redeem-admin codes ⇒ 298→294。
 -- 2026-12-14 T3(MIGRATION_LEDGER_V1): +marketing_ref_conflict(营销外键引用冲突;409)⇒ 294→295。
-SELECT (SELECT COUNT(*) FROM error_registry) = 295;
+SELECT (SELECT COUNT(*) FROM error_registry) = 297;
 DROP TABLE _tmp_error_registry_guard;
