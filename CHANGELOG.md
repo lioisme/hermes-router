@@ -8,7 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 - Provider egress proxies now accept standard VLESS links: in-process loopback
   SOCKS5 bridge, `security=none|tls`, `type=tcp|raw|ws`, REALITY (X25519
-  ephemeral key, HKDF AuthKey, HMAC-signed temporary certificate) and
+  hybrid X25519MLKEM768 ephemeral key, HKDF AuthKey, HMAC-signed temporary
+  certificate) and
   `flow=xtls-rprx-vision` with Vision padding plus the TLS 1.3 splice (`Direct`)
   switch. Unsupported flows, security/transport combinations and `pqv` fail
   closed with `proxy_unsupported`; malformed links fail with

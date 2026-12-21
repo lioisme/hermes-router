@@ -23,6 +23,7 @@
 
 use std::sync::Arc;
 
+use aws_lc_rs::kem::{Ciphertext, DecapsulationKey, ML_KEM_768};
 use hermes_core_primitives::vless::{LinkError, VlessLink};
 use parking_lot::Mutex;
 use ring::aead;
@@ -41,9 +42,14 @@ use super::vless_bridge::BridgeError;
 /// Xray 版本字节(SessionId[0..3];服务端只记录不校验)。
 const CLIENT_VERSION: [u8; 3] = [1, 8, 8];
 
+const MLKEM768_ENCAP_LEN: usize = 1184;
+const MLKEM768_CIPHERTEXT_LEN: usize = 1088;
+
 struct PreparedKx {
-    private: [u8; 32],
-    public: [u8; 32],
+    mlkem_dk: Arc<DecapsulationKey>,
+    x25519_private: [u8; 32],
+    /// 完整 X25519MLKEM768 key_share:ML-KEM-768 封装公钥(1184) || X25519 公钥(32)
+    public: Vec<u8>,
 }
 
 struct RealityState {
@@ -81,7 +87,11 @@ impl std::fmt::Debug for RealityKxSlot {
 
 impl SupportedKxGroup for RealityKxSlot {
     fn name(&self) -> NamedGroup {
-        NamedGroup::X25519
+        NamedGroup::X25519MLKEM768
+    }
+
+    fn usable_for_version(&self, version: rustls::ProtocolVersion) -> bool {
+        version == rustls::ProtocolVersion::TLSv1_3
     }
 
     fn start(&self) -> Result<Box<dyn ActiveKeyExchange>, TlsError> {
@@ -90,38 +100,56 @@ impl SupportedKxGroup for RealityKxSlot {
             .lock()
             .clone()
             .ok_or_else(|| tls_err("reality kx slot not initialised"))?;
-        let (private, public) = {
+        let (mlkem_dk, private, public) = {
             let guard = state.lock();
             let prepared = guard
                 .prepared
                 .as_ref()
                 .ok_or_else(|| tls_err("reality: ephemeral key not prepared"))?;
-            (prepared.private, prepared.public)
+            (
+                Arc::clone(&prepared.mlkem_dk),
+                prepared.x25519_private,
+                prepared.public.clone(),
+            )
         };
-        Ok(Box::new(RealityKx { private, public }))
+        Ok(Box::new(RealityKx {
+            mlkem_dk,
+            x25519_private: private,
+            public,
+        }))
     }
 }
 
 struct RealityKx {
-    private: [u8; 32],
-    public: [u8; 32],
+    mlkem_dk: Arc<DecapsulationKey>,
+    x25519_private: [u8; 32],
+    public: Vec<u8>,
 }
 
 impl ActiveKeyExchange for RealityKx {
     fn complete(self: Box<Self>, peer_pub_key: &[u8]) -> Result<SharedSecret, TlsError> {
-        if peer_pub_key.len() != 32 {
-            return Err(tls_err("reality: invalid peer key share"));
+        if peer_pub_key.len() != MLKEM768_CIPHERTEXT_LEN + 32 {
+            return Err(tls_err("reality: invalid hybrid peer key share"));
         }
+        let (ct, peer_x) = peer_pub_key.split_at(MLKEM768_CIPHERTEXT_LEN);
+        let pq = self
+            .mlkem_dk
+            .decapsulate(Ciphertext::from(ct))
+            .map_err(|_| tls_err("reality: mlkem decapsulate failed"))?;
         let mut peer = [0u8; 32];
-        peer.copy_from_slice(peer_pub_key);
-        let shared = curve25519_dalek::MontgomeryPoint(peer)
-            .mul_clamped(self.private)
+        peer.copy_from_slice(peer_x);
+        let classical = curve25519_dalek::MontgomeryPoint(peer)
+            .mul_clamped(self.x25519_private)
             .to_bytes();
-        Ok(SharedSecret::from(shared.to_vec()))
+        // X25519MLKEM768:共享密钥 = ML-KEM 共享密钥 || X25519 共享密钥。
+        let mut secret = Vec::with_capacity(64);
+        secret.extend_from_slice(pq.as_ref());
+        secret.extend_from_slice(&classical);
+        Ok(SharedSecret::from(secret))
     }
 
     fn group(&self) -> NamedGroup {
-        NamedGroup::X25519
+        NamedGroup::X25519MLKEM768
     }
 
     fn pub_key(&self) -> &[u8] {
@@ -448,13 +476,17 @@ impl ServerCertVerifier for RealityVerifier {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        vec![SignatureScheme::ED25519]
+        // 需列出常规签名算法供 dest(真实网站)选择证书链;REALITY 临时证书
+        // 自身固定为 Ed25519(verify_tls13_signature 里校验)。
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }
 
-/// 从首条 ClientHello 记录里解析 X25519 key_share(模板校验用)。
+/// 从首条 ClientHello 记录里解析 X25519MLKEM768 key_share(模板校验用)。
 #[cfg(test)]
-fn parse_client_share(record: &[u8]) -> Option<[u8; 32]> {
+fn parse_client_share(record: &[u8]) -> Option<Vec<u8>> {
     if record.len() < 5 + 4 + 2 + 32 + 1 + 32 || record[0] != 0x16 || record[5] != 0x01 {
         return None;
     }
@@ -489,10 +521,8 @@ fn parse_client_share(record: &[u8]) -> Option<[u8; 32]> {
                 let group = u16::from_be_bytes([hs[k], hs[k + 1]]);
                 let klen = u16::from_be_bytes([hs[k + 2], hs[k + 3]]) as usize;
                 k += 4;
-                if group == 0x001d && klen == 32 && k + 32 <= share_end {
-                    let mut key = [0u8; 32];
-                    key.copy_from_slice(&hs[k..k + 32]);
-                    return Some(key);
+                if group == 0x11ec && klen == MLKEM768_ENCAP_LEN + 32 && k + klen <= share_end {
+                    return Some(hs[k..k + klen].to_vec());
                 }
                 k += klen;
             }
@@ -522,14 +552,32 @@ where
         ServerName::try_from(sni).map_err(|_| BridgeError::Invalid(LinkError::Invalid("sni")))?;
 
     // 预生成临时密钥:两遍 ClientHello 共用同一 key_share;ecdh_pbk 用于 AuthKey。
+    // Xray 26.x 的 REALITY 服务端要求 ClientHello 携带 X25519MLKEM768 混合 key_share。
+    let mlkem_dk = DecapsulationKey::generate(&ML_KEM_768)
+        .map_err(|_| BridgeError::Io("reality: mlkem keygen failed".into()))?;
     let mut private = [0u8; 32];
     rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut private);
-    let public = curve25519_dalek::MontgomeryPoint::mul_base_clamped(private).to_bytes();
+    let x_public = curve25519_dalek::MontgomeryPoint::mul_base_clamped(private).to_bytes();
+    let mut public = Vec::with_capacity(MLKEM768_ENCAP_LEN + 32);
+    {
+        let ek = mlkem_dk
+            .encapsulation_key()
+            .map_err(|_| BridgeError::Io("reality: mlkem ek failed".into()))?;
+        let ek_bytes = ek
+            .key_bytes()
+            .map_err(|_| BridgeError::Io("reality: mlkem ek export failed".into()))?;
+        public.extend_from_slice(ek_bytes.as_ref());
+    }
+    public.extend_from_slice(&x_public);
     let ecdh_pbk = curve25519_dalek::MontgomeryPoint(pbk)
         .mul_clamped(private)
         .to_bytes();
     let state = Arc::new(Mutex::new(RealityState {
-        prepared: Some(PreparedKx { private, public }),
+        prepared: Some(PreparedKx {
+            mlkem_dk: Arc::new(mlkem_dk),
+            x25519_private: private,
+            public: public.clone(),
+        }),
         auth_key: None,
     }));
 
@@ -584,7 +632,7 @@ where
         }
     } else {
         return Err(BridgeError::Io(
-            "reality: template has no X25519 key_share".into(),
+            "reality: template has no X25519MLKEM768 key_share".into(),
         ));
     }
     let auth_key = seal_client_hello(&mut template[..5 + rec_len], &ecdh_pbk, &short_id)?;
@@ -697,9 +745,9 @@ mod tests {
                     let group = u16::from_be_bytes([hs[k], hs[k + 1]]);
                     let klen = u16::from_be_bytes([hs[k + 2], hs[k + 3]]) as usize;
                     k += 4;
-                    if group == 0x001d && klen == 32 && k + 32 <= share_end {
+                    if group == 0x11ec && klen == 1184 + 32 && k + klen <= share_end {
                         let mut key = [0u8; 32];
-                        key.copy_from_slice(&hs[k..k + 32]);
+                        key.copy_from_slice(&hs[k + 1184..k + klen]);
                         return Some((random, sid, key));
                     }
                     k += klen;
@@ -789,7 +837,7 @@ mod tests {
             rustls::pki_types::PrivatePkcs8KeyDer::from(key_pair.serialize_der()),
         );
         let cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
+            rustls::crypto::aws_lc_rs::default_provider(),
         ))
         .with_safe_default_protocol_versions()
         .unwrap()

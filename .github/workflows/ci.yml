@@ -211,6 +211,27 @@ jobs:
           RUST_TEST_THREADS: '2'
         run: cargo test --workspace -j 2 --no-fail-fast
 
+      # T4.7:VLESS 客户端与真实 Xray-core / sing-box 服务端的互操作
+      # (WS+TLS、REALITY、REALITY+Vision 明文与内层 TLS1.3 splice)。
+      - name: VLESS interop (Xray-core + sing-box)
+        env:
+          XRAY_BIN: /tmp/interop/xray
+          SINGBOX_BIN: /tmp/interop/sing-box
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/interop
+          curl -fsSL -o /tmp/interop/xray.zip \
+            https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip
+          unzip -q -o /tmp/interop/xray.zip xray -d /tmp/interop
+          sb_url=$(curl -fsSL https://api.github.com/repos/SagerNet/sing-box/releases/latest \
+            | jq -r '.assets[] | select(.name | test("linux-amd64\\.tar\\.gz$")) | .browser_download_url' \
+            | head -1)
+          test -n "$sb_url"
+          curl -fsSL -o /tmp/interop/sb.tar.gz "$sb_url"
+          tar -xzf /tmp/interop/sb.tar.gz -C /tmp/interop --strip-components=1 --wildcards '*/sing-box'
+          chmod +x /tmp/interop/xray /tmp/interop/sing-box
+          cargo test -p hermes-router-gateway --test vless_interop -j 2 -- --test-threads=1
+
   # Backend memory gate: idle private RSS (RssAnon) ≤10MB (musl static release;
   # same shape as the deployed binary).
   memory:

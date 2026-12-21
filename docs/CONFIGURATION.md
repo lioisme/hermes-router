@@ -129,8 +129,9 @@ plaintext and records an admin audit event. The driver must declare
 
 VLESS links accept `security=none|tls|reality`, `type=tcp|raw|ws`, `sni`,
 `allowInsecure=1` and, for WebSocket, `path` and `host`. REALITY requires `pbk`
-(optionally `sid`); `pqv` is rejected because the ML-DSA-65 certificate
-extension is not implemented. `flow=xtls-rprx-vision` (including the `-udp443`
+(optionally `sid`); its ClientHello carries an `X25519MLKEM768` hybrid key share
+(matching current Xray-core / sing-box servers). `pqv` is rejected because the
+ML-DSA-65 certificate extension is not implemented. `flow=xtls-rprx-vision` (including the `-udp443`
 spelling) is carried only with `security=tls` (negotiated TLS 1.3) or
 `security=reality` on RAW/TCP: it implements the Vision padding frames and the
 TLS 1.3 splice (`Direct`) switch. Anything outside this set fails closed with

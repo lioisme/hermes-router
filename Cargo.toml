@@ -200,13 +200,15 @@ tempfile = "3"
 
 # WO-156 D8:自签 TLS 握手测试(dev-only)
 rcgen = "0.13"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "aws_lc_rs", "std", "tls12"] }
 tokio-rustls = "0.26"
 # OGANESSON_V1 T4:VLESS 回环 SOCKS5 桥(RAW/WS/TLS/REALITY)
 webpki-roots = "1"
 ring = "0.17"
 # OGANESSON_V1 T4.4:REALITY X25519(同一临时私钥两次 ECDH)
 curve25519-dalek = { version = "4", default-features = false }
+# OGANESSON_V1 T4.4:X25519MLKEM768(REALITY 26.x 要求客户端携带混合后量子 key_share)
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc"] }
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 [profile.release]
 lto = true
