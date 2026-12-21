@@ -42,6 +42,9 @@ pub struct ProviderInstanceRow {
     /// 脱敏回显(scheme://host:port;不含凭据/路径/查询)
     #[sqlx(default)]
     pub proxy_url_hint: String,
+    /// OGANESSON_V1 T3.5:渠道凭证调度策略(`rotate` | `ordered` | `weighted`)
+    #[sqlx(default)]
+    pub credential_policy: String,
 }
 
 impl ProviderInstanceRow {
@@ -88,7 +91,7 @@ pub struct ProviderInstanceInsert<'a> {
 }
 
 /// 显式列面(CURIUM D8 / CU-20):`SELECT *` 退役 —— 新列必须显式入列。
-const PROVIDER_INSTANCE_COLS: &str = "pi.id, pi.instance_uid, pi.slug, pi.display_name, pi.driver_name, pi.channel_id, c.protocols, pi.config, c.is_active, pi.created_at, pi.updated_at, pi.is_public, pi.tls_verify, c.user_agent_strategy, c.user_agent, pi.proxy_url_cipher, pi.proxy_url_hint";
+const PROVIDER_INSTANCE_COLS: &str = "pi.id, pi.instance_uid, pi.slug, pi.display_name, pi.driver_name, pi.channel_id, c.protocols, pi.config, c.is_active, pi.created_at, pi.updated_at, pi.is_public, pi.tls_verify, c.user_agent_strategy, c.user_agent, pi.proxy_url_cipher, pi.proxy_url_hint, c.credential_policy";
 const PROVIDER_INSTANCE_FROM: &str =
     "FROM provider_instances pi JOIN channels c ON c.id = pi.channel_id";
 

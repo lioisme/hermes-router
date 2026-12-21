@@ -611,6 +611,7 @@ fn instance_json(
         "tls_verify": row.tls_verify(),
         "user_agent_strategy": ua_strategy,
         "user_agent": user_agent,
+        "credential_policy": if row.credential_policy.is_empty() { "rotate" } else { row.credential_policy.as_str() },
         "model_count": model_count,
         "credential_count": credential_count,
         "endpoints": endpoints,
@@ -1046,6 +1047,9 @@ struct UpdateInstanceRequest {
     /// WO-156 D9:custom 策略值(None = 保留现状)
     #[serde(default)]
     user_agent: Option<String>,
+    /// OGANESSON_V1 T3.5:凭证调度策略(`rotate` | `ordered` | `weighted`;None = 保留)
+    #[serde(default)]
+    credential_policy: Option<String>,
 }
 
 async fn update_instance(
@@ -1129,6 +1133,17 @@ async fn update_instance(
         }
         None => None,
     };
+    if let Some(policy) = body.credential_policy.as_deref() {
+        let kind = hermes_core_routing::ATTEMPT_POLICY_KINDS
+            .iter()
+            .map(|k| k.as_str())
+            .find(|k| *k == policy)
+            .ok_or_else(|| {
+                GatewayError::bad_request(&format!("unknown credential_policy '{policy}'"))
+                    .with_code("invalid_policy_kind")
+            })?;
+        channels::set_credential_policy(&app.pool, current.channel_id, kind).await?;
+    }
     let tls_verify = match body.tls_verify {
         Some(v) => Some(resolve_tls_verify(manifest, Some(v))?),
         None => None,

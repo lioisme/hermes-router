@@ -299,6 +299,27 @@ pub async fn update<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
     .await
 }
 
+/// OGANESSON_V1 T3.5:仅更新调度三字段(按行 id;provider-credentials 管理面入口)。
+pub async fn set_scheduling(
+    pool: &sqlx::SqlitePool,
+    id: i64,
+    scheduling: CredentialScheduling,
+) -> Result<Option<ChannelCredentialRow>, sqlx::Error> {
+    sqlx::query_as(
+        "UPDATE channel_credentials SET \
+         priority = COALESCE(?, priority), \
+         weight = COALESCE(?, weight), \
+         position = COALESCE(?, position) \
+         WHERE id = ? RETURNING *",
+    )
+    .bind(scheduling.priority)
+    .bind(scheduling.weight)
+    .bind(scheduling.position)
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+}
+
 /// OGANESSON_V1 T3.1:[`update`] 的调度字段补丁(`None` = 保留原值)。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CredentialScheduling {
