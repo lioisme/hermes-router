@@ -3311,7 +3311,8 @@ CREATE INDEX idx_wallet_tx_user ON wallet_transactions(user_id, id DESC);
 -- index idx_wallet_tx_withdraw_ref
 -- index idx_wallet_tx_redeem_ref
 CREATE UNIQUE INDEX idx_wallet_tx_redeem_ref
-    ON wallet_transactions(ref_id) WHERE kind = 'redeem' AND ref_id IS NOT NULL;
+    ON wallet_transactions(ref_id)
+    WHERE kind = 'redeem' AND ref_id IS NOT NULL AND ref_id LIKE 'gift:%';
 -- index idx_wallet_tx_topup_ref
 CREATE UNIQUE INDEX idx_wallet_tx_topup_ref
     ON wallet_transactions(ref_id) WHERE kind = 'topup' AND ref_id IS NOT NULL;

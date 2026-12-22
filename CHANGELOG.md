@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- The 35→36 migration now enforces uniqueness of `wallet_transactions.ref_id`
+  only for new `gift:{issue_id}` redeem anchors. Historical redeem rows used
+  the shared gift-code id as their anchor (multiple users can redeem the same
+  code), so those append-only rows are preserved and no longer block upgrades.
 - Provider egress proxies now accept standard VLESS links: in-process loopback
   SOCKS5 bridge, `security=none|tls`, `type=tcp|raw|ws`, REALITY (X25519
   hybrid X25519MLKEM768 ephemeral key, HKDF AuthKey, HMAC-signed temporary

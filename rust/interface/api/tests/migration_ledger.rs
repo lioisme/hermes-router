@@ -1,10 +1,11 @@
 //! 迁移代次守卫：基线建库只盖 user_version，不落迁移账本；
-//! 启动只做只读代次等值；迁移沿 `UPGRADE_CHAIN`（35→36→37）升级。
+//! 启动只做只读代次等值；迁移沿 `UPGRADE_CHAIN`（35→36→37→38）升级。
 
 mod common;
 
 use common::*;
 use hermes_router_db::Pool as DbPool;
+use hermes_router_gateway::db::users;
 use hermes_router_gateway::db_init;
 
 async fn generation(pool: &DbPool) -> i64 {
@@ -117,6 +118,158 @@ async fn migrate_upgrades_generation_35_to_current() {
     .await
     .unwrap();
     assert_eq!(retired, 0, "链上每一支脚本的删除都必须生效");
+}
+
+/// 35→36 的 `idx_wallet_tx_redeem_ref` 只约束新格式 `gift:{issue_id}`；
+/// 历史多用户共享礼品码数字 ref_id 的重复行必须原样保留且不阻塞升级。
+#[tokio::test]
+async fn upgrade_35_to_36_allows_duplicate_legacy_redeem_refs() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = test_config(&dir.path().join("v35_legacy_redeem.db").to_string_lossy());
+    db_init::init_fresh_database(&cfg).await.unwrap();
+    let pool = db_init::init_pool(&cfg).await.unwrap();
+    downgrade_to_gen_36_shape(&pool).await;
+    // gen-35 形状：35→36 才新建的索引尚未存在。
+    sqlx::raw_sql(
+        "DROP INDEX IF EXISTS idx_wallet_tx_redeem_ref;
+         DROP INDEX IF EXISTS idx_wallet_tx_topup_ref;
+         DROP INDEX IF EXISTS ux_receivables_ref_kind;
+         CREATE TABLE schema_migrations (id INTEGER PRIMARY KEY);
+         PRAGMA user_version = 35;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let u1 = users::register_auto(&pool, "legacy-redeem-a", None, "h")
+        .await
+        .unwrap();
+    let u2 = users::register_auto(&pool, "legacy-redeem-b", None, "h")
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO wallet_transactions
+            (user_id, kind, amount_micros, balance_after, ref_id, memo, created_at)
+         VALUES (?, 'redeem', 100, 100, '243', 'legacy', 1),
+                (?, 'redeem', 200, 200, '243', 'legacy', 2),
+                (?, 'redeem', 50, 50, 'gift:9001', 'gift', 3)",
+    )
+    .bind(&u1.id)
+    .bind(&u2.id)
+    .bind(&u1.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let report = db_init::migrate_dry_run_report(&cfg).await.unwrap();
+    assert_eq!(
+        report,
+        vec![
+            "would upgrade schema generation 35 -> 36".to_string(),
+            "would upgrade schema generation 36 -> 37".to_string(),
+            "would upgrade schema generation 37 -> 38".to_string(),
+        ]
+    );
+    assert_eq!(db_init::database_generation(&cfg).await.unwrap(), 35);
+    let pool = db_init::init_pool(&cfg).await.unwrap();
+    let legacy_before: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM wallet_transactions WHERE kind = 'redeem' AND ref_id = '243'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy_before, 2, "dry-run 回滚后历史重复行原样");
+    pool.close().await;
+
+    db_init::migrate_existing_database(&cfg).await.unwrap();
+    let pool = db_init::init_pool(&cfg).await.unwrap();
+    assert_eq!(generation(&pool).await, db_init::SCHEMA_GENERATION);
+    let rows: Vec<(String, i64, String)> = sqlx::query_as(
+        "SELECT user_id, amount_micros, ref_id FROM wallet_transactions
+         WHERE kind = 'redeem' ORDER BY id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            (u1.id.clone(), 100, "243".to_string()),
+            (u2.id.clone(), 200, "243".to_string()),
+            (u1.id.clone(), 50, "gift:9001".to_string()),
+        ],
+        "历史重复行必须保留，新格式行不得改写"
+    );
+    let dup = sqlx::query(
+        "INSERT INTO wallet_transactions
+            (user_id, kind, amount_micros, balance_after, ref_id, memo, created_at)
+         VALUES (?, 'redeem', 10, 10, 'gift:9001', 'dup', 4)",
+    )
+    .bind(&u1.id)
+    .execute(&pool)
+    .await;
+    assert!(dup.is_err(), "新格式 gift: 锚点重复必须被唯一索引拒绝");
+    let violations: Vec<(i64, i64, String, i64)> = sqlx::query_as("PRAGMA foreign_key_check")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(violations.is_empty(), "{violations:?}");
+}
+
+/// 37→38 密封存量代理时，若主密钥来自数据库旁的 `hermes-router.secret`（env 未设），
+/// 离线 migrate 必须读取该文件而不是以空密钥失败；dry-run 不得创建/改写密钥文件。
+#[tokio::test]
+async fn upgrade_37_to_38_reads_persisted_master_secret_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg_path = dir
+        .path()
+        .join("v37_file_secret.db")
+        .to_string_lossy()
+        .to_string();
+    let mut cfg = test_config(&cfg_path);
+    cfg.channel_secret.clear();
+    db_init::init_fresh_database(&cfg).await.unwrap();
+    let pool = db_init::init_pool(&cfg).await.unwrap();
+    sqlx::raw_sql(
+        "ALTER TABLE provider_instances DROP COLUMN proxy_url_cipher;
+         ALTER TABLE provider_instances DROP COLUMN proxy_url_hint;
+         INSERT INTO channels (id, slug, protocols) VALUES (7, 'inst-file-secret', '[]');
+         INSERT INTO provider_instances
+            (id, instance_uid, slug, display_name, driver_name, channel_id, config, created_at, updated_at)
+         VALUES (9, 'pi_file_secret', 'inst-file-secret', 'File Secret', 'openai-completions', 7,
+                 '{\"proxy_url\":\"http://user:pass@proxy.example:8080\"}', 0, 0);
+         PRAGMA user_version = 37;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+
+    let secret = "cd".repeat(32);
+    let secret_path = dir.path().join("hermes-router.secret");
+    std::fs::write(&secret_path, format!("{secret}\n")).unwrap();
+    let report = db_init::migrate_dry_run_report(&cfg).await.unwrap();
+    assert_eq!(
+        report,
+        vec!["would upgrade schema generation 37 -> 38".to_string()]
+    );
+    assert_eq!(db_init::database_generation(&cfg).await.unwrap(), 37);
+    assert_eq!(
+        std::fs::read_to_string(&secret_path).unwrap(),
+        format!("{secret}\n")
+    );
+
+    db_init::migrate_existing_database(&cfg).await.unwrap();
+    let pool = db_init::init_pool(&cfg).await.unwrap();
+    assert_eq!(generation(&pool).await, db_init::SCHEMA_GENERATION);
+    let cipher: Vec<u8> =
+        sqlx::query_scalar("SELECT proxy_url_cipher FROM provider_instances WHERE id = 9")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let plain = hermes_router_platform::crypto::instance_proxy_secret::decrypt(&secret, 9, &cipher)
+        .unwrap();
+    assert_eq!(plain, "http://user:pass@proxy.example:8080");
 }
 
 /// 升级链是连续的：从链上最老的代次出发，每一支脚本都跑过，最后停在当前代次。
@@ -370,11 +523,24 @@ async fn upgrade_37_to_38_refuses_without_master_key_when_legacy_proxy_exists() 
     .unwrap();
     pool.close().await;
 
+    let dry_err = db_init::migrate_dry_run_report(&cfg)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(dry_err.contains("master key is required"), "{dry_err}");
+    assert!(
+        !dir.path().join("hermes-router.secret").exists(),
+        "dry-run 不得自动生成密钥文件"
+    );
     let err = db_init::migrate_existing_database(&cfg)
         .await
         .unwrap_err()
         .to_string();
     assert!(err.contains("master key is required"), "{err}");
+    assert!(
+        !dir.path().join("hermes-router.secret").exists(),
+        "migrate 不得以临时密钥静默落盘"
+    );
     // 事务回滚：库仍在 37,明文未被静默丢弃
     assert_eq!(db_init::database_generation(&cfg).await.unwrap(), 37);
 }

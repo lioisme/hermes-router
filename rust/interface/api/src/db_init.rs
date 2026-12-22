@@ -241,6 +241,20 @@ async fn stamp_schema_generation(
         .map(|_| ())
 }
 
+/// 离线迁移使用的主密钥:显式配置优先;否则只读读取数据库旁已持久化的
+/// `hermes-router.secret`（与启动期 `ensure_master_secret` 同源），不创建新文件
+/// （`--dry-run/--status` 保持零写回）。
+fn effective_master_secret(config: &Config) -> String {
+    if !config.channel_secret.is_empty() {
+        return config.channel_secret.clone();
+    }
+    crate::config::master_secret_path(&config.database_url)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .map(|raw| raw.trim().to_string())
+        .filter(|secret| !secret.is_empty())
+        .unwrap_or_default()
+}
+
 /// 存量库沿 `UPGRADE_CHAIN` 升到当前代次:每支脚本升一代并封印,登记簿重建收尾,
 /// 全程一个事务。已是当前代次则无事;链上没有它的代次 = 拒绝,不做自动修补。
 pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Error> {
@@ -253,9 +267,10 @@ pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Erro
         return Ok(());
     }
     let steps = upgrade_steps(version)?;
+    let master_secret = effective_master_secret(config);
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
     apply_upgrade_steps(&mut tx, &steps).await?;
-    seal_legacy_proxy_urls(&mut tx, &config.channel_secret).await?;
+    seal_legacy_proxy_urls(&mut tx, &master_secret).await?;
     rebuild_error_registry_tx(&mut tx).await?;
     tx.commit().await?;
     conn.close().await?;
@@ -273,9 +288,10 @@ pub async fn migrate_dry_run_report(config: &Config) -> Result<Vec<String>, sqlx
         return Ok(Vec::new());
     }
     let steps = upgrade_steps(version)?;
+    let master_secret = effective_master_secret(config);
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
     apply_upgrade_steps(&mut tx, &steps).await?;
-    seal_legacy_proxy_urls(&mut tx, &config.channel_secret).await?;
+    seal_legacy_proxy_urls(&mut tx, &master_secret).await?;
     rebuild_error_registry_tx(&mut tx).await?;
     tx.rollback().await?;
     Ok(steps

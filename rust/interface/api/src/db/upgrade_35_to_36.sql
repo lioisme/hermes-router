@@ -48,8 +48,13 @@ FROM disputes;
 DROP TABLE disputes;
 ALTER TABLE disputes_v36 RENAME TO disputes;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_redeem_ref
-    ON wallet_transactions(ref_id) WHERE kind = 'redeem' AND ref_id IS NOT NULL;
+-- 历史 redeem 流水以礼品码/礼品数字 ID 作为 ref_id，多用户共享同一码时会重复；
+-- 新发放单锚使用 `gift:{issue_id}`（见 wallet.rs::grant_gift_tx）。唯一约束只覆盖
+-- 新格式，保留历史 append-only 行不改写。
+DROP INDEX IF EXISTS idx_wallet_tx_redeem_ref;
+CREATE UNIQUE INDEX idx_wallet_tx_redeem_ref
+    ON wallet_transactions(ref_id)
+    WHERE kind = 'redeem' AND ref_id IS NOT NULL AND ref_id LIKE 'gift:%';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_wallet_tx_topup_ref
     ON wallet_transactions(ref_id) WHERE kind = 'topup' AND ref_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_receivables_ref_kind
