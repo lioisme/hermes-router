@@ -755,13 +755,19 @@ jobs:
           cat > /usr/local/bin/zig-cc <<'EOF'
           #!/bin/bash
           args=()
-          for a in "$@"; do args+=("${a//unknown-linux-musl/linux-musl}"); done
+          for a in "$@"; do
+            case "$a" in --target=*unknown-linux-musl) a="${a/unknown-linux-musl/linux-musl}" ;; esac
+            args+=("$a")
+          done
           exec zig cc "${args[@]}"
           EOF
           cat > /usr/local/bin/zig-cxx <<'EOF'
           #!/bin/bash
           args=()
-          for a in "$@"; do args+=("${a//unknown-linux-musl/linux-musl}"); done
+          for a in "$@"; do
+            case "$a" in --target=*unknown-linux-musl) a="${a/unknown-linux-musl/linux-musl}" ;; esac
+            args+=("$a")
+          done
           exec zig c++ "${args[@]}"
           EOF
           chmod +x /usr/local/bin/zig /usr/local/bin/zig-cc /usr/local/bin/zig-cxx
