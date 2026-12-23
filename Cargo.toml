@@ -36,7 +36,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.0.3"
+version = "0.0.4"
 edition = "2021"
 license = "AGPL-3.0-only"
 repository = "https://github.com/lioisme/hermes-router"
@@ -69,33 +69,33 @@ hermes-core-protocol-openai-responses = { version = "0.1.0", path = "../hermes-c
 hermes-core-protocol-anthropic-messages = { version = "0.1.0", path = "../hermes-core/rust/drivers/protocols/anthropic-messages" }
 hermes-core-protocol-gemini = { version = "0.1.0", path = "../hermes-core/rust/drivers/protocols/gemini" }
 hermes-core-driver-support = { version = "0.1.0", path = "../hermes-core/rust/drivers/support" }
-hermes-router-account = { version = "0.0.3", path = "rust/foundation/account" }
-hermes-router-identity-types = { version = "0.0.3", path = "rust/foundation/identity-types" }
-hermes-router-commerce = { version = "0.0.3", path = "rust/foundation/commerce" }
+hermes-router-account = { version = "0.0.4", path = "rust/foundation/account" }
+hermes-router-identity-types = { version = "0.0.4", path = "rust/foundation/identity-types" }
+hermes-router-commerce = { version = "0.0.4", path = "rust/foundation/commerce" }
 # T4:宿主数据库适配层(中立类型 re-export + SQLite SQL 助手)
-hermes-router-db = { version = "0.0.3", path = "rust/foundation/db" }
-hermes-router-invite = { version = "0.0.3", path = "rust/foundation/invite" }
-hermes-router-reward = { version = "0.0.3", path = "rust/foundation/reward" }
+hermes-router-db = { version = "0.0.4", path = "rust/foundation/db" }
+hermes-router-invite = { version = "0.0.4", path = "rust/foundation/invite" }
+hermes-router-reward = { version = "0.0.4", path = "rust/foundation/reward" }
 # WO-165(令②⑥):营销条件驱动(trait/manifest/inventory;事实由宿主注入)
-hermes-router-marketing-drivers = { version = "0.0.3", path = "rust/drivers/marketing" }
-hermes-router-oauth = { version = "0.0.3", path = "rust/foundation/oauth" }
-hermes-router-mailer = { version = "0.0.3", path = "rust/foundation/mailer" }
-hermes-router-usage-sqlite = { version = "0.0.3", path = "rust/core/usage-sqlite" }
+hermes-router-marketing-drivers = { version = "0.0.4", path = "rust/drivers/marketing" }
+hermes-router-oauth = { version = "0.0.4", path = "rust/foundation/oauth" }
+hermes-router-mailer = { version = "0.0.4", path = "rust/foundation/mailer" }
+hermes-router-usage-sqlite = { version = "0.0.4", path = "rust/core/usage-sqlite" }
 # 标准驱动集:本仓 5 家(接线单源 = rust/drivers/bundle);其余厂商驱动住公开 hermes-driver 仓
-hermes-router-driver-bundle = { version = "0.0.3", path = "rust/drivers/bundle" }
+hermes-router-driver-bundle = { version = "0.0.4", path = "rust/drivers/bundle" }
 hermes-driver-bundle = { version = "0.1.0", path = "../hermes-driver/drivers/bundle" }
-hermes-router-driver-anthropic = { version = "0.0.3", path = "rust/drivers/vendors/anthropic" }
-hermes-router-driver-custom = { version = "0.0.3", path = "rust/drivers/vendors/custom" }
-hermes-router-driver-deepseek = { version = "0.0.3", path = "rust/drivers/vendors/deepseek" }
-hermes-router-driver-gemini = { version = "0.0.3", path = "rust/drivers/vendors/gemini" }
-hermes-router-driver-openai = { version = "0.0.3", path = "rust/drivers/vendors/openai" }
-hermes-router-gateway = { version = "0.0.3", path = "rust/interface/api" }
-hermes-router-iam = { version = "0.0.3", path = "rust/interface/iam" }
-hermes-router-http-auth = { version = "0.0.3", path = "rust/interface/http-auth" }
-hermes-router-platform = { version = "0.0.3", path = "rust/interface/platform" }
-hermes-router-platform-core = { version = "0.0.3", path = "rust/interface/platform-core" }
-hermes-router = { version = "0.0.3", path = "rust/interface/server" }
-hermes-router-bootstrap = { version = "0.0.3", path = "rust/assembly/bootstrap" }
+hermes-router-driver-anthropic = { version = "0.0.4", path = "rust/drivers/vendors/anthropic" }
+hermes-router-driver-custom = { version = "0.0.4", path = "rust/drivers/vendors/custom" }
+hermes-router-driver-deepseek = { version = "0.0.4", path = "rust/drivers/vendors/deepseek" }
+hermes-router-driver-gemini = { version = "0.0.4", path = "rust/drivers/vendors/gemini" }
+hermes-router-driver-openai = { version = "0.0.4", path = "rust/drivers/vendors/openai" }
+hermes-router-gateway = { version = "0.0.4", path = "rust/interface/api" }
+hermes-router-iam = { version = "0.0.4", path = "rust/interface/iam" }
+hermes-router-http-auth = { version = "0.0.4", path = "rust/interface/http-auth" }
+hermes-router-platform = { version = "0.0.4", path = "rust/interface/platform" }
+hermes-router-platform-core = { version = "0.0.4", path = "rust/interface/platform-core" }
+hermes-router = { version = "0.0.4", path = "rust/interface/server" }
+hermes-router-bootstrap = { version = "0.0.4", path = "rust/assembly/bootstrap" }
 
 # ── 异步运行时与 Web ────────────────────────────────────────────────────
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }

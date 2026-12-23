@@ -1664,7 +1664,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-account"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "argon2",
  "async-trait",
@@ -1695,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-bootstrap"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "axum",
  "hermes-core-drivers",
@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-commerce"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "hermes-core-data",
@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-db"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "hermes-core-data",
  "sqlx",
@@ -1747,7 +1747,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-driver-anthropic"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "hermes-core-driver-support",
@@ -1759,7 +1759,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-driver-bundle"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "hermes-router-driver-anthropic",
  "hermes-router-driver-custom",
@@ -1770,7 +1770,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-driver-custom"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "hermes-core-driver-support",
  "hermes-core-drivers",
@@ -1781,7 +1781,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-driver-deepseek"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "axum",
@@ -1798,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-driver-gemini"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "hermes-core-driver-support",
@@ -1810,7 +1810,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-driver-openai"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "hermes-core-driver-support",
@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-gateway"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "arc-swap",
  "async-stream",
@@ -1892,7 +1892,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-http-auth"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "axum",
@@ -1909,7 +1909,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-iam"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "axum",
@@ -1938,7 +1938,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-identity-types"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "chrono",
  "hermes-core-data",
@@ -1959,7 +1959,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-invite"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "hermes-core-data",
  "hermes-core-primitives",
@@ -1971,7 +1971,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-mailer"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "hermes-core-primitives",
  "lettre",
@@ -1983,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-marketing-drivers"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "inventory",
@@ -1995,7 +1995,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-oauth"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "hermes-core-data",
@@ -2020,7 +2020,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-platform"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-platform-core"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "axum",
  "hermes-core-data",
@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-platform-kit"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "hermes-core-data",
  "hermes-core-primitives",
@@ -2092,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-reward"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -2105,7 +2105,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-server"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "clap",
  "dhat",
@@ -2123,7 +2123,7 @@ dependencies = [
 
 [[package]]
 name = "hermes-router-usage-sqlite"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "async-trait",
  "chrono",
