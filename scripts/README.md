@@ -23,20 +23,22 @@ Binary releases and GitHub Releases are produced by
 | `validation/public_hygiene.mjs` | No private paths, secrets, legacy brand, baseline-source names or removed repositories in the public tree |
 | `validation/driver_set.mjs` | Exact 5-driver first-party set, bundle wiring, five-language descriptions, inventory registration |
 | `validation/modelvendor_parity.mjs` | TypeScript and Rust consume the same model-vendor corpus |
-| `validation/icon_contrast.mjs` | Icon/body contrast in light and dark themes |
-| `validation/secret_input_single_eye.mjs` | One secret-input implementation and one reveal affordance |
-| `validation/copy_discipline.mjs` | User copy stays on the user's object; no infrastructure narration |
-| `validation/theme_contract.mjs` | Token pairs, overlay tokens, no raw colours in business surfaces |
-| `validation/ui_discipline.mjs` | No native controls, bare 46rem, duplicate CardTitle sizing or hand-built busy buttons |
-| `validation/seo_contract.mjs` | SEO route registry, document head injection, Vary/Content-Language, robots/sitemap |
-| `i18n_error_codes.mjs` | Every emitted stable error code has a user-facing translation |
-| `validation/marketing_driver_i18n.mjs` | Marketing driver labels exist in all five locales |
-| `validation/chunk_budget.mjs` | Entry chunk budget |
-| `validation/banned_words.mjs` | Retired vocabulary does not return |
-| `validation/term_drift.mjs` | Terminology stays aligned with the UI dictionaries |
+| `validation/db_write_discipline.mjs` | Database writes stay on the intended owners |
+| `validation/http_responsibility_single_source.mjs` | HTTP responsibility has a single source |
+| `validation/driver_genericity.mjs` | No unregistered provider-name dispatch in host code |
+| `validation/spelling.mjs` | Spelling and stale terms in the public tree |
+| `validation/sqlite_boundary.mjs` | SQLite coupling ratchet and dialect-neutral core |
+| `i18n_error_codes.mjs` | Stable error codes are mapped to user-facing translations |
 | `validation/project_version.mjs` | Version source is consistent |
+| `validation/mock_sim_axes.mjs` | Upstream behavior simulation for weak network, failover, weights and replay |
+| `release/bump_version.mjs` | Single-source version bump and `--check` |
 | `tools/boundary/check.mjs` | Dependency edges match `tools/boundary/edges.toml` |
 | `tools/boundary/check_metadata.mjs` | Resolved Cargo graph matches the edge ledger |
+
+Frontend/UI gates (icon contrast, secret inputs, theme/copy discipline, UI
+discipline, skeleton, toolbars, filter budgets, SEO, chunk budget, locale
+coverage) live with the console in `../hermes-web/scripts/validation/` and run
+through `npm run check` / `npm run check:dist` there.
 
 Common commands:
 

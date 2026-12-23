@@ -66,13 +66,17 @@ Rust binary** with the console embedded.
   Moonshot, MOSS, NVIDIA NIM, Ollama, OpenCode, OpenRouter, SenseNova, Xiaomi
   and Z.AI), so one binary still serves every provider.
 - **Models & routing** — platform models route to upstream models across
-  providers; strategies: `priority_weight`, `weighted_round_robin`, `failover`,
-  `random`, `least_inflight`, `least_cost`; per-endpoint failover with
-  in-process key round-robin.
-- **Stateless failover** — a failed attempt fails over to the next candidate
-  within the same request. Administrators enable or disable credentials;
-  recent failures are read from immutable call facts instead of a mutable health
-  state machine.
+  providers with two routing policies (`ordered`, `weighted`); providers choose
+  a credential policy (`rotate`, `ordered`, `weighted`) with priority, weight
+  and position scheduling.
+- **Provider egress proxy** — per-instance HTTP/SOCKS5 egress, or a `vless://`
+  link terminated by an in-process loopback SOCKS5 bridge (REALITY and Vision
+  supported); sealed at rest and shown only as a masked hint.
+- **Request-scoped failover** — a failed attempt advances to the next candidate
+  within the same request when the failure responsibility allows; classified
+  failures feed bounded process-local cooldown state (cleared on restart and
+  resettable by an administrator). Administrators control durable availability
+  with the credential enabled switch.
 - **Per-user API keys** — `sk-…` keys with enable/disable/delete, self-service
   reveal and a configurable key-count limit.
 - **Usage & billing analytics** — call logs, summaries, daily and timeseries
@@ -91,13 +95,17 @@ Rust binary** with the console embedded.
 ### Docker (recommended)
 
 ```bash
+docker volume create hermes-router-data
+# One-time database creation (the server never auto-migrates):
+docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
   -p 2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
-No environment variables are required: the database, master key and JWT key are
-created on first start inside the data volume. Multi-arch: `linux/amd64` and
+No environment variables are required. The master key and JWT key are generated
+automatically inside the data volume; the database must be created once with the
+`migrate` command before the first start. Multi-arch: `linux/amd64` and
 `linux/arm64`.
 
 ### Release binaries
@@ -129,16 +137,18 @@ defaults). Run `/data/adb/modules/hermes-router/verify.sh` after boot to check
 > Build the frontend **before** any Cargo command: the console is embedded at
 > compile time and the build fails without it.
 >
-> Keep `hermes-router`, `hermes-core` and `hermes-driver` as sibling
-> directories. Both cross-repo revisions are pinned in `.github/`.
+> Keep `hermes-router`, `hermes-core`, `hermes-driver` and `hermes-web` as
+> sibling directories. All three cross-repo revisions are pinned in `.github/`.
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
 git clone https://github.com/lioisme/hermes-driver.git hermes-driver
+git clone https://github.com/lioisme/hermes-web.git hermes-web
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
 git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
+git -C ../hermes-web checkout --detach "$(tr -d '\r\n' < .github/hermes-web-revision)"
 (cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 cargo build --release -p hermes-router-server
 # binary: target/release/hermes-router
@@ -147,13 +157,15 @@ cargo build --release -p hermes-router-server
 ## Quick start
 
 ```bash
-./hermes-router            # http://127.0.0.1:2017
+./hermes-router migrate --db hermes-router.db   # one-time database creation
+./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
 ```
 
-On an empty data directory the gateway creates and initializes the database
-itself. Register the first account in the browser — the first registered user
-becomes the administrator. Everything else (ports, keys, sessions) has a working
-default; see `.env.example` only when you need to override something.
+The server never creates or migrates the database at runtime; run `migrate`
+once (and after schema upgrades). Register the first account in the browser —
+the first registered user becomes the administrator. Everything else (ports,
+keys, sessions) has a working default; see `.env.example` only when you need to
+override something.
 
 Then open the console and create a **provider** (driver + base URL + key), an
 **upstream model**, a **platform model** with pricing, and credit the account
@@ -183,9 +195,10 @@ one-shot schema migration for existing databases. See
 
 | Repository | Role |
 |---|---|
-| [hermes-router](https://github.com/lioisme/hermes-router) | Gateway host: application domains, API, WebUI, deployment. |
+| [hermes-router](https://github.com/lioisme/hermes-router) | Gateway host: application domains, API, console embedding, deployment. |
 | [hermes-core](https://github.com/lioisme/hermes-core) | Reusable Rust infrastructure: routing, pricing, usage, protocol adapters and driver contracts. |
 | [hermes-driver](https://github.com/lioisme/hermes-driver) | Public provider drivers: vendor integrations behind one bundle. |
+| [hermes-web](https://github.com/lioisme/hermes-web) | Web console: Vue 3 application embedded by the gateway or hosted statically. |
 
 ## Documentation
 

@@ -418,7 +418,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Library Kit $GITHUB_REF_NAME" \
-            --notes "Source bundle of the checked-out Hermes Router and Hermes Core commits (SHAs in MANIFEST.txt). Extract together to preserve sibling path dependencies and build guards. Build hermes-router/webui with npm ci && npm run build before cargo; generated assets and secrets are excluded. This is source, not crates.io packages." \
+            --notes "Source bundle of the checked-out Hermes Router, Hermes Core and Hermes Driver commits (SHAs in MANIFEST.txt). Extract together to preserve sibling path dependencies and build guards. Check out the paired hermes-web repository at the revision in .github/hermes-web-revision, build it with npm ci && npm run build, and run node scripts/webui_sync.mjs --from ../hermes-web/dist before cargo; generated assets and secrets are excluded. This is source, not crates.io packages." \
             pack/*.tar.gz pack/sha256sums.txt
 
   release:

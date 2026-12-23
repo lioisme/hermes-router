@@ -9,6 +9,8 @@ services:
     image: ghcr.io/lioisme/hermes-router:latest
     container_name: hermes-router
     restart: unless-stopped
+    # 运行期无自动迁移:先执行一次性 migrate 建库/升级,再起服务。
+    command: ["sh", "-c", "./hermes-router migrate && exec ./hermes-router"]
     ports:
       - "2017:2017"
     environment:

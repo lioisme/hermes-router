@@ -8,12 +8,15 @@ upgrade/rollback. The gateway is a single-process, single-writer SQLite service.
 ### Docker
 
 ```bash
+docker volume create hermes-router-data
+docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
   -p 2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
-The published image is assembled on a `FROM scratch` base. It contains the
+The `migrate` run creates the database once; the server itself never creates or
+migrates it at runtime. The published image is assembled on a `FROM scratch` base. It contains the
 static binary (with rustls embedded trust roots) and the license files; there is
 no shell inside. Health checks are HTTP probes against `/ready`.
 

@@ -116,8 +116,8 @@ jobs:
       # 认块**按内容不按块名**(缺省分包把 @unovis 打进 StatCards.vue_… 块,grep 块名恒空转)
       # —— 判据实现见 scripts/validation/chunk_budget.mjs(含两条防空转自证闸)。
       - name: chunk budget — 入口零图表预载(QG-06)
-        working-directory: hermes-router
-        run: node hermes-web/scripts/validation/chunk_budget.mjs hermes-web
+        working-directory: hermes-web
+        run: node scripts/validation/chunk_budget.mjs .
 
       - name: sync web dist into the embed dir
         working-directory: hermes-router
@@ -375,8 +375,8 @@ jobs:
         with:
           name: playwright-report-perf
           path: |
-            hermes-router/webui/playwright-report
-            hermes-router/webui/test-results
+            hermes-web/test-results
+            hermes-web/e2e/.state
           retention-days: 7
   e2e:
     name: WebUI e2e (Playwright matrix)
@@ -450,8 +450,8 @@ jobs:
         with:
           name: playwright-report
           path: |
-            hermes-router/webui/playwright-report
-            hermes-router/webui/test-results
+            hermes-web/test-results
+            hermes-web/e2e/.state
           retention-days: 7
 
   audit:
@@ -789,6 +789,9 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: docker/setup-buildx-action@v3
         with:
           driver: docker

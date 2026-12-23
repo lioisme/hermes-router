@@ -9,9 +9,10 @@ current code, not a roadmap.
 - Binary: `hermes-router-server` (`rust/interface/server`), installed as
   `hermes-router`.
 - Runtime: Tokio + Axum. The global allocator is mimalloc.
-- Persistence: one SQLite database in WAL mode. The process uses one SQLite
-  connection that serializes short writes; there are no background writers.
-  One process and one container per database. SQLite execution helpers live in
+- Persistence: one SQLite database in WAL mode. The connection pool
+  (`DB_MAX_CONNECTIONS`, default 8) serves concurrent readers; writes serialize
+  and short write transactions never overlap. There are no background writers
+  or timers. One process and one container per database. SQLite execution helpers live in
   the host `hermes-router-db` adapter; `hermes-core-data` keeps only
   dialect-neutral row and page types. A PostgreSQL DSN is recognized but its
   backend is not enabled in this build.
@@ -22,9 +23,11 @@ current code, not a roadmap.
   `/health` exposes `env!("CARGO_PKG_VERSION")`.
 
 The standalone binary accepts `--db`, `--config`, `--bind`, `--port`,
-`--public-base-url` and repeatable `--trusted-proxy` flags. Its subcommands are
-`migrate` (one-shot schema initialization/migration), `restore` (apply an
-uploaded restore while stopped) and `retention` (one explicit retention pass).
+`--public-base-url`, `--console-base-url` and repeatable `--trusted-proxy`
+flags. Its subcommands are `migrate` (one-shot schema initialization/migration;
+needed before first start because the server never creates or migrates the
+database at runtime), `restore` (apply an uploaded restore while stopped) and
+`retention` (one explicit retention pass).
 Precedence is CLI arguments > environment variables > config file > defaults.
 
 ## Workspace map
@@ -60,8 +63,8 @@ pinned by `.github/hermes-core-revision`.
 3. Verify the database exists and `PRAGMA user_version` equals `SCHEMA_GENERATION`
    (38). Missing/drifted databases must be initialized or restored offline with
    `hermes-router migrate`.
-4. Open the single SQLite connection, load read-only configuration, build the
-   driver fleet and assemble the Axum application.
+4. Open the SQLite pool, load read-only configuration, build the driver fleet
+   and assemble the Axum application.
 5. Serve traffic. No worker, scheduler, timer, restore takeover or startup seed
    write runs in the server process.
 

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- The console supports account-password credential material (username/email plus password) for drivers that declare `account_password`: the user and admin credential forms submit the JSON material with `account_key`.
 - The 35→36 migration now enforces uniqueness of `wallet_transactions.ref_id`
   only for new `gift:{issue_id}` redeem anchors. Historical redeem rows used
   the shared gift-code id as their anchor (multiple users can redeem the same

@@ -225,7 +225,7 @@ leaves public credentials in place with a null submitter.
 | `reward_task_not_met` | 422 | One or more activity tasks did not pass; `failed_tasks` lists progress |
 | `gift_kind_unsupported` | 422 | Subscription gifts are reserved and not implemented |
 | `redeem_invalid` / `redeem_inactive` / `redeem_expired` / `redeem_used` | 404 / 409 / 409 / 409 | Gift code is unknown, inactive, expired or used up |
-| `db_busy` | 500 | SQLite write lock contention |
+| `db_busy` | 503 | SQLite write lock contention or database unavailable |
 
 Some HTTP-level failures (for example 403 and 404) carry no stable `code`; treat
 the HTTP status as authoritative when `code` is null. The full registry is

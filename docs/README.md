@@ -32,10 +32,10 @@ Internal task ledgers and audit artifacts are not part of the public tree.
 | Document | Contents |
 |---|---|
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Toolchain, build order, test layers and public gates |
-| [WEBUI.md](WEBUI.md) | Vue application structure, routes, i18n, build and embedding |
-| [DESIGN.md](DESIGN.md) | Design tokens, themes, accessibility and component conventions |
-| [VENDORED_UI.md](VENDORED_UI.md) | Locally modified shadcn-vue primitives and their anchors |
 | [TERMS.md](TERMS.md) | Identifier ↔ display-term mapping and forbidden legacy terms |
+
+The console documentation (`WEBUI.md`, `DESIGN.md`, `VENDORED_UI.md`) lives in
+the paired `hermes-web` repository under its `docs/` directory.
 
 ## Maintenance
 

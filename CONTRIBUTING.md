@@ -42,7 +42,7 @@ under `rust/drivers/vendors/`; other public vendors live in `hermes-driver`.
 All of the following must pass before a PR can be merged (CI enforces them):
 
 ```bash
-(cd ../hermes-web && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build)
+(cd ../hermes-web && npm run check && npm run build && npm run check:dist)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -j 2
@@ -51,8 +51,6 @@ node scripts/validation/doc_refs.mjs .
 node scripts/validation/public_hygiene.mjs . --brand --baseline --forbidden
 node scripts/validation/driver_set.mjs .
 node scripts/validation/modelvendor_parity.mjs
-node scripts/validation/icon_contrast.mjs .
-node scripts/validation/secret_input_single_eye.mjs .
 node tools/boundary/check.mjs
 ```
 

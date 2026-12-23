@@ -301,7 +301,7 @@ pub async fn update<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
 
 /// OGANESSON_V1 T3.5:仅更新调度三字段(按行 id;provider-credentials 管理面入口)。
 pub async fn set_scheduling(
-    pool: &sqlx::SqlitePool,
+    pool: &hermes_router_db::Pool,
     id: i64,
     scheduling: CredentialScheduling,
 ) -> Result<Option<ChannelCredentialRow>, sqlx::Error> {

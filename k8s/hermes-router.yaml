@@ -18,10 +18,29 @@ spec:
       labels:
         app: hermes-router-gateway
     spec:
+      # 运行期无自动迁移:首次启动/升级前先离线执行一次 migrate(空库建基线)。
+      initContainers:
+        - name: migrate
+          image: ghcr.io/lioisme/hermes-router:0.0.4
+          imagePullPolicy: IfNotPresent
+          command: ["/hermes-router", "migrate"]
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: DATABASE_URL
+              value: /data/hermes-router.db
+          volumeMounts:
+            - name: data
+              mountPath: /data
       containers:
         - name: hermes-router-gateway
           # OGANESSON_V1 T5.3:钉发行版(与工作区版本锁步),不跟 latest 漂移。
-          image: ghcr.io/lioisme/hermes-router:0.0.3
+          image: ghcr.io/lioisme/hermes-router:0.0.4
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsNonRoot: true
@@ -105,5 +124,5 @@ spec:
     - port: 2017
       targetPort: 2017
 ---
-# 首次启动自动建库并初始化;JWT/主密钥自动生成在 /data。
+# initContainer 先执行一次 migrate 建库/升级;JWT/主密钥由服务启动时在 /data 自动生成。
 # 生产请用外部 secret 管理保存 OAuth/邮件等可选配置(勿提交真实值)。

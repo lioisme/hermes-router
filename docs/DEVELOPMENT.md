@@ -29,35 +29,29 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -j 2
 
-(cd ../hermes-web && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build)
+(cd ../hermes-web && npm run check && npm run build && npm run check:dist)
 
 node scripts/validation/license_consistency.mjs .
 node scripts/validation/doc_refs.mjs .
 node scripts/validation/public_hygiene.mjs . --brand --baseline --forbidden
 node scripts/validation/driver_set.mjs .
 node scripts/validation/modelvendor_parity.mjs
-node scripts/validation/icon_contrast.mjs .
-node scripts/validation/secret_input_single_eye.mjs .
-node scripts/validation/theme_contract.mjs .
-node scripts/validation/copy_discipline.mjs .
-node scripts/validation/banned_words.mjs .
-node scripts/validation/term_drift.mjs .
-node scripts/validation/marketing_driver_i18n.mjs
 node scripts/i18n_error_codes.mjs .
 node scripts/validation/project_version.mjs .
-node scripts/validation/ui_discipline.mjs .
-node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/validation/db_write_discipline.mjs .
-node scripts/validation/section_toolbar.mjs .
-node scripts/validation/filter_row_budget.mjs .
 node scripts/validation/driver_genericity.mjs .
-node scripts/validation/seo_contract.mjs .
-node scripts/validation/chunk_budget.mjs .
-node scripts/lobe_assets.mjs --check
+node scripts/validation/spelling.mjs .
+node scripts/validation/sqlite_boundary.mjs .
+node scripts/validation/mock_sim_axes.mjs
+node scripts/release/bump_version.mjs --check
 node tools/boundary/check.mjs
 node tools/boundary/check_metadata.mjs
 ```
+
+The console-specific gates (type-check, ESLint, unit tests, UI/theme/copy/SEO
+and chunk-budget checks) live in the sibling `hermes-web` repository and run
+through its `npm run check` and `npm run check:dist` scripts.
 
 `-j 2` is a memory budget. Parallel linking on a small machine can exhaust memory
 and produce misleading failures.

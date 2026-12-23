@@ -56,25 +56,30 @@ AI プロバイダーの API、クォータ、課金モデルは互換性があ�
   openai。入口プロトコルは OpenAI Chat Completions、OpenAI Responses、
   Anthropic Messages、Gemini の 4 種類。`custom` ドライバーで他の
   OpenAI 互換 / Anthropic / Gemini エンドポイントにも接続できます。公開の
-  `hermes-driver` バンドルには 18 のベンダードライバー（AgentRouter、Agnes、
-  AMD、B.AI、Index-Translate、Cloudflare Workers AI、Flovia、MiniMax、
+  `hermes-driver` バンドルには 17 のベンダードライバー（AgentRouter、Agnes、
+  AMD、B.AI、Index-Translate、Cloudflare Workers AI、MiniMax、
   ModelScope、Moonshot、MOSS、NVIDIA NIM、Ollama、OpenCode、OpenRouter、
   SenseNova、Xiaomi、Z.AI）が含まれ、1 つのバイナリですべてを提供します。
 - **モデルとルーティング** —— プラットフォームモデルをプロバイダー横断の上流モデルへ
-  ルーティング。戦略は `priority_weight`、`weighted_round_robin`、`failover`、
-  `random`、`least_inflight`、`least_cost`。エンドポイント単位のフェイルオーバーと
-  プロセス内キーローテーション。
-- **クレデンシャルヘルス** —— クレデンシャルとルートの状態は
-  `active / cooling / open / retired` の四態で統一され、再起動後も保持されます。
-  冷却と遮断は TTL で自動復帰し、退役は自動復帰しません。成功した呼び出しはヘルスチェックも兼ねます。
+  ルーティング。ルーティングポリシーは `ordered` と `weighted` の 2 種類で、
+  プロバイダーはクレデンシャルポリシー（`rotate`、`ordered`、`weighted`）を選び、
+  優先度・重み・位置でスケジュールします。
+- **プロバイダー egress プロキシ** —— インスタンス単位の HTTP/SOCKS5 egress、または
+  プロセス内ループバック SOCKS5 ブリッジが終端する `vless://` リンク（REALITY と
+  Vision に対応）。保存時は暗号化され、マスクされたヒントのみ返します。
+- **リクエスト単位のフェイルオーバー** —— 失敗した試行は責任分類が許す場合に
+  同じリクエスト内で次の候補へ進みます。分類済み失敗は有界なプロセス内クールダウン
+  状態に反映され（再起動で消去、管理者がリセット可能）、永続的な可用性は
+  クレデンシャルの有効スイッチで制御します。
 - **ユーザー別 API キー** —— `sk-…` キーの有効化/無効化/削除、セルフサービス reveal、
   キー数上限の設定。
 - **使用量と課金分析** —— 呼び出しログ、集計、日次・時系列レポート、タイムゾーン対応、
   キー別帰属、キャッシュトークン計量。
 - **ウォレット経済** —— micro-USD 残高、決済プロバイダー経由のチャージ、ギフトコード、
   出金、招待、報酬アクティビティ。
-- **ステートレス認証** —— JWT access + refresh トークン。サーバー側セッションストアなし。
-  強制ログアウトは `token_version` を進めて全セッションを無効化。
+- **ステートレス認証** —— JWT access + refresh トークンはリクエストごとにデータベースで
+  検証され、リクエスト横断キャッシュはありません。セッションは失効可能な行で、
+  強制ログアウトは `token_version` を進めて全セッションを無効化します。
 - **Web コンソール** —— Vue 3 + shadcn-vue、ライト/ダーク、5 言語、バイナリに組み込み。
   管理画面はプロバイダー、モデル、ルーティング、使用量、決済、メール、お知らせ、
   OAuth、識別ルールをカバー。
@@ -84,13 +89,17 @@ AI プロバイダーの API、クォータ、課金モデルは互換性があ�
 ### Docker（推奨）
 
 ```bash
+docker volume create hermes-router-data
+# 初回のデータベース作成（サーバーは実行時に自動移行しません）:
+docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
   -p 2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
-環境変数は不要です。データベース、マスターキー、JWT キーは初回起動時にデータボリューム内で
-自動生成されます。マルチアーキテクチャ: `linux/amd64` と `linux/arm64`。
+環境変数は不要です。マスターキーと JWT キーはデータボリューム内で自動生成されます。
+データベースは最初の起動前に `migrate` コマンドで一度だけ作成してください。
+マルチアーキテクチャ: `linux/amd64` と `linux/arm64`。
 
 ### リリースバイナリ
 
@@ -120,16 +129,18 @@ Magisk アプリで `hermes-router-magisk-arm64-v8a.zip`（または `x86_64`）
 > すべての Cargo コマンドの前に**フロントエンドをビルド**してください。コンソールは
 > コンパイル時に埋め込まれるため、`webui/dist` がないとビルドが失敗します。
 >
-> `hermes-router`、`hermes-core`、`hermes-driver` を兄弟ディレクトリに置きます。
-> 各リビジョンは `.github/` に固定されています。
+> `hermes-router`、`hermes-core`、`hermes-driver`、`hermes-web` を兄弟ディレクトリに
+> 置きます。各リビジョンは `.github/` に固定されています。
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
 git clone https://github.com/lioisme/hermes-driver.git hermes-driver
+git clone https://github.com/lioisme/hermes-web.git hermes-web
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
 git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
+git -C ../hermes-web checkout --detach "$(tr -d '\r\n' < .github/hermes-web-revision)"
 (cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 cargo build --release -p hermes-router-server
 # バイナリ: target/release/hermes-router
@@ -138,11 +149,13 @@ cargo build --release -p hermes-router-server
 ## クイックスタート
 
 ```bash
-./hermes-router            # http://127.0.0.1:2017
+./hermes-router migrate --db hermes-router.db   # 初回のデータベース作成
+./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
 ```
 
-空のデータディレクトリでは、ゲートウェイがデータベースを作成・初期化します。
-ブラウザで最初のアカウントを登録してください —— 最初の登録ユーザーが管理者になります。
+サーバーは実行時にデータベースを作成・移行しません。最初に一度 `migrate` を実行して
+ください（スキーマ更新後も同様）。ブラウザで最初のアカウントを登録してください ——
+最初の登録ユーザーが管理者になります。
 ポート、キー、セッションには既定値があります。上書きが必要な場合のみ
 `.env.example` を参照してください。
 
@@ -173,9 +186,10 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 
 | リポジトリ | 役割 |
 |---|---|
-| [hermes-router](https://github.com/lioisme/hermes-router) | ゲートウェイホスト: アプリケーションドメイン、API、WebUI、デプロイ。 |
+| [hermes-router](https://github.com/lioisme/hermes-router) | ゲートウェイホスト: アプリケーションドメイン、API、コンソール組み込み、デプロイ。 |
 | [hermes-core](https://github.com/lioisme/hermes-core) | 再利用可能な Rust 基盤: ルーティング、価格計算、使用量、プロトコルアダプター、ドライバー契約。 |
 | [hermes-driver](https://github.com/lioisme/hermes-driver) | 公開プロバイダードライバー：ベンダー統合を単一バンドルで提供。 |
+| [hermes-web](https://github.com/lioisme/hermes-web) | Web コンソール：ゲートウェイに組み込むか静的ホストできる Vue 3 アプリ。 |
 
 ## ドキュメント
 
@@ -186,7 +200,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [マーケティング](docs/MARKETING.md) · [データ](docs/DATA.md)
 - [クレデンシャル](docs/CREDENTIALS.md) · [プロトコル](docs/PROTOCOLS.md)
 - [運用](docs/OPERATIONS.md) · [開発](docs/DEVELOPMENT.md)
-- [WebUI](docs/WEBUI.md) · [デザイン](docs/DESIGN.md) · [用語](docs/TERMS.md)
+- [Web コンソール](https://github.com/lioisme/hermes-web) · [用語](docs/TERMS.md)
 - [変更履歴](CHANGELOG.md) · [コントリビューション](CONTRIBUTING.md) · [セキュリティポリシー](SECURITY.md)
 
 ## コミュニティ
