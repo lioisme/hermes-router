@@ -136,15 +136,13 @@ jobs:
         with:
           targets: ${{ matrix.rust_target }}
 
-      - name: Install cross toolchain (Linux cross targets)
+      - name: Install zig + cargo-zigbuild (Linux cross targets)
         if: startsWith(matrix.os, 'ubuntu') && !contains(matrix.target, 'android')
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
-
-      - name: Install zig (C cross compiler for bundled sqlite)
-        if: startsWith(matrix.os, 'ubuntu') && !contains(matrix.target, 'android')
-        run: pip install ziglang
+        run: |
+          pip install ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > /usr/local/bin/zig
+          chmod +x /usr/local/bin/zig
+          cargo install cargo-zigbuild --locked
 
       - name: Install Android NDK toolchain
         if: contains(matrix.target, 'android')

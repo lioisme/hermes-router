@@ -253,11 +253,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
           targets: x86_64-unknown-linux-musl
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
-      - name: Install zig (C cross compiler for bundled sqlite)
-        run: pip install ziglang
+      - name: Install zig + cargo-zigbuild (C cross compiler for bundled sqlite)
+        run: |
+          pip install ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > /usr/local/bin/zig
+          chmod +x /usr/local/bin/zig
+          cargo install cargo-zigbuild --locked
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -744,15 +745,29 @@ jobs:
           key: check-${{ matrix.rust_target }}
 
       # Linux 交叉:zig 充当 C 交叉编译器(libsqlite3-sys / ring 的原生代码)。
+      # zig 0.17 只接受 arch-os-abi(如 x86_64-linux-musl),cc-rs 会追加带
+      # "unknown" 的 Rust 三元组,故用包装脚本归一化目标参数。
       - name: Zig as the C cross compiler (Linux targets)
         if: runner.os == 'Linux' && !contains(matrix.rust_target, 'android')
         run: |
           pip install ziglang
           printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > /usr/local/bin/zig
-          chmod +x /usr/local/bin/zig
+          cat > /usr/local/bin/zig-cc <<'EOF'
+          #!/bin/bash
+          args=()
+          for a in "$@"; do args+=("${a//unknown-linux-musl/linux-musl}"); done
+          exec zig cc "${args[@]}"
+          EOF
+          cat > /usr/local/bin/zig-cxx <<'EOF'
+          #!/bin/bash
+          args=()
+          for a in "$@"; do args+=("${a//unknown-linux-musl/linux-musl}"); done
+          exec zig c++ "${args[@]}"
+          EOF
+          chmod +x /usr/local/bin/zig /usr/local/bin/zig-cc /usr/local/bin/zig-cxx
           t="${{ matrix.rust_target }}"; u="${t//-/_}"
-          echo "CC_${u}=zig cc -target ${t}" >> "$GITHUB_ENV"
-          echo "CXX_${u}=zig c++ -target ${t}" >> "$GITHUB_ENV"
+          echo "CC_${u}=zig-cc" >> "$GITHUB_ENV"
+          echo "CXX_${u}=zig-cxx" >> "$GITHUB_ENV"
           echo "AR_${u}=zig ar" >> "$GITHUB_ENV"
 
       - name: Install Android NDK toolchain
@@ -806,7 +821,9 @@ jobs:
           exit 1
       - name: Smoke (compose up + health)
         run: |
-          # 开箱验证:无 .env、无手工密钥;首启自动建库/生成密钥。
+          # 开箱验证:无 .env、无手工密钥;容器以非 root(10001)运行,bind 挂载目录须可写。
+          mkdir -p db logs
+          sudo chown -R 10001:10001 db logs
           docker compose up -d --build
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:2017/ready && break || sleep 2
