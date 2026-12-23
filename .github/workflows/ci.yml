@@ -332,6 +332,9 @@ jobs:
           name: webui-dist
           path: hermes-web/dist
 
+      - name: sync web dist into the embed dir
+        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
+
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
         with:
@@ -399,6 +402,9 @@ jobs:
         with:
           name: webui-dist
           path: hermes-web/dist
+
+      - name: sync web dist into the embed dir
+        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
 
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
