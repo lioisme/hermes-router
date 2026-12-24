@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * LUTETIUM_V1 D5:journeys 全覆盖自检(V2-04 销项防回潮)。
- * 断言 webui/e2e/journeys/*.spec.ts 逐个被 playwright.config.ts 某 project 的 testMatch
+ * 断言 hermes-web/e2e/journeys/*.spec.ts 逐个被 playwright.config.ts 某 project 的 testMatch
  * 覆盖 —— 根绝「CI 不可达孤儿测试」(判据存在但任何 lane 都不执行,m02 即先例)。
  * 实现:从配置文本提取全部 testMatch 正则字面量(形如 /xxx-.*\.spec\.ts/),逐文件求交。
  */
@@ -9,7 +9,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const e2eDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'webui', 'e2e')
+const e2eDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'hermes-web', 'e2e')
 const config = readFileSync(join(e2eDir, 'playwright.config.ts'), 'utf8')
 
 // 提取全部正则字面量 /.../(testMatch 均此形态),保留含 `spec` 字样者(配置里

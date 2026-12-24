@@ -16,22 +16,21 @@ use hermes_router_gateway::config::Config;
 /// UNQUADBIUM_V1 令③:一次性数据库迁移子命令(部署时手动执行;运行期零迁移)。
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// 初始化/收编数据库:空库 = 应用基线 schema + 种子;存量库 = 结构对账
-    /// (fail-closed)通过后删旧迁移账本并封印代次。结构漂移 = 拒绝并报差异明细
-    /// (一次性手工迁移按 deploy/README 处置)。
-    ///
-    /// MIGRATION_LEDGER_V1(2026-12-14 业主令⑫):`--dry-run` 只报不写
-    /// (事务内预演 + rollback + parity diff 全量输出);`--status` 只读
-    /// 打印代次/账本指纹/逐行清单(两者互斥,不可同时传入)。退出码分:
-    /// 0 = 干净/收编成功;101 = 漂移/IO/校验失败(报文含修复指引)。
+    /// 初始化/升级数据库：空库应用基线 schema 与种子；存量库沿升级链
+    /// （35→36→37）一次性升级并封印代次。`--dry-run` 只读预演升级；`--status` 只读打印
+    /// 当前代次（两者互斥）。退出码 0 = 成功，101 = 不支持/IO 失败。
     Migrate {
-        /// 只报不写:预演升级 + 全量 diff 输出,存量文件零写回。
+        /// 只报不写：事务内预演升级并回滚，存量文件零写回。
         #[arg(long)]
         dry_run: bool,
-        /// 只读打印迁移状态(代次、账本指纹、逐级行),不改库。
+        /// 只读打印数据库代次与二进制代次，不改库。
         #[arg(long)]
         status: bool,
     },
+    /// 在服务停止后应用已上传的待恢复数据库。
+    Restore,
+    /// 显式执行一次数据保留期清理（由外部调度器调用；服务本身无定时器）。
+    Retention,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +38,41 @@ enum LogMode {
     Stdout,
     File,
     Both,
+}
+
+/// OGANESSON_V1 T5.1:`HERMES_ROUTER_LOG_RETAIN_DAYS`(缺省 14,1–90)—— 启动时按
+/// 文件修改时间清理每日滚动日志(纯启动期一次性动作,不起后台定时器)。
+fn log_file_expired(
+    modified: std::time::SystemTime,
+    now: std::time::SystemTime,
+    retain_days: u64,
+) -> bool {
+    now.duration_since(modified)
+        .map(|age| age.as_secs() > retain_days.saturating_mul(86_400))
+        .unwrap_or(false)
+}
+
+fn prune_log_files(dir: &str, retain_days: u64, now: std::time::SystemTime) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with("hermes-router.log.") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(modified) = meta.modified() else {
+            continue;
+        };
+        if log_file_expired(modified, now, retain_days) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Validate the log destination. A file destination without a log directory is
@@ -124,6 +158,10 @@ struct Args {
     /// OAuth redirect_uri 派生,空 = 不携带)
     #[arg(long)]
     public_base_url: Option<String>,
+    /// 控制台/前端对外基址(OGANESSON_V1 T2.3;覆盖
+    /// $HERMES_ROUTER_CONSOLE_BASE_URL;OAuth 回调与支付 return_url 指向它)
+    #[arg(long)]
+    console_base_url: Option<String>,
     /// 受信代理 CIDR(PRISM_V1 D8;可多次传入,追加于 env/文件解析结果之后;
     /// 真实 IP 解析信任边界)
     #[arg(long = "trusted-proxy")]
@@ -164,7 +202,7 @@ async fn main() {
     // TUNGSTEN_V1 D14 / LOG_MODE_V1:
     // * `HERMES_ROUTER_LOG_FORMAT=json` → 结构化 JSON 行;缺省文本。
     // * `HERMES_ROUTER_LOG_DIR=<dir>` → 按日滚动文件(保留期见
-    //   `HERMES_ROUTER_LOG_RETAIN_DAYS`,默认 14 天)。
+    //   `HERMES_ROUTER_LOG_RETAIN_DAYS`,默认 14 天;启动时清理过期文件)。
     // * `HERMES_ROUTER_LOG_MODE=stdout|file|both` → 输出目的地。缺省:设置
     //   LOG_DIR 时为 both(容器内 `docker logs` 仍可见),否则 stdout。
     let log_format_json = std::env::var("HERMES_ROUTER_LOG_FORMAT")
@@ -174,6 +212,14 @@ async fn main() {
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
+    if let Some(dir) = &log_dir {
+        let retain = std::env::var("HERMES_ROUTER_LOG_RETAIN_DAYS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(14)
+            .clamp(1, 90);
+        prune_log_files(dir, retain, std::time::SystemTime::now());
+    }
     let log_mode_raw = std::env::var("HERMES_ROUTER_LOG_MODE").ok();
     let log_mode = match parse_log_mode(log_mode_raw.as_deref(), log_dir.is_some()) {
         Ok(mode) => mode,
@@ -245,6 +291,8 @@ async fn main() {
         port: args.port.unwrap_or(config.port),
         // HARMONY_V1 D7:CLI 覆盖对外基址(缺省保留 env/文件解析结果)
         public_base_url: args.public_base_url.or(config.public_base_url.clone()),
+        // OGANESSON_V1 T2.3:CLI 覆盖控制台基址(缺省保留 env 解析结果)
+        console_base_url: args.console_base_url.or(config.console_base_url.clone()),
         // PRISM_V1 D8:CLI 追加受信代理 CIDR(与 env/文件合并)
         trusted_proxies: {
             let mut list = config.trusted_proxies.clone();
@@ -254,6 +302,65 @@ async fn main() {
         ..config
     };
     let db_path = args.db.unwrap_or_else(|| config.database_url.clone());
+
+    if matches!(args.command, Some(Command::Retention)) {
+        let cfg = Config {
+            database_url: db_path.clone(),
+            ..config.clone()
+        };
+        if !std::path::Path::new(&db_path).exists() {
+            eprintln!("database `{db_path}` not found; run `hermes-router migrate` first");
+            std::process::exit(101);
+        }
+        match hermes_router_gateway::db_init::init_pool(&cfg).await {
+            Ok(pool) => match hermes_router_gateway::db::retention::run(
+                &pool,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0),
+            )
+            .await
+            {
+                Ok(report) => {
+                    let total: u64 = report.iter().map(|(_, n)| *n).sum();
+                    for (table, n) in report {
+                        println!("{table}: {n}");
+                    }
+                    println!("purged {total} rows");
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "retention failed; exiting 101");
+                    std::process::exit(101);
+                }
+            },
+            Err(e) => {
+                tracing::error!(error = %e, "failed to open database");
+                std::process::exit(101);
+            }
+        }
+        return;
+    }
+
+    // 离线恢复：服务停服后由操作者显式执行；运行中的服务不在启动期接管。
+    if matches!(args.command, Some(Command::Restore)) {
+        let _lease = match hermes_router_bootstrap::db_lease::DbLease::acquire(&db_path) {
+            Ok(lease) => lease,
+            Err(e) => {
+                tracing::error!(error = %e, "restore refused: database is in use");
+                std::process::exit(101);
+            }
+        };
+        match hermes_router_gateway::api::platform::ops::apply_pending_restore(&db_path).await {
+            Ok(Some(message)) => println!("{message}"),
+            Ok(None) => println!("no pending restore staged"),
+            Err(e) => {
+                tracing::error!(error = %e, "restore failed; exiting 101");
+                std::process::exit(101);
+            }
+        }
+        return;
+    }
 
     // UNQUADBIUM_V1 令③:部署时一次性手动迁移入口(空库建基线 / 存量库对账收编)。
     // MIGRATION_LEDGER_V1:--dry-run/--status 只读路径优先处理(零写回)。
@@ -298,17 +405,6 @@ async fn main() {
             }
         }
         let fresh = !std::path::Path::new(&db_path).exists();
-        let prior_generation = if fresh {
-            0
-        } else {
-            match hermes_router_gateway::db_init::database_generation(&migrate_cfg).await {
-                Ok(v) => v,
-                Err(e) => {
-                    tracing::error!(error = %e, "failed to read schema generation");
-                    std::process::exit(101);
-                }
-            }
-        };
         let result = if fresh {
             hermes_router_gateway::db_init::init_fresh_database(&migrate_cfg)
                 .await
@@ -327,25 +423,6 @@ async fn main() {
         };
         match result {
             Ok(msg) => {
-                // WO-166:15→16 后成对重建 rollup(新 total_tokens 列按 call_logs 回填;
-                // calls/tokens 同一归一源,禁迁移期留 0 或第二套口径)。
-                if !fresh && prior_generation < hermes_router_gateway::db_init::SCHEMA_GENERATION {
-                    match hermes_router_gateway::db_init::rebuild_rollups_after_upgrade(
-                        &migrate_cfg,
-                    )
-                    .await
-                    {
-                        Ok(n) => println!("rollup rebuilt after generation upgrade ({n} rows)"),
-                        Err(e) => {
-                            tracing::error!(error = %e, "rollup rebuild failed; exiting 101");
-                            std::process::exit(101);
-                        }
-                    }
-                }
-                if let Err(e) = hermes_router_gateway::db_init::seal_installation(&db_path) {
-                    tracing::error!(error = %e, "failed to seal install marker");
-                    std::process::exit(101);
-                }
                 println!("{msg}");
                 tracing::info!(db = %db_path, "{msg}");
             }
@@ -369,11 +446,7 @@ async fn main() {
             std::process::exit(101);
         }
     };
-    ctx.spawn_mail_outbox_worker();
-    ctx.spawn_settlement_worker();
-    // COLD_ARCHIVE_V1: hourly bounded archive pass (hot call_logs rows).
-    ctx.spawn_archive_worker();
-    ctx.spawn_maintenance();
+    // 纯被动服务：不在启动时创建任何常驻 worker 或定时器。
 
     let addr = format!(
         "{}:{}",
@@ -408,7 +481,19 @@ async fn main() {
 
 #[cfg(test)]
 mod log_mode_tests {
-    use super::{parse_log_mode, LogMode};
+    use super::{log_file_expired, parse_log_mode, LogMode};
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn log_retention_boundary() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(100 * 86_400);
+        let fresh = now - Duration::from_secs(13 * 86_400);
+        let old = now - Duration::from_secs(15 * 86_400);
+        assert!(!log_file_expired(fresh, now, 14));
+        assert!(log_file_expired(old, now, 14));
+        // 未来时间(时钟回拨)不视为过期
+        assert!(!log_file_expired(now + Duration::from_secs(60), now, 1));
+    }
 
     #[test]
     fn defaults_follow_log_dir_presence() {

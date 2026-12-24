@@ -395,8 +395,7 @@ async fn ytterbium_d3_model_vendor_rules_contract() {
     )
     .await;
     assert_eq!(status, 404, "历史再归因端点已退役");
-    // WO-153 令①:识别维读面走预聚合表(夹具直插 call_logs 绕过写入路径)⇒ 先重建。
-    hermes_router_usage_sqlite::call_logs::rebuild_rollup(&pool)
+    hermes_router_usage_sqlite::call_logs::rebuild_dim_rollup(&pool)
         .await
         .unwrap();
     // WO-150 T4(业主令①):model_vendor 名称列退役 —— 厂商归因 = **事实键**

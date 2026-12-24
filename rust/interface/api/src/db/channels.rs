@@ -30,9 +30,10 @@ pub struct ChannelRow {
     /// FERRUM_V1 D3:连接协议集(JSON 数组文本)
     #[sqlx(default)]
     pub protocols: String,
-    /// PRASEODYMIUM_V1 D2:凭证调度策略槽位(ADR-P1)
+    /// OGANESSON_V1 T3.1:凭证调度策略(策略是使用方的属性):`rotate`(缺省)|
+    /// `ordered`|`weighted`;词表单源 = `hermes_core_routing::planning::ATTEMPT_POLICY_KINDS`。
     #[sqlx(default)]
-    pub attempt_policy_id: Option<i64>,
+    pub credential_policy: String,
     /// RADON_V1 D2:实例驱动名(LEFT JOIN 派生;None = 无实例行的历史腿)
     #[sqlx(default)]
     pub driver_name: Option<String>,
@@ -244,14 +245,14 @@ pub async fn create_with_ua<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
     .await
 }
 
-/// PRASEODYMIUM_V1 D2:绑定/解绑凭证调度策略行(ADR-P1)。
-pub async fn set_attempt_policy(
+/// OGANESSON_V1 T3.1:凭证调度策略落列(三值闭集;DB CHECK 兜底,写入口校验在 API 层)。
+pub async fn set_credential_policy(
     pool: &sqlx::SqlitePool,
     id: i64,
-    policy_id: Option<i64>,
+    kind: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE channels SET attempt_policy_id = ?, updated_at = ? WHERE id = ?")
-        .bind(policy_id)
+    sqlx::query("UPDATE channels SET credential_policy = ?, updated_at = ? WHERE id = ?")
+        .bind(kind)
         .bind(crate::db::now_epoch())
         .bind(id)
         .execute(pool)

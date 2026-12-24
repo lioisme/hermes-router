@@ -16,7 +16,7 @@ The web console is embedded at compile time with `rust-embed`. `webui/dist` must
 exist before any Cargo command:
 
 ```bash
-cd webui && npm ci && npm run build && cd ..
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 cargo build --release -p hermes-router-server
 ```
 
@@ -29,35 +29,29 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -j 2
 
-cd webui && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build && cd ..
+(cd ../hermes-web && npm run check && npm run build && npm run check:dist)
 
 node scripts/validation/license_consistency.mjs .
 node scripts/validation/doc_refs.mjs .
 node scripts/validation/public_hygiene.mjs . --brand --baseline --forbidden
 node scripts/validation/driver_set.mjs .
 node scripts/validation/modelvendor_parity.mjs
-node scripts/validation/icon_contrast.mjs .
-node scripts/validation/secret_input_single_eye.mjs .
-node scripts/validation/theme_contract.mjs .
-node scripts/validation/copy_discipline.mjs .
-node scripts/validation/banned_words.mjs .
-node scripts/validation/term_drift.mjs .
-node scripts/validation/marketing_driver_i18n.mjs
 node scripts/i18n_error_codes.mjs .
 node scripts/validation/project_version.mjs .
-node scripts/validation/ui_discipline.mjs .
-node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/validation/db_write_discipline.mjs .
-node scripts/validation/section_toolbar.mjs .
-node scripts/validation/filter_row_budget.mjs .
 node scripts/validation/driver_genericity.mjs .
-node scripts/validation/seo_contract.mjs .
-node scripts/validation/chunk_budget.mjs .
-node scripts/lobe_assets.mjs --check
+node scripts/validation/spelling.mjs .
+node scripts/validation/sqlite_boundary.mjs .
+node scripts/validation/mock_sim_axes.mjs
+node scripts/release/bump_version.mjs --check
 node tools/boundary/check.mjs
 node tools/boundary/check_metadata.mjs
 ```
+
+The console-specific gates (type-check, ESLint, unit tests, UI/theme/copy/SEO
+and chunk-budget checks) live in the sibling `hermes-web` repository and run
+through its `npm run check` and `npm run check:dist` scripts.
 
 `-j 2` is a memory budget. Parallel linking on a small machine can exhaust memory
 and produce misleading failures.
@@ -65,18 +59,16 @@ and produce misleading failures.
 ## Database schema
 
 - The only schema source is `rust/db/schema_baseline.sql`; `SCHEMA_GENERATION`
-  in `rust/interface/api/src/db_init.rs` is `34`.
-- An empty database is created from the baseline. An existing database is
-  upgraded with `hermes-router migrate`, which applies generation upgrades in
-  order: 30→31 (promotion tables: gifts, tasks, activities, gift codes, gift
-  issues), 31→32 (`user_sessions`, replacing `used_refresh_jti`), 32→33
-  (archive run `checksum` / `companion_path` metadata) and 33→34 (activities and
-  code batches link many gifts; one issue per claim and gift).
-- `schema_migrations` is the migration ledger: one baseline fingerprint row plus
-  one checksum row per generation step (and its idempotent repair segment). The
-  startup guard verifies the recorded checksums when the ledger exists; a
-  database without a ledger is a pre-ledger install, adopted by the next
-  `hermes-router migrate`.
+  in `rust/interface/api/src/db_init.rs` is `38`.
+- An empty database is created from the baseline with `hermes-router migrate`.
+  Supported data upgrades are the chain 35→36→37→38 (35→36 removes
+  hold/outbox/ledger/health storage and adds wallet statement anchors; 36→37 moves
+  routing and credential policies onto the rows that use them, adds explicit route
+  order and credential scheduling columns, and retires `routing_policies`; 37→38
+  encrypts the provider egress proxy into `provider_instances.proxy_url_cipher`
+  and seals legacy `config.proxy_url` values). The
+  server startup itself never writes seeds, repairs or migrations.
+- There is no migration ledger; startup validates only `PRAGMA user_version`.
 - The server refuses to start when `PRAGMA user_version` differs from
   `SCHEMA_GENERATION`. Runtime migrations do not exist.
 
@@ -85,7 +77,7 @@ and produce misleading failures.
 | Layer | Entry point | Scope |
 |---|---|---|
 | Rust unit/integration | `cargo test --workspace -j 2` | Domain logic, HTTP handlers, migrations, driver contracts |
-| Frontend unit | `npx vitest run` in `webui/` | Stores, components, i18n, API clients |
+| Frontend unit | `npx vitest run` in `../hermes-web/` | Stores, components, i18n, API clients |
 | Browser e2e | `node scripts/validation/e2e_run.mjs` | Real gateway + mock upstream + Playwright journeys |
 | Functional matrix | `node scripts/validation/phase_a.mjs --task all` | Task-based API scenarios across domains |
 | Smoke | CI smoke job (`phase_a.mjs` boot path) | Start, migrate, register, key, inference |
@@ -128,23 +120,34 @@ Adding a workspace member or an internal dependency requires updating
 
 ## CI and release
 
-CI runs frontend checks, Rust checks, memory, library-kit build, e2e,
-functional matrix, smoke, public gates and Docker. It runs on pushes to `dev`
-and `main`, and on pull requests.
+CI runs the committer-identity guard, frontend checks, Rust checks, memory,
+library-kit build, e2e, functional matrix, smoke, public gates and Docker. It
+runs on pushes to `dev` and `main`, on pull requests, nightly and on demand.
+`release-guard.yml` runs on the same pushes and on pull requests: the version
+carriers must agree, and `[workspace.package].version` may change only inside a
+commit whose subject is exactly `chore(release): vX.Y.Z`.
 
-`dev` is the integration branch; `main` is release-only. A pull request to
-`main` is guarded by `version-guard.yml`: the head
-`[workspace.package].version` must exceed the base version and `v<head>` must
-not already exist. After the `main` CI run succeeds, `tag-on-main.yml` tags that
-commit as `v<version>` (skipping when the tag already exists), which triggers the
-release workflow.
+`dev` is the integration branch. `main` is release-only: it receives merges
+from `dev` when the owner asks for them, after the `dev` CI run is green.
+Nobody commits to or pushes `main` directly.
+
+### Release procedure (owner only)
+
+1. Decide the next version and ask for the release commit.
+2. Run `node scripts/release/bump_version.mjs --to X.Y.Z` on `dev`. It updates
+   `[workspace.package].version`, the internal dependency pins, `Cargo.lock`,
+   the README release badges and `CHANGELOG.md`: everything under
+   `[Unreleased]` becomes `[X.Y.Z]` and a new empty `[Unreleased]` is placed on
+   top. `--check` verifies the carriers without writing. Commit the result with
+   the subject `chore(release): vX.Y.Z`.
+3. Merge `dev` into `main` and wait for the `main` CI run to be green.
+4. Push an annotated tag `vX.Y.Z` on that commit. The tag triggers the release
+   workflow; no workflow creates tags.
 
 Release tags `v*` build the eight binary targets (Linux, macOS, Windows and
 Android, x86_64/arm64), two Magisk modules and multi-arch images. A `kit-v*` tag
 builds a source bundle of the host, core and public driver repositories.
 
 The version has one source: `[workspace.package].version` in the root
-`Cargo.toml`. Run `node scripts/release/bump_version.mjs` (patch by default, or
-`--to x.y.z`) to update it together with the internal dependency pins,
-`Cargo.lock`, README release badges and `CHANGELOG.md`. `--check` verifies the
-carriers without writing. A release tag must match the version.
+`Cargo.toml`. It equals the latest released version and stays there between
+releases. A release tag must match the version.

@@ -8,12 +8,15 @@ upgrade/rollback. The gateway is a single-process, single-writer SQLite service.
 ### Docker
 
 ```bash
+docker volume create hermes-router-data
+docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
   -p 2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
-The published image is assembled on a `FROM scratch` base. It contains the
+The `migrate` run creates the database once; the server itself never creates or
+migrates it at runtime. The published image is assembled on a `FROM scratch` base. It contains the
 static binary (with rustls embedded trust roots) and the license files; there is
 no shell inside. Health checks are HTTP probes against `/ready`.
 
@@ -71,32 +74,62 @@ The server does not compile or pull the application image during a release.
 
 `hermes-router migrate` is the only supported schema migration path:
 
-- Empty database: create the baseline and seeds (generation 35).
-- Existing database: verify the generation, apply upgrade SQL in order, seal the
-  new generation. Generations 30→31 (promotion tables), 31→32 (`user_sessions`),
-  32→33 (archive file metadata) and 34→35 (binding-token snapshot) are applied in
-  order when migrating an older database.
-- A database already stamped at the current generation is still checked against
-  the baseline: missing promotion objects are recreated by the idempotent repair
-  segment, and any remaining structural difference fails the parity check
-  instead of being silently accepted.
-- `schema_migrations` records the baseline fingerprint and every step checksum.
-  Startup verifies those checksums when the ledger is present; a ledger-less
-  install is adopted by the next `migrate`.
+- Empty database: create the baseline and seeds (generation 38).
+- Existing database: generations 35–37 upgrade along the chain 35→36→37→38 in
+  one transaction (35→36 removes hold/outbox/ledger/health storage and adds wallet
+  statement anchors; 36→37 moves routing and credential policies onto the rows
+  that use them, adds explicit route order and credential scheduling columns, and
+  retires `routing_policies`; 37→38 moves the provider egress proxy into an
+  encrypted column `provider_instances.proxy_url_cipher` with a masked hint and
+  seals legacy `config.proxy_url` values during the same migration). Other
+  generations are rejected; restore a matching
+  backup or rebuild.
+- `--dry-run` runs the same chain inside a transaction and rolls it back, so it
+  reports every step without writing.
+- There is no migration ledger or checksum table. Server startup checks only
+  `PRAGMA user_version` and never writes.
 - The server refuses to start if `PRAGMA user_version` does not match
-  `SCHEMA_GENERATION` (32).
+  `SCHEMA_GENERATION` (38).
+- `restore` applies an uploaded pending restore only while the server is
+  stopped. `retention` runs one explicit retention pass for an external
+  scheduler; the server itself has no timers.
 
 Run migrations before serving traffic. Do not run two migrators concurrently.
-Back up the database and both key files before migrating; the promotion upgrade
-rebuilds `quota_cards` and drops the retired reward/redeem tables.
+Back up the database and both key files before migrating.
+
+## Provider egress proxy
+
+Provider instances can carry an egress proxy in `config.proxy_url`; it is sealed
+into `provider_instances.proxy_url_cipher` and only a masked `proxy_url_hint`
+is returned in list/detail responses. Reading the plaintext requires
+`GET /api/v1/admin/provider-instances/{id}/proxy-url/reveal`, which records an
+admin audit event.
+
+- HTTP/HTTPS/SOCKS5/SOCKS5H proxies are passed to the driver HTTP stack.
+- `vless://` links are terminated in-process by a loopback SOCKS5 bridge that
+  starts lazily on the first use and never spawns a background worker. Startup
+  is visible as the `vless loopback SOCKS5 bridge started` log line.
+- Unsupported or invalid proxy settings fail closed with
+  `proxy_misconfigured` (bad link/proxy) or `proxy_unsupported` (known but not
+  carried). Check the instance configuration; the gateway never silently
+  connects directly.
+- REALITY clients present an `X25519MLKEM768` key share and are interoperable
+  with current Xray-core and sing-box servers (CI runs both as test servers).
+  Vision (`flow=xtls-rprx-vision`) works over TLS 1.3 or REALITY on RAW/TCP and
+  switches to direct copy on inner TLS 1.3 records. Links carrying `pqv` are
+  rejected with `proxy_unsupported`.
 
 ## Health and readiness
 
 | Endpoint | Meaning |
 |---|---|
-| `/health` | Process is alive; returns version and embedded-WebUI marker |
+| `/health` | Process is alive; returns version and the `webui` marker (`embedded`, `static-dir`, `missing` or `disabled`) |
 | `/ready` | Real database round-trip within 5 s; 503 on failure |
 | `/metrics` | Prometheus text; loopback allowed, otherwise token-protected |
+
+Set `HERMES_ROUTER_WEBUI_ENABLED=false` (compose `WEBUI_ENABLED`) for a
+frontend-only deployment: document routes answer JSON 404, `/health` reports
+`webui: "disabled"`, and the REST API is unaffected.
 
 Use `/ready` for container and load-balancer probes. `/health` is a static
 liveness signal and can stay green when the database is unavailable.
@@ -141,7 +174,7 @@ single writer longer than `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS`.
 
 ## Data lifecycle
 
-- Long-lived: users, relationships, credentials, wallet/ledger balances,
+- Long-lived: users, relationships, credentials, wallet balances,
   configuration, model catalog.
 - Count-archived: settled `call_logs`/`call_matches` move to cold
   `NDJSON.gz` files under `HERMES_ROUTER_ARCHIVE_DIR` when the hot row budget
@@ -149,10 +182,9 @@ single writer longer than `HERMES_ROUTER_DB_BUSY_TIMEOUT_MS`.
   manifest. Rollup tables are never deleted, so usage KPIs keep their history.
 - TTL-released: security audit (`auth_events`, `admin_events`,
   `routing_decisions`, `debug_captures`), marketing (`announcements`,
-  `announcement_reads`) and operational rows (verification codes, invite
-  codes, expired quota cards/video tasks, terminal wallet holds, payment
-  attempts) are purged by the hourly `data_retention` task. Every window is
-  configurable through `HERMES_ROUTER_RETENTION_*_DAYS` (see `.env.example`).
+  `announcement_reads`) and operational rows can be purged by an explicit
+  maintenance call. Windows are configurable through
+  `HERMES_ROUTER_RETENTION_*_DAYS`. The server does not run a retention worker.
 - Back up the database **and** the archive directory; the archive is not
   regenerable from the hot database.
 

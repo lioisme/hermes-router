@@ -14,7 +14,7 @@ use crate::router::inflight::{AttemptRef, InflightBegin};
 use crate::router::invoker::{
     settlement_payer, Attempt, AuthorizeFailure, BillingBriefing, BillingRates, DecisionKey,
     ModelInvoker, ProducerLeg, RoutingRuntime, SettlementSnapshot, ACCOUNT_EXHAUSTION_PHRASES,
-    DEFAULT_ROUTE_KIND, WALLET_GATE_DEFAULT_COMPLETION_TOKENS, WALLET_GATE_PROMPT_BOUND_TOKENS,
+    WALLET_GATE_DEFAULT_COMPLETION_TOKENS, WALLET_GATE_PROMPT_BOUND_TOKENS,
 };
 use crate::router::record::{
     DecisionEvent, FailCtx, LegRef, RequestFacts, RequestGuard, UsageRecord, UsageStatus,
@@ -23,7 +23,7 @@ use hermes_core_drivers::wire::UnifiedResponse;
 use hermes_core_drivers::{ChannelCredential, Driver, DriverError, Protocol};
 use hermes_core_routing::capacity::{CapacityPermit, CapacityRejection};
 use hermes_core_routing::planning::{
-    attempt_policy, plan_attempts, AttemptPolicyKind, EndpointSlot,
+    attempt_policy, AttemptPolicyKind, CredentialSlot, EndpointSlot,
 };
 use hermes_core_routing::policy::{route_policy, PolicyCtx, RoutePolicyKind};
 use hermes_core_routing::resilience::{BackoffGrowth, ResilienceParams, RetryBudget};
@@ -75,6 +75,38 @@ impl ModelInvoker {
                 Err(error)
             }
         }
+    }
+
+    /// OGANESSON_V1 T3.3:四条协议链共用的单次尝试开站入口(单一尝试引擎)。
+    /// 固定顺序:余额闸 → 选腿后资金冻结 → inflight 开站;任一步失败即中止本次尝试。
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn begin_attempt(
+        &self,
+        request_id: &str,
+        user_id: &str,
+        hold_hint: Option<u32>,
+        vm: &virtual_models::VirtualModelRow,
+        who: &AttemptRef,
+        balance_gate_done: &mut bool,
+    ) -> Result<(), GatewayError> {
+        self.ensure_balance_gate(
+            user_id,
+            request_id,
+            hold_hint,
+            vm,
+            who.producer_user_id.as_deref(),
+            balance_gate_done,
+        )
+        .await?;
+        self.attempt_hold(
+            user_id,
+            request_id,
+            who.producer_user_id.as_deref(),
+            hold_hint,
+            vm,
+        )
+        .await?;
+        self.live_attempt_begin(request_id, who.clone()).await
     }
 
     pub(crate) async fn live_attempt_begin(
@@ -183,7 +215,7 @@ impl ModelInvoker {
     /// 观测面零反压 —— 发射即返回)。入参 = 决策键组(单结构,禁 13 位置参)。
     /// UNTRIBIUM_V1 F5:同步入队,删除 per-event `tokio::spawn`(高频下纯
     /// 分配 churn;入队 = 锁内 push + notify,零阻塞点)。
-    pub(crate) fn emit_decision(&self, d: DecisionKey) {
+    pub(crate) async fn emit_decision(&self, d: DecisionKey) {
         let event = DecisionEvent {
             request_id: d.request_id,
             virtual_model_id: d.vm_id,
@@ -199,23 +231,14 @@ impl ModelInvoker {
             elapsed_ms: d.elapsed_ms,
             created_at: hermes_core_primitives::time::now_epoch(),
         };
-        self.decisions.record(event);
+        self.decisions.record(event).await;
     }
-    /// PRASEODYMIUM_V1 D1:平台模型生效路由策略 kind(注册表判定单点)。
-    /// UNQUADPENTIUM_V1 令⑪:旧列兜底随 `routing_strategy` 退役;
-    /// NULL 策略行 = 缺省 [`DEFAULT_ROUTE_KIND`]。
-    pub(crate) async fn resolve_route_kind(&self, vm: &virtual_models::VirtualModelRow) -> String {
-        match vm.routing_policy_id {
-            Some(pid) => {
-                crate::db::routing_policies::resolve_route_kind(
-                    &self.pool,
-                    Some(pid),
-                    DEFAULT_ROUTE_KIND,
-                )
-                .await
-            }
-            None => DEFAULT_ROUTE_KIND.to_string(),
-        }
+    /// OGANESSON_V1 T3.1:平台模型生效路由策略(策略是模型行的属性,词表单源 = 核心
+    /// `ROUTE_POLICY_KINDS`;DB CHECK 保证闭集,坏值回落缺省)。
+    pub(crate) fn resolve_route_kind(&self, vm: &virtual_models::VirtualModelRow) -> String {
+        RoutePolicyKind::parse(&vm.routing_policy)
+            .as_str()
+            .to_string()
     }
     /// 业主令（2026-12-11 第二批）：容量感知选路。
     ///
@@ -227,11 +250,10 @@ impl ModelInvoker {
         kind: &str,
         vm_id: i64,
         routes: &[RouteLeg],
-        book: &hermes_router_commerce::billing::PriceBook,
         targets: &route_targets::InvocationTargets,
         caller: Option<&str>,
     ) -> Vec<RouteLeg> {
-        let ordered = self.order_by_kind(kind, vm_id, routes, book);
+        let ordered = self.order_by_kind(kind, vm_id, routes);
         let now = hermes_core_primitives::time::now_epoch();
         let busy = self.busy_models(now);
         let mut available = Vec::with_capacity(ordered.len());
@@ -321,37 +343,16 @@ impl ModelInvoker {
         let headroom = capacity.headroom(instance_id, &candidates, limits);
         headroom.instance_free && headroom.credential_free
     }
-    /// PRASEODYMIUM_V1 D1:按 kind 出候选序(注册表单消费点;swrr 族吃旋转态,
-    /// least_inflight 吃在途计数,least_cost 吃 PriceBook sale 价观测)。
-    /// 调用点两链共用 —— 序生成唯一入口。
+    /// OGANESSON_V1 T3.1:按路由策略出候选序(两种策略的唯一消费点;`weighted` 吃
+    /// 旋转态,`ordered` 不碰)。序生成唯一入口,四条调用链(chat/images/embeddings/media)共用。
     pub(crate) fn order_by_kind(
         &self,
         kind: &str,
         vm_id: i64,
         routes: &[RouteLeg],
-        book: &hermes_router_commerce::billing::PriceBook,
     ) -> Vec<RouteLeg> {
-        let policy_kind = RoutePolicyKind::parse(kind);
-        match policy_kind {
-            RoutePolicyKind::PriorityWeight
-            | RoutePolicyKind::WeightedRoundRobin
-            | RoutePolicyKind::Failover
-            | RoutePolicyKind::Random => {
-                // 旋转态族:经注册表走新实现(等值性由 D12 等值测试集钉住)
-                let ctx = PolicyCtx::new(vm_id, &self.rotation);
-                route_policy(policy_kind).order(routes, &ctx)
-            }
-            RoutePolicyKind::LeastInflight => {
-                let ctx = PolicyCtx::new(vm_id, &self.rotation).with_inflight(&self.inflight);
-                route_policy(policy_kind).order(routes, &ctx)
-            }
-            RoutePolicyKind::LeastCost => {
-                // WO-146 C-T5:PriceBook sale 价观测注入(并列回 SWRR 由策略保证)
-                let prices = least_cost_price_map(book, routes);
-                let ctx = PolicyCtx::new(vm_id, &self.rotation).with_prices(&prices);
-                route_policy(policy_kind).order(routes, &ctx)
-            }
-        }
+        let ctx = PolicyCtx::new(vm_id, &self.rotation);
+        route_policy(RoutePolicyKind::parse(kind)).order(routes, &ctx)
     }
     pub(crate) fn acquire_capacity(
         &self,
@@ -474,29 +475,9 @@ impl ModelInvoker {
             self.leg_health
                 .record_success(LegHealth::key(channel_id, Some(ep), None));
         }
-        let now = hermes_core_primitives::time::now_epoch();
-        if let Some(c) = credential_id {
-            let pool = self.pool.clone();
-            tokio::spawn(async move {
-                if let Err(error) =
-                    crate::db::provider_credential_health::record_success(&pool, c, now).await
-                {
-                    tracing::warn!(%error, credential_id = c, "credential health success write failed");
-                }
-            });
-        }
-        if let Some(pm) = physical_model_id {
-            let pool = self.pool.clone();
-            tokio::spawn(async move {
-                if let Err(error) =
-                    crate::db::virtual_model_route_health::record_success_for_physical_model(
-                        &pool, pm, now,
-                    )
-                    .await
-                {
-                    tracing::warn!(%error, physical_model_id = pm, "route health success write failed");
-                }
-            });
+        if let Some(credential_id) = credential_id {
+            self.leg_health
+                .record_success(LegHealth::key(channel_id, None, Some(credential_id)));
         }
     }
     /// 失败责任分层(TELLURIUM_V1;业主令⑥):
@@ -540,22 +521,13 @@ impl ModelInvoker {
         match class {
             FailureClass::Credential | FailureClass::Billing | FailureClass::Quota => {
                 if let Some(credential_id) = credential_id {
-                    if let Err(error) = crate::db::provider_credential_health::record_failure(
-                        &self.pool,
-                        credential_id,
-                        class,
-                        e.upstream_retry_after,
-                        now,
+                    // 无持久健康表：凭证失败在当前进程内冷却，成功即闭合，重启即恢复。
+                    self.leg_health.demote_with(
+                        LegHealth::key(channel_id, None, Some(credential_id)),
                         &params,
-                    )
-                    .await
-                    {
-                        tracing::warn!(
-                            %error,
-                            credential_id,
-                            "credential health failure write failed"
-                        );
-                    }
+                        secs,
+                        e.upstream_retry_after.map(u64::from),
+                    );
                 }
             }
             FailureClass::ModelUnavailable => {
@@ -810,6 +782,7 @@ impl ModelInvoker {
             // WO-149 T4(业主令③):真实流量两列(上行 = 请求体事实,随 facts 单源)
             upstream_bytes: facts.request_bytes,
             downstream_bytes,
+            upstream_path: None,
             created_at: hermes_core_primitives::time::now_epoch(),
         }
     }
@@ -969,17 +942,37 @@ impl ModelInvoker {
         // RADON_V1 D3:厂商表单答案回到**实例**轴(平台创建实例时按驱动
         // form_schema 校验落库);调用期按执行腿取实例 config,零用户所有权。
         // 旧代直建渠道(无实例行)按无限制运行；负 channel_id 与实例 id 域隔离。
-        let (instance_id, config) = match targets.instances.get(&channel.id) {
+        let (instance_id, config, proxy_cipher) = match targets.instances.get(&channel.id) {
             Some(instance) => (
                 instance.id,
                 serde_json::from_str::<Value>(&instance.config).map_err(|_| {
                     GatewayError::bad_gateway("provider instance config is invalid")
                 })?,
+                instance.proxy_url_cipher.clone(),
             ),
-            None => (-channel.id, Value::Object(serde_json::Map::new())),
+            None => (-channel.id, Value::Object(serde_json::Map::new()), None),
         };
         let capacity = crate::router::capacity::capacity_limits(&config)?;
         let mut vendor_config = crate::router::capacity::without_capacity(config);
+        // OGANESSON_V1 T4.1(F3):出网代理密文列 → 调用期解密后注入 vendor_config
+        // (AAD 绑定实例行 id;prepare_credential 再按 manifest 声明位晋升)。
+        if let Some(cipher) = proxy_cipher.as_deref() {
+            let master_secret = self.channel_secret.read().clone();
+            if master_secret.is_empty() {
+                return Err(GatewayError::bad_gateway(
+                    "provider instance proxy decryption failed",
+                ));
+            }
+            let plain = hermes_router_platform::crypto::instance_proxy_secret::decrypt(
+                &master_secret,
+                instance_id,
+                cipher,
+            )
+            .map_err(|_| GatewayError::bad_gateway("provider instance proxy decryption failed"))?;
+            if let Some(obj) = vendor_config.as_object_mut() {
+                obj.insert("proxy_url".to_string(), Value::String(plain));
+            }
+        }
         // 驱动实例一次解析:出站规格装配(FORGE_V1 D2)+ 协议腿前缀(ORION_V1 D2)
         let driver = self.channel_driver(channel).await.ok();
         // FORGE_V1 D2:出站规格声明引用 —— 凭据组装期 prepare_credential
@@ -1046,36 +1039,23 @@ impl ModelInvoker {
             }
             // 渠道带真实凭据 ⇒ 凭据尝试(落账归因到该凭据);零凭据 ⇒ 匿名单次尝试。
             // fallback 恒为**该驱动自己的**默认接入点 ⇒ 在此发凭据不构成外泄。
-            let master_secret = self.channel_secret.read().clone();
+            let plain_keys = self.decrypt_keys(&keys)?;
+            // 无接入点行 ⇒ 单个虚拟槽:每把凭据恰一次,接入点由驱动的
+            // `fallback_base_url` 自述(endpoint_id = None)。序仍由渠道的凭证策略决定。
+            let slots = self.plan_key_attempts(channel, &keys, &[EndpointSlot { id: 0 }]);
             let credential_keys = manifest
                 .map(|m| m.credential_field_keys())
                 .unwrap_or_default();
-            let start = self.key_rotation.start_index(channel.id, keys.len());
-            let mut attempts = Vec::with_capacity(keys.len().max(1));
-            for offset in 0..keys.len().max(1) {
-                let key = (!keys.is_empty()).then(|| &keys[(start + offset) % keys.len()]);
-                let api_key = match key {
-                    Some(key) => {
-                        if master_secret.is_empty() {
-                            return Err(GatewayError::bad_gateway(
-                                "channel credential decryption failed",
-                            ));
-                        }
-                        hermes_router_platform::crypto::credential_secret::decrypt(
-                            &master_secret,
-                            key.id,
-                            &key.key_cipher,
-                        )
-                        .map_err(|_| {
-                            GatewayError::bad_gateway("channel credential decryption failed")
-                        })?
-                    }
-                    None => String::new(),
-                };
+            let mut attempts = Vec::with_capacity(slots.len());
+            for slot in slots {
+                let key = slot.credential_pos.map(|ki| &keys[ki]);
                 let mut credential = ChannelCredential {
                     proxy_url: None,
                     base_url: String::new(),
-                    api_key,
+                    api_key: slot
+                        .credential_pos
+                        .map(|ki| plain_keys[ki].clone())
+                        .unwrap_or_default(),
                     user_agent: Self::channel_user_agent(manifest, channel, client_ua),
                     vendor_config: key.map_or_else(
                         || vendor_config.clone(),
@@ -1088,6 +1068,7 @@ impl ModelInvoker {
                 if let Some(manifest) = manifest {
                     manifest.prepare_credential(&mut credential);
                 }
+                Self::resolve_egress_proxy(&mut credential).await?;
                 attempts.push(Attempt {
                     instance_id,
                     capacity,
@@ -1100,70 +1081,20 @@ impl ModelInvoker {
             }
             return Ok(attempts);
         }
-        // 解密全部活跃 Key(主密钥缺失/损坏 → 502;C-6:错误不含密文)
-        // PINNACLE_V1 D0:循环外取一次主密钥快照(同请求内解密口径一致)
-        let master_secret = self.channel_secret.read().clone();
-        let mut plain_keys = Vec::with_capacity(keys.len());
-        for k in &keys {
-            if master_secret.is_empty() {
-                return Err(GatewayError::bad_gateway(
-                    "channel credential decryption failed",
-                ));
-            }
-            plain_keys.push(
-                hermes_router_platform::crypto::credential_secret::decrypt(
-                    &master_secret,
-                    k.id,
-                    &k.key_cipher,
-                )
-                .map_err(|_| GatewayError::bad_gateway("channel credential decryption failed"))?,
-            );
-        }
-        // YTTRIUM_V1 D1.1(V233;历史审计 P1 修复)+ NEODYMIUM_V1
-        // ADR-ND-1:尝试序列 = **凭据主序**(Key 从轮询起点回卷穷尽)× 接入点
-        // priority 序,截断到 `upstream_attempt_cap` —— 决策原语迁址 D-15
-        // (`routing::plan_attempts`),Key 游标住核心 `KeyRotation`(等概率
-        // 分摊:分发性质由轮询起点保留;失败转移覆盖恢复 = 同请求内先穷尽凭据,
-        // 再经路由层换候选)。本处只做凭据组装(解密/prepare_credential/
+        let plain_keys = self.decrypt_keys(&keys)?;
+        // OGANESSON_V1 T3.1:尝试序列 = 渠道 **凭证策略** 决定的首把凭据 × 名次序回卷
+        // × 接入点 priority 序,截断到 `upstream_attempt_cap` —— 决策原语 = 核心
+        // `plan_attempts`(rotate / ordered / weighted 三种;调度事实 = 凭据行的
+        // priority / weight / position)。本处只做凭据组装(解密/prepare_credential/
         // 协议腿前缀/OAuth meta 合并),零密文入核心。
-        //
-        // PRASEODYMIUM_V1 D2(ADR-P1 同构):序列形态由渠道行 `attempt_policy_id`
-        // 挂策略注册表决定(NULL / 未知 kind / v2 关 = credential_major,现状
-        // 等值;v2 关走旧 `plan_attempts` 直通 —— ADR-P8 回滚位)。
-        let cap = self.gateway_settings.load().upstream_attempt_cap as usize;
-        let ep_slots: Vec<EndpointSlot> = endpoints
-            .iter()
-            .map(|ep| EndpointSlot { id: ep.id })
-            .collect();
-        // UNQUADPENTIUM_V1 令⑪:ADR-P8 总开关退役,注册表判定无条件生效。
-        let attempt_kind = match channel.attempt_policy_id {
-            Some(pid) => AttemptPolicyKind::parse(
-                &crate::db::routing_policies::resolve_route_kind(
-                    &self.pool,
-                    Some(pid),
-                    "credential_major",
-                )
-                .await,
-            ),
-            None => AttemptPolicyKind::CredentialMajor,
-        };
-        let slots = if attempt_kind == AttemptPolicyKind::CredentialMajor {
-            plan_attempts(
-                channel.id,
-                plain_keys.len(),
-                &ep_slots,
-                &self.key_rotation,
-                cap,
-            )
-        } else {
-            attempt_policy(attempt_kind).plan(
-                channel.id,
-                plain_keys.len(),
-                &ep_slots,
-                &self.key_rotation,
-                cap,
-            )
-        };
+        let slots = self.plan_key_attempts(
+            channel,
+            &keys,
+            &endpoints
+                .iter()
+                .map(|ep| EndpointSlot { id: ep.id })
+                .collect::<Vec<_>>(),
+        );
         let mut attempts: Vec<Attempt> = Vec::with_capacity(slots.len());
         // PROTACTINIUM_V1 D1(令①):声明的凭证字段键集(调用期根级提升单源)
         let credential_keys: Vec<&'static str> = manifest
@@ -1211,6 +1142,7 @@ impl ModelInvoker {
             if let Some(m) = manifest {
                 m.prepare_credential(&mut cred);
             }
+            Self::resolve_egress_proxy(&mut cred).await?;
             attempts.push(Attempt {
                 instance_id,
                 capacity,
@@ -1230,6 +1162,90 @@ impl ModelInvoker {
         }
         Ok(attempts)
     }
+    /// OGANESSON_V1 T4(要求 1):`vless://` 代理经回环 SOCKS5 桥归一为
+    /// `socks5h://` 句柄(懒启动);非法/不支持/超限 = fail-closed(502 稳定码)。
+    async fn resolve_egress_proxy(credential: &mut ChannelCredential) -> Result<(), GatewayError> {
+        let Some(raw) = credential.proxy_url.as_deref() else {
+            return Ok(());
+        };
+        match crate::router::vless_bridge::resolve_proxy_url(raw).await {
+            Ok(url) => {
+                credential.proxy_url = Some(url);
+                Ok(())
+            }
+            Err(e) => {
+                tracing::warn!(detail = %e.detail(), "egress proxy rejected");
+                let base = || {
+                    GatewayError::new(
+                        axum::http::StatusCode::BAD_GATEWAY,
+                        openai::ApiError::new(
+                            "The configured egress proxy is unavailable.",
+                            hermes_router_platform::error::ERROR_TYPE_SERVER,
+                        ),
+                    )
+                };
+                // 稳定码字面量(登记簿 parity 的代码事实抽取形态):
+                // 链接选项未承载 → proxy_unsupported;其余 → proxy_misconfigured。
+                let ge = match e.code() {
+                    "proxy_unsupported" => base().with_code("proxy_unsupported"),
+                    _ => base().with_code("proxy_misconfigured"),
+                };
+                Err(ge.with_fault(FailureClass::BuildRequest.as_str()))
+            }
+        }
+    }
+    /// 解密全部候选 Key(主密钥缺失/损坏 → 502;C-6:错误不含密文)。
+    /// PINNACLE_V1 D0:循环外取一次主密钥快照(同请求内解密口径一致)。
+    fn decrypt_keys(
+        &self,
+        keys: &[crate::db::channel_credentials::ChannelCredentialRow],
+    ) -> Result<Vec<String>, GatewayError> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let master_secret = self.channel_secret.read().clone();
+        if master_secret.is_empty() {
+            return Err(GatewayError::bad_gateway(
+                "channel credential decryption failed",
+            ));
+        }
+        keys.iter()
+            .map(|key| {
+                hermes_router_platform::crypto::credential_secret::decrypt(
+                    &master_secret,
+                    key.id,
+                    &key.key_cipher,
+                )
+                .map_err(|_| GatewayError::bad_gateway("channel credential decryption failed"))
+            })
+            .collect()
+    }
+
+    /// OGANESSON_V1 T3.1:渠道的凭证策略决定首把凭据与回卷序 —— 两条路径
+    /// (接入点行 / 驱动自述默认接入点)共用的**唯一规划入口**,调度事实取自凭据行。
+    fn plan_key_attempts(
+        &self,
+        channel: &channels::ChannelRow,
+        keys: &[crate::db::channel_credentials::ChannelCredentialRow],
+        endpoints: &[EndpointSlot],
+    ) -> Vec<hermes_core_routing::planning::AttemptSlot> {
+        let slots: Vec<CredentialSlot> = keys
+            .iter()
+            .map(|key| CredentialSlot {
+                weight: key.weight,
+                priority: key.priority,
+                position: key.position,
+            })
+            .collect();
+        attempt_policy(AttemptPolicyKind::parse(&channel.credential_policy)).plan(
+            channel.id,
+            &slots,
+            endpoints,
+            &self.key_rotation,
+            self.gateway_settings.load().upstream_attempt_cap.max(1) as usize,
+        )
+    }
+
     /// 渠道 → 驱动实例(RADON_V1 D4:按实例 `driver_name` 解析;无实例行的
     /// 历史腿回落 `custom` —— 迁移兜底,新实例创建强制驱动 ∈ 注册表)。
     pub(crate) async fn channel_driver(
@@ -1529,11 +1545,8 @@ impl ModelInvoker {
         // UNTRIHEXIUM 令⑪ → WO-150 T1 改判:冻结移至 `attempt_hold`(选腿后)。
         Ok(())
     }
-    /// WO-150 T1(业主令②③):**冻结随腿落位** —— 选腿后才知道 own 与否。
-    /// own 腿(凭证提交者==调用者)不参与消费/生产交易环节 = **免冻结**;
-    /// 非 own 腿按同一上界冻结虚拟预留(条件 INSERT;同请求号幂等,换腿不重复;
-    /// `wallet_hold_enabled` 停用 = 纯只读)。平台买单档与 `resolve_billing`
-    /// 同口径不冻结。402 只读闸仍在选腿前的 `gate_balance`(语义不变)。
+    /// 选腿后的内存预留：只在当前请求存活期占用可用额（无数据库行、无后台回收）；
+    /// TTL 到期后旧预留惰性失效，终态事务仍按实际用量原子扣款。
     pub(crate) async fn attempt_hold(
         &self,
         caller_user_id: &str,
@@ -1543,18 +1556,18 @@ impl ModelInvoker {
         vm: &virtual_models::VirtualModelRow,
     ) -> Result<(), GatewayError> {
         if producer_user_id == Some(caller_user_id) {
-            // own:自有凭证直呼,零交易环节(冻结/释放都不发生)
             return Ok(());
         }
         if settlement_payer(vm) != hermes_router_commerce::wallet::Payer::User {
-            // 平台买单(free/test):与 resolve_billing 同口径,闸与冻结均不适用
             return Ok(());
         }
-        // WO-162:奖励额度卡可用 ⇒ 零冻结(与 resolve_billing 同判据)。
         if self.reward_card_available(caller_user_id, vm.id).await {
             return Ok(());
         }
-        let book = vm.price_book();
+        let snapshot = self.gateway_settings.load();
+        if !snapshot.wallet_hold_enabled {
+            return Ok(());
+        }
         let completion_bound = max_tokens_hint
             .map(i64::from)
             .unwrap_or(WALLET_GATE_DEFAULT_COMPLETION_TOKENS);
@@ -1565,35 +1578,37 @@ impl ModelInvoker {
             cache_write: 0,
             cache_write_1h: 0,
         };
-        // FLEROVIUM D2:上界估算同吃价格书报价单点(原价 × 出售倍率)。
-        let required = hermes_router_commerce::billing::quote_micros(&metering, &book).sale_micros;
-        // UNTRIHEXIUM 令⑪:冻结虚拟预留(available = balance − Σheld;0 行 = 402)
-        let snapshot = self.gateway_settings.load();
-        if snapshot.wallet_hold_enabled && required > 0 {
-            let hold = self
-                .billing
-                .place_hold(
-                    caller_user_id,
-                    request_id,
-                    required,
-                    snapshot.wallet_hold_ttl_secs,
-                    hermes_core_data::TimeStamp::now(),
-                )
-                .await
-                .map_err(GatewayError::from)?;
-            if !hold.placed {
-                tracing::debug!(
-                    request_id,
-                    caller_user_id,
-                    required_micros = required,
-                    balance_micros = hold.balance_micros,
-                    "wallet hold gate rejected the request (402; balance fully reserved by in-flight holds)"
-                );
-                return Err(self
-                    .err_insufficient_balance(request_id, caller_user_id, required)
-                    .await);
-            }
+        let required =
+            hermes_router_commerce::billing::quote_micros(&metering, &vm.price_book()).sale_micros;
+        if required <= 0 {
+            return Ok(());
         }
+        let now = hermes_core_primitives::time::now_epoch();
+        let held = self
+            .reporter
+            .held_micros(caller_user_id, request_id, now)
+            .await;
+        let gate = self
+            .billing
+            .check_balance(caller_user_id, required.saturating_add(held))
+            .await
+            .map_err(GatewayError::from)?;
+        if !gate.sufficient {
+            tracing::debug!(
+                request_id,
+                caller_user_id,
+                required_micros = required,
+                balance_micros = gate.balance_micros,
+                "wallet hold gate rejected the request (402; balance reserved by in-flight holds)"
+            );
+            return Err(self
+                .err_insufficient_balance(request_id, caller_user_id, required)
+                .await);
+        }
+        let ttl = snapshot.wallet_hold_ttl_secs.max(1);
+        self.reporter
+            .place_hold(request_id, required, now.saturating_add(ttl))
+            .await;
         Ok(())
     }
     /// 402 拒付(文案单源 = settings 键;余额闸与冻结闸共用同一分支)。
@@ -1944,7 +1959,17 @@ pub(crate) fn map_driver_error(
             let ge = ge.with_upstream_request_id(request_id.map(|b| *b));
             // YTTRIUM_V1 D1.4(V234):上游明示的 Retry-After 随错误上行,
             // 冷却时长取 max(settings 地板, 本值) —— 消费点 = `maybe_demote`。
-            let ge = ge.with_upstream_retry_after(retry_after);
+            // OGANESSON_V1 T3.4:配额/容量耗尽对客户端 = 429 + Retry-After
+            // (上游明示优先;未明示按类别缺省:配额 60s、容量 5s)。
+            let mut ge = ge.with_upstream_retry_after(retry_after);
+            if matches!(class, FailureClass::Quota | FailureClass::Capacity) {
+                let default = if matches!(class, FailureClass::Quota) {
+                    60
+                } else {
+                    5
+                };
+                ge.retry_after_secs = Some(u64::from(retry_after.unwrap_or(default)));
+            }
             // FERMIUM_V1 D2(令②③):目录腿归因**不做二次改写** —— 上游真实
             // HTTP 状态已随 GatewayError 保真(401/403 = 凭据无权,404 = 目录
             // 端点不存在,其余 = 不可达;RFC 9110 语义即分桶)。
@@ -1979,6 +2004,20 @@ pub(crate) fn map_driver_error(
             .with_code("upstream_parse"),
         )
         .with_fault(FailureClass::Parse.as_str()),
+        // OGANESSON_V1 T4.1(F2):代理配置/构建失败 = 稳定码 `proxy_misconfigured`
+        // (fail-closed;细节含脱敏后的代理串,只入服务端日志)。
+        DriverError::BuildRequest(m) if m.starts_with("proxy_misconfigured:") => {
+            tracing::warn!(detail = %m, "egress proxy misconfigured");
+            GatewayError::new(
+                axum::http::StatusCode::BAD_GATEWAY,
+                ApiError::new(
+                    "The configured egress proxy is unavailable.",
+                    hermes_router_platform::error::ERROR_TYPE_SERVER,
+                )
+                .with_code("proxy_misconfigured"),
+            )
+            .with_fault(FailureClass::BuildRequest.as_str())
+        }
         DriverError::BuildRequest(m) => GatewayError::new(
             axum::http::StatusCode::BAD_GATEWAY,
             openai::err_bad_gateway(&m).with_code("driver_build_request"),
@@ -2270,6 +2309,7 @@ pub(crate) fn error_record(
         // WO-149 T4(业主令③):失败行上行 = 请求体事实;下行未完成交付 ⇒ 0。
         upstream_bytes: facts.request_bytes,
         downstream_bytes: 0,
+        upstream_path: None,
         created_at: hermes_core_primitives::time::now_epoch(),
         video_task: None,
         matches,
@@ -2283,27 +2323,9 @@ pub(crate) fn route_leg_of(r: &virtual_models::RouteRow) -> RouteLeg {
         physical_model_id: r.physical_model_id,
         weight: r.weight,
         priority: r.priority,
+        position: r.position,
         is_active: r.is_active,
     }
-}
-
-/// WO-146 C-T5:least_cost 价观测装配 —— PriceBook sale 报价(固定参考计量
-/// 1M 提示 + 1M 补全,确定性可比)映射到候选腿(`route_id -> sale micros`)。
-/// 当前 PriceBook 为虚拟模型单源 ⇒ 各腿同价(并列由策略回落 SWRR);
-/// per-leg 价源(`price_versions.scope='upstream_offer'`)就位后此处按腿取价。
-fn least_cost_price_map(
-    book: &hermes_router_commerce::billing::PriceBook,
-    routes: &[RouteLeg],
-) -> std::collections::HashMap<i64, i64> {
-    let metering = hermes_router_commerce::billing::TokenMetering {
-        prompt: 1_000_000,
-        completion: 1_000_000,
-        cached: 0,
-        cache_write: 0,
-        cache_write_1h: 0,
-    };
-    let sale = hermes_router_commerce::billing::quote_micros(&metering, book).sale_micros;
-    routes.iter().map(|r| (r.id, sale)).collect()
 }
 
 // LUTETIUM_V2 D2(D4 单点化):旧 `view_backend_error`(端口查数失败的
@@ -2316,55 +2338,3 @@ fn least_cost_price_map(
 // WO-150 T4(业主令①):厂商预分类包装随 `model_vendor`
 // 落账键退役 —— 厂商归因改由读取方经 `vendor_registry`(识别注册表)对
 // `vendor_model_id` 事实实时投影(见 usage-sqlite rankings/spec_exec)。
-
-#[cfg(test)]
-mod least_cost_tests {
-    use super::least_cost_price_map;
-    use hermes_core_routing::RouteLeg;
-    use hermes_router_commerce::billing::{BillingRates, PriceBook, PricingMode};
-
-    fn leg(id: i64) -> RouteLeg {
-        RouteLeg {
-            id,
-            physical_model_id: id * 10,
-            weight: 100,
-            priority: 0,
-            is_active: 1,
-        }
-    }
-
-    fn book(input_per_mtok: i64, output_per_mtok: i64) -> PriceBook {
-        PriceBook {
-            base: BillingRates {
-                input_per_mtok,
-                output_per_mtok,
-                cache_per_mtok: 0,
-                cache_write_per_mtok: 0,
-                pricing_mode: PricingMode::PerToken,
-                price_per_request_micros: 0,
-            },
-            sale_multiplier_ppm: 1_000_000,
-            purchase_multiplier_ppm: 1_000_000,
-        }
-    }
-
-    /// WO-146 C-T5:价观测装配 = PriceBook sale 报价(参考计量 1M 提示 + 1M 补全)
-    /// 按候选腿全量覆盖;VM 单源价 ⇒ 各腿同值(并列由 LeastCostPolicy 回落 SWRR)。
-    #[test]
-    fn price_map_covers_all_routes_with_sale_quote() {
-        let routes = vec![leg(1), leg(2), leg(3)];
-        let map = least_cost_price_map(&book(2_000, 8_000), &routes);
-        assert_eq!(map.len(), 3);
-        let expected = 2_000 + 8_000;
-        assert!(routes.iter().all(|r| map.get(&r.id) == Some(&expected)));
-    }
-
-    #[test]
-    fn price_map_reflects_sale_multiplier() {
-        let routes = vec![leg(1)];
-        let mut b = book(1_000, 1_000);
-        b.sale_multiplier_ppm = 500_000; // 0.5x
-        let map = least_cost_price_map(&b, &routes);
-        assert_eq!(map.get(&1), Some(&1_000));
-    }
-}

@@ -76,75 +76,21 @@ async fn call_row(
 }
 
 #[tokio::test]
-async fn error_registry_seed_rebuild_is_idempotent_and_converges() {
+async fn error_registry_seed_is_baseline_data_without_rebuild() {
     let (pool, _dir) = setup_db().await;
-    // 全量重建(迁移链已应用 230 行;重建 = 同值幂等;CALIFORNIUM D2 223→225,
-    // FERMIUM_V1 225→227;MENDELEVIUM_V1 四新码 227→231;NOBELIUM_V1 D3
-    // +physical_model_metadata_readonly / -invalid_price_reference /
-    // -invalid_instance_model_context_window ⇒ 231→230;
-    // BOHRIUM_V1 D5/D7 +proxy_not_supported / +proxy_url_invalid /
-    // +upstream_oauth_exchange_failed ⇒ 233→236;ROENTGENIUM_V1 TG07
-    // +free_multiplier_must_be_zero ⇒ 236→237;COPERNICIUM_V1 S02 G1-T2
-    // +driver_website_invalid ⇒ 237→238;MOSCOVIUM_V1 D7/D11
-    // +invalid_redeem_code_url / +invalid_redeem_code_note ⇒ 238→240(WO-115 种子守卫随批);
-    // WO-119:公告/群组/实例 ID 六码 − 退役一码(instance_has_dependents)⇒ 240→245
-    // COPERNICIUM S05:两枚供给容量码 ⇒ 245→247，启动守卫等值。
-    // WO-120 令④⑦:+invalid_key_batch / -builtin_protected /
-    // -model_vendor_rule_builtin ⇒ 247→246。
-    let n1 = hermes_router_gateway::db_init::rebuild_error_registry(&pool)
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM error_registry")
+        .fetch_one(&pool)
         .await
         .unwrap();
-    // UNBITRIUM_V1 D8-3(WO-124):+no_available_upstream 等三码 ⇒ 252→255
-    // (error_registry_parity 已对账;本复核常量随批补钉,原 252 断言漏改)。
-    // WO-127 批4 U4-2(令⑥):-alias_collision / -model_alias_unresolved ⇒ 255→253。
-    // WO-127 批5 U5-1(令⑦):-invalid_price_source(统一同步器入口替代价格源专码)⇒ 253→252。
-    // UNTRITRIUM_V1 D1(WO-131 令①⑤):+platform_insufficient_backing(平台备付守恒拒绝码)⇒ 252→253。
-    // UNTRIPENTIUM_V1(133次令⑤):+invalid_catalog_window(目录指标窗入参越界码)⇒ 253→254。
-    // UNTRIHEXIUM_V1(134次令⑬):+upstream_quota_exhausted(上游配额耗尽单列码)⇒ 254→255。
-    // UNTRIHEXIUM_V1(134次令②):+topup_enable_requires_provider/+topup_provider_missing ⇒ 255→257。
-    // UNTRISEPTIUM_V1(135次令⑩):+backup_failed(本地 DB 备份运维失败 500 码)⇒ 257→258。
-    // UNQUADNILIUM_V1(138次令②):+claim_unsupported(领取额度能力未声明 409 码)⇒ 258→259。
-    // UNQUADUNIUM_V1(139次令④):+4 邮箱识别规则码(400×3 + 409)⇒ 259→263。
-    // UNQUADBIUM_V1(140次令④):+metrics_forbidden(指标面 403 稳定码)⇒ 263→264。
-    // UNPENTPENTIUM_V1(153次令②):−payment_disabled(收款总闸退役)⇒ 264→263。
-    // UNPENTOCTIUM_V1(156次令①③):+5 支付风控码 +3 传输/UA 码 ⇒ 263→271。
-    // UNHEXTRIUM_V1 W6(令⑤):+payment_invalid_asset / +payment_invalid_currency /
-    // +user_wallet_not_empty ⇒ 271→274。
-    // WO-162(UNHEXPENTIUM 令①③⑤):+12 奖励/令牌码 +3 页脚码 ⇒ 274→289；WO-164:+2 库存/日限码 +1 法务码 ⇒ 292；
-    // WO-165(UNHEXOCTIUM 令⑤⑦⑨):+7 任务/投放窗口与门槛码 ⇒ 299。
-    // WO-166(UNHEXENNIUM 令③):+2 奖励项/门槛占用守卫码 ⇒ 301。
-    // MAGPIE_ZCODE:移除已退役的 invalid_price_sync_proxy ⇒ 300。
-    // ALLMODAL: +4 OpenAI Videos 稳定码 ⇒ 289→293。
-    // RHENIUM_V1:+upstream_stream_too_large ⇒ 293→294(种子尾守卫同值)。
-    // MAGNESIUM_V1 D5:+invalid_analytics_days(用户分析窗口闭集外)⇒ 294→295。
-    // TELLURIUM_V1:凭证/上游模型生命周期两枚稳定码 ⇒ 295→297。
-    // 2026-12-12:+channel_credential_requires_instance / +upstream_oauth_sms_password_required
-    // / +oauth_binding_reauth_required，−last_routable_leg / −oauth_binding_token_invalid
-    // ⇒ 297→298。
-    // 2026-12-13: 营销四抽象/会话替换旧奖励/兑换码族 ⇒ 298→294(种子尾守卫同值)。
-    // 2026-12-14 T3: +marketing_ref_conflict(营销外键冲突 409)⇒ 294→295。
-    assert_eq!(n1, 295);
-    // 手工造死行(历史 census 迁移的同类场景)⇒ 重建即收敛(派生物语义)
-    sqlx::query(
-        "INSERT INTO error_registry (code, http_status, allowed_sources, message_template, \
-         passthrough_upstream, is_protection, is_active, derivation, sites, created_at) \
-         VALUES ('curium_ghost_code', 404, 'platform', '', 0, 0, 1, 'platform', 0, '2026-10-27T00:00:00Z')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    let n2 = hermes_router_gateway::db_init::rebuild_error_registry(&pool)
-        .await
-        .unwrap();
-    assert_eq!(n2, 295, "死行随重建清算");
+    // OGANESSON_V1 T3.1:-routing_policy_conflict / +invalid_route_order / +invalid_credential_weight ⇒ 294→295;
+    // OGANESSON_V1 T4.1:+proxy_misconfigured / +proxy_unsupported ⇒ 295→297。
+    assert_eq!(n, 297);
     let ghost: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM error_registry WHERE code = 'curium_ghost_code'")
             .fetch_one(&pool)
             .await
             .unwrap();
     assert_eq!(ghost, 0);
-    // UNBISEPTIUM D8-2(WO-126 令⑧):管理员覆盖(模板/源/启停)随重建**保真**
-    // —— 旧形态 DELETE+INSERT 每次启动抹除覆盖面(业主文案治理失效根因)。
     sqlx::query(
         "UPDATE error_registry SET message_template = '无可用路由(业主覆盖)', \
          allowed_sources = 'client,platform', is_active = 0 WHERE code = 'no_available_upstream'",
@@ -152,18 +98,15 @@ async fn error_registry_seed_rebuild_is_idempotent_and_converges() {
     .execute(&pool)
     .await
     .unwrap();
-    hermes_router_gateway::db_init::rebuild_error_registry(&pool)
-        .await
-        .unwrap();
     let (tpl, srcs, active): (String, String, i64) = sqlx::query_as(
         "SELECT message_template, allowed_sources, is_active FROM error_registry WHERE code = 'no_available_upstream'",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(tpl, "无可用路由(业主覆盖)", "模板覆盖被启动重建抹除");
-    assert_eq!(srcs, "client,platform", "源覆盖被启动重建抹除");
-    assert_eq!(active, 0, "启停覆盖被启动重建抹除");
+    assert_eq!(tpl, "无可用路由(业主覆盖)");
+    assert_eq!(srcs, "client,platform");
+    assert_eq!(active, 0);
 }
 
 /// WO-123 N-1/N-8(令①):明细轨计数/列表永不裸扫大表(EXPLAIN 同源臂;

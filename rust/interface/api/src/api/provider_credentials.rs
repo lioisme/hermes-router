@@ -173,8 +173,45 @@ async fn credential_health_map(
     std::collections::HashMap<i64, crate::db::provider_credential_health::HealthSnapshot>,
     GatewayError,
 > {
-    let ids: Vec<i64> = rows.iter().map(|row| row.channel_credential_id).collect();
-    Ok(crate::db::provider_credential_health::snapshots(&app.pool, &ids).await?)
+    use crate::db::provider_credential_health::HealthSnapshot;
+    let ids: std::collections::HashSet<i64> =
+        rows.iter().map(|row| row.channel_credential_id).collect();
+    let mut out: std::collections::HashMap<i64, HealthSnapshot> = std::collections::HashMap::new();
+    let now = db::now_epoch().epoch();
+    for leg in app.invoker.leg_health_snapshot() {
+        let Some(cid) = leg.credential_id else {
+            continue;
+        };
+        if !ids.contains(&cid) {
+            continue;
+        }
+        let (state, reason) = match leg.state.as_str() {
+            "open" => ("open", "cooldown"),
+            "half_open" => ("cooling", "half_open"),
+            _ => continue,
+        };
+        let replace = out.get(&cid).is_none_or(|current| {
+            (state == "open" && current.state != "open")
+                || (state == current.state && leg.streak as i64 > current.failure_streak)
+        });
+        if replace {
+            out.insert(
+                cid,
+                HealthSnapshot {
+                    state: state.to_string(),
+                    reason: reason.to_string(),
+                    cooldown_until: (state == "open").then_some(leg.until_epoch),
+                    failure_streak: i64::from(leg.streak),
+                    cooldown_count: 0,
+                    open_count: 0,
+                    last_success_at: None,
+                    last_failure_at: None,
+                    updated_at: now,
+                },
+            );
+        }
+    }
+    Ok(out)
 }
 
 async fn credential_capacity_configs(
@@ -653,7 +690,8 @@ async fn submit_credential(
             hermes_router_commerce::idempotency::BeginOutcome::Replay { status, body } => {
                 tx.rollback().await?;
                 return Ok((
-                    StatusCode::from_u16(status).unwrap_or(StatusCode::CREATED),
+                    // OGANESSON_V1 T3.4:回放不是创建事件 —— 非法状态回落 200。
+                    StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
                     Json(body),
                 )
                     .into_response());
@@ -1244,6 +1282,7 @@ async fn validate_my_credential(
     validate_credential_material(&app, instance_id, channel_credential_id).await?;
     provider_credentials::mark_validated(&app.pool, id).await?;
     let now = db::now_epoch();
+    app.invoker.reset_credential_health(channel_credential_id);
     crate::db::provider_credential_health::reset(&app.pool, channel_credential_id, now.epoch())
         .await?;
     Ok(Json(json!({ "valid": true, "validated_at": now })))
@@ -1458,6 +1497,14 @@ struct AdminUpdateCredentialRequest {
     /// 重加密风暴);轮换即清 `validated_at` —— 旧验证对新密钥失效,须重新 validate。
     #[serde(default)]
     secret: Option<String>,
+    /// OGANESSON_V1 T3.5:凭证调度三事实(对应 channel_credentials 的同名列)。
+    /// priority 越大越先;weight = `weighted` 层内份额(负值 400);position = 稳定序。
+    #[serde(default)]
+    priority: Option<i64>,
+    #[serde(default)]
+    weight: Option<i64>,
+    #[serde(default)]
+    position: Option<i64>,
 }
 
 /// `POST /admin/provider-credentials/batch`(WO-118 令④):管理端凭证批量启停/删除
@@ -1585,12 +1632,24 @@ async fn admin_update_credential(
         ));
     }
     let visibility = validate_visibility(body.visibility.as_deref())?;
-    if body.is_active.is_none() && label.is_none() && secret.is_none() && visibility.is_none() {
+    if body.weight.is_some_and(|w| w < 0) {
+        return Err(GatewayError::bad_request("credential weight must be >= 0")
+            .with_code("invalid_credential_weight"));
+    }
+    let has_scheduling =
+        body.priority.is_some() || body.weight.is_some() || body.position.is_some();
+    if body.is_active.is_none()
+        && label.is_none()
+        && secret.is_none()
+        && visibility.is_none()
+        && !has_scheduling
+    {
         return Err(GatewayError::bad_request(
-            "nothing to update (provide is_active, label, secret or visibility)",
+            "nothing to update (provide is_active, label, secret, visibility or scheduling)",
         ));
     }
     let mut row = None;
+    let mut scheduling_result = None;
     if label.is_some() || secret.is_some() {
         let master = app.master_secret.read().clone();
         row = Some(
@@ -1659,6 +1718,38 @@ async fn admin_update_credential(
                 .ok_or_else(credential_not_found)?,
         );
     }
+    if has_scheduling {
+        let (_, channel_credential_id, _) = provider_credentials::resolve_owner(&app.pool, id)
+            .await?
+            .ok_or_else(credential_not_found)?;
+        let updated = crate::db::channel_credentials::set_scheduling(
+            &app.pool,
+            channel_credential_id,
+            crate::db::channel_credentials::CredentialScheduling {
+                priority: body.priority,
+                weight: body.weight,
+                position: body.position,
+            },
+        )
+        .await?
+        .ok_or_else(credential_not_found)?;
+        if row.is_none() {
+            return Ok(Json(json!({
+                "provider_credential": {
+                    "id": resolved.credential_uid,
+                    "label": updated.label,
+                    "is_active": updated.is_active != 0,
+                    "visibility": resolved.visibility,
+                    "validated_at": resolved.validated_at,
+                    "updated_at": resolved.updated_at,
+                    "priority": updated.priority,
+                    "weight": updated.weight,
+                    "position": updated.position,
+                }
+            })));
+        }
+        scheduling_result = Some(updated);
+    }
     let row = row.expect("at least one field present (guarded above)");
     Ok(Json(json!({
         "provider_credential": {
@@ -1668,6 +1759,9 @@ async fn admin_update_credential(
             "visibility": row.visibility,
             "validated_at": row.validated_at,
             "updated_at": row.updated_at,
+            "priority": scheduling_result.as_ref().map(|c| c.priority).unwrap_or(resolved.priority),
+            "weight": scheduling_result.as_ref().map(|c| c.weight).unwrap_or(resolved.weight),
+            "position": scheduling_result.as_ref().map(|c| c.position).unwrap_or(resolved.position),
         }
     })))
 }
@@ -1691,6 +1785,7 @@ async fn admin_validate_credential(
     validate_credential_material(&app, instance_id, channel_credential_id).await?;
     provider_credentials::mark_validated(&app.pool, id).await?;
     let now = db::now_epoch();
+    app.invoker.reset_credential_health(channel_credential_id);
     crate::db::provider_credential_health::reset(&app.pool, channel_credential_id, now.epoch())
         .await?;
     Ok(Json(json!({ "valid": true, "validated_at": now })))
@@ -1710,6 +1805,7 @@ async fn admin_reset_credential_health(
     let (_, channel_credential_id, _) = provider_credentials::resolve_owner(&app.pool, resolved.id)
         .await?
         .ok_or_else(credential_not_found)?;
+    app.invoker.reset_credential_health(channel_credential_id);
     crate::db::provider_credential_health::reset(
         &app.pool,
         channel_credential_id,

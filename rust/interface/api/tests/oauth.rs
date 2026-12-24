@@ -409,6 +409,58 @@ async fn oauth_start_returns_authorize_url_and_state_cookie() {
     assert_eq!(body["error"]["code"], json!("oauth_provider_unconfigured"));
 }
 
+/// OGANESSON_V1 T2.3(要求 5):前后端分域部署下三方 cookie 不可依赖 ——
+/// start 响应把 state 直接交给前端(浏览器 nonce),回调**无 cookie** 仍完成;
+/// 未知 state 依旧 401(服务端行 = 单次消费 + TTL + provider 绑定)。
+#[tokio::test]
+async fn oauth_callback_accepts_browser_nonce_without_cookie() {
+    let (state, _pool, _dir, mock, _, _) = app_with_mock().await;
+    let (status, body, _cookies) = req(
+        &state,
+        "POST",
+        "/api/v1/auth/oauth/mock/start",
+        None,
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let nonce = body["state"]
+        .as_str()
+        .expect("redirect start must return the browser nonce")
+        .to_string();
+    assert_eq!(
+        Some(nonce.clone()),
+        state_nonce_from_url(body["authorize_url"].as_str().unwrap()),
+        "响应 state 与授权 URL 内嵌同源"
+    );
+
+    mock.set_profile(88, "cookie-less", None);
+    let (status, body, _) = req(
+        &state,
+        "POST",
+        "/api/v1/auth/oauth/mock/callback",
+        None,
+        &[],
+        Some(json!({ "code": "c-nocookie", "state": nonce })),
+    )
+    .await;
+    assert_eq!(status, 200, "无 cookie 的浏览器 nonce 回调必须成功: {body}");
+
+    // 未知 state(前端未发起)→ 401
+    let (status, body, _) = req(
+        &state,
+        "POST",
+        "/api/v1/auth/oauth/mock/callback",
+        None,
+        &[],
+        Some(json!({ "code": "c-bogus", "state": "deadbeef" })),
+    )
+    .await;
+    assert_eq!(status, 401);
+    assert_eq!(body["error"]["code"], json!("oauth_state_invalid"));
+}
+
 #[tokio::test]
 async fn oauth_state_cookie_binds_provider() {
     // AURORA_V1:state cookie = `{provider}:{nonce}` —— 回调 path provider 与

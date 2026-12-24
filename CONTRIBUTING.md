@@ -16,7 +16,7 @@ Prerequisites:
 > `webui/dist` exists. Always build the frontend first on a fresh clone:
 
 ```bash
-cd webui && npm ci && npm run build && cd ..
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 ```
 
 ### Sibling repository
@@ -42,7 +42,7 @@ under `rust/drivers/vendors/`; other public vendors live in `hermes-driver`.
 All of the following must pass before a PR can be merged (CI enforces them):
 
 ```bash
-cd webui && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build && cd ..
+(cd ../hermes-web && npm run check && npm run build && npm run check:dist)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace -j 2
@@ -51,8 +51,6 @@ node scripts/validation/doc_refs.mjs .
 node scripts/validation/public_hygiene.mjs . --brand --baseline --forbidden
 node scripts/validation/driver_set.mjs .
 node scripts/validation/modelvendor_parity.mjs
-node scripts/validation/icon_contrast.mjs .
-node scripts/validation/secret_input_single_eye.mjs .
 node tools/boundary/check.mjs
 ```
 
@@ -67,8 +65,19 @@ node tools/boundary/check.mjs
 4. Write clear commit messages (imperative mood, e.g. `fix: guard empty route
    list in invoker`).
 5. Fill out the pull request template and link related issues.
-6. `dev` is merged to `main` only after its CI run is green, and the merge
-   raises the workspace version.
+6. `dev` is merged to `main` only after its CI run is green, and only when the
+   repository owner asks for the merge.
+
+## Commit identity and versions
+
+- Every commit must be authored and committed by the owner (`lioisme`). Do not
+  pass `-c user.name`, `--author` or `GIT_AUTHOR_*`/`GIT_COMMITTER_*`
+  overrides; a `commit-msg` hook and a CI job reject other identities. Enable
+  the hook once per clone with `git config core.hooksPath .githooks`.
+- `[workspace.package].version` is the latest released version. It changes
+  only in a release commit the owner asked for (`chore(release): vX.Y.Z`);
+  the owner then pushes the `vX.Y.Z` tag. Never bump the version to make a
+  check pass.
 
 ## Reporting bugs
 

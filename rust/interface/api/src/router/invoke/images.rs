@@ -230,12 +230,11 @@ impl ModelInvoker {
         let mut capacity_changed = self.inflight.capacity.subscribe_availability();
         let mut capacity_waiter = None;
         // PRASEODYMIUM_V1 D1:images 链同 chat —— 注册表判定单点。
-        let route_kind_img = self.resolve_route_kind(&vm).await;
+        let route_kind_img = self.resolve_route_kind(&vm);
         let order = self.order_routable_by_kind(
             &route_kind_img,
             vm.id,
             &routes.iter().map(route_leg_of).collect::<Vec<_>>(),
-            &vm.price_book(),
             &targets,
             Some(user_id),
         );
@@ -417,26 +416,15 @@ impl ModelInvoker {
                     // (`ImagesGenerationRequest` 不含该字段)⇒ 驱动的协议收敛对本链
                     // 结构性不适用,故此处不发射收敛事件(不写噪声)。
                     let start = Instant::now();
-                    self.ensure_balance_gate(
-                        user_id,
+                    self.begin_attempt(
                         request_id,
+                        user_id,
                         Some(hold_hint),
                         &vm,
-                        who.producer_user_id.as_deref(),
+                        &who,
                         &mut balance_gate_done,
                     )
                     .await?;
-                    // MOSCOVIUM_V1 D1:尝试开站(请求中;当前上游身份挂呈现位)。
-                    // WO-150 T1(业主令②③):冻结随腿落位(own 腿免冻)。
-                    self.attempt_hold(
-                        user_id,
-                        request_id,
-                        who.producer_user_id.as_deref(),
-                        Some(hold_hint),
-                        &vm,
-                    )
-                    .await?;
-                    self.live_attempt_begin(request_id, who.clone()).await?;
                     match driver
                         .generate_images(
                             &attempt.credential,
@@ -610,6 +598,7 @@ impl ModelInvoker {
                                     // MOSCOVIUM_V1 D2(令①):撮合轨迹随行(收站取回)。
                                     video_task: None,
                                     matches: live_trail,
+                                    upstream_path: None,
                                     created_at: hermes_core_primitives::time::now_epoch(),
                                 })
                                 .await
@@ -722,7 +711,8 @@ impl ModelInvoker {
                                     rule_id: rule_hit_img,
                                     detail: Some(win.to_string()),
                                     elapsed_ms: Some(start.elapsed().as_millis() as i64),
-                                });
+                                })
+                                .await;
                             }
                             last_leg = Some(leg);
                             last_err = Some(ge);

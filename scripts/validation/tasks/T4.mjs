@@ -1030,11 +1030,21 @@ export async function run(ctx) {
     ok(after >= before, `日志行数不减: ${before} → ${after}`);
   });
 
-  await t.case('VM-18', '退役 routing_strategy 携带即忽略(策略走 routing_policy_id)', async () => {
-    // routing_strategy 已物理退役;策略单源 = routing_policy_id(见 set_vm_routing_policy)。
+  await t.case('VM-18', '退役 routing_strategy 携带即忽略;策略单源 = routing_policy 列', async () => {
+    // routing_strategy 已物理退役;策略是平台模型行上的 routing_policy 列
+    // (OGANESSON_V1 T3.1:两值闭集 ordered|weighted,缺省 ordered)。
     const r = await mkVm('t4-vm18', { rest: { routing_strategy: 'bogus' } });
     status(r, 201, `退役键忽略: ${r.text?.slice(0, 150)}`);
-    ok(!('routing_strategy' in (ent(r, 'virtual_model') ?? {})), '出参零 routing_strategy 键');
+    const vm = ent(r, 'virtual_model');
+    ok(!('routing_strategy' in (vm ?? {})), '出参零 routing_strategy 键');
+    eq(vm.routing_policy, 'ordered', '缺省 ordered 随行回显');
+
+    const w = await mkVm('t4-vm18w', { rest: { routing_policy: 'weighted' } });
+    status(w, 201, `策略落列: ${w.text?.slice(0, 150)}`);
+    eq(ent(w, 'virtual_model').routing_policy, 'weighted', 'routing_policy 写入即回读');
+    const bad = await mkVm('t4-vm18bad', { rest: { routing_policy: 'priority_weight' } });
+    eq(bad.status, 400, '退役策略词表拒绝(不再归并)');
+    eq(bad.json?.error?.code, 'invalid_policy_kind', '错误码 invalid_policy_kind');
   });
 
   await t.case('VM-19', '三价单轨:退役倍率键被忽略,写出参三价恒等回读', async () => {

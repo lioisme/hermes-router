@@ -205,31 +205,6 @@ async fn harness() -> Harness {
         .unwrap();
     }
     let mailer = Arc::new(CapturingMailer::default());
-    // TUNGSTEN_V1 D17:主密钥句柄(outbox 载荷密封)+ 测试投递 worker
-    // (100ms 节奏;生产 5s 在 bootstrap)—— 断言轮询(SentCode 10ms sleep)
-    // 与投递节奏解耦
-    let master_key = std::sync::Arc::new(parking_lot::RwLock::new("ab".repeat(32)));
-    {
-        let pool = pool.clone();
-        let mailer = mailer.clone() as Arc<dyn Mailer>;
-        let master_key = master_key.clone();
-        tokio::spawn(async move {
-            let mut t = tokio::time::interval(std::time::Duration::from_millis(100));
-            t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            loop {
-                t.tick().await;
-                let key = master_key.read().clone();
-                let _ = hermes_router_account::mail_outbox::deliver_due(
-                    &pool,
-                    mailer.as_ref(),
-                    &key,
-                    hermes_core_primitives::time::now_epoch(),
-                    20,
-                )
-                .await;
-            }
-        });
-    }
     let jwt = JwtService::new(
         "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
         None,
@@ -263,6 +238,7 @@ async fn harness() -> Harness {
                 // 无对外基址 = 不发 redirect_uri)
                 auth_rate: hermes_core_primitives::ratelimit::RateLimiter::new(),
                 public_base_url: None,
+                console_base_url: None,
                 master_key: std::sync::Arc::new(parking_lot::RwLock::new(zeroize::Zeroizing::new(
                     "ab".repeat(32),
                 ))),
@@ -290,6 +266,7 @@ async fn harness() -> Harness {
             // 无对外基址 = 不发 redirect_uri)
             auth_rate: hermes_core_primitives::ratelimit::RateLimiter::new(),
             public_base_url: None,
+            console_base_url: None,
             master_key: std::sync::Arc::new(parking_lot::RwLock::new(zeroize::Zeroizing::new(
                 "ab".repeat(32),
             ))),

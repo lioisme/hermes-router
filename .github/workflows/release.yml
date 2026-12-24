@@ -35,29 +35,36 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: hermes-router/webui/package-lock.json
+          cache-dependency-path: hermes-web/package-lock.json
 
       - name: npm ci
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       - name: npm run build
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run build
 
       # UNQUADUNIUM_V1 令①:静态公开页预渲染(见 scripts/webui_prerender.mjs 的范围纪律)
       - name: install chromium (prerender)
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx playwright install chromium
 
       - name: prerender public pages
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run prerender
+
+      - name: sync web dist into the embed dir
+        working-directory: hermes-router
+        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
 
       - uses: actions/upload-artifact@v4
         with:
@@ -129,15 +136,13 @@ jobs:
         with:
           targets: ${{ matrix.rust_target }}
 
-      - name: Install cross toolchain (Linux cross targets)
+      - name: Install zig + cargo-zigbuild (Linux cross targets)
         if: startsWith(matrix.os, 'ubuntu') && !contains(matrix.target, 'android')
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
-
-      - name: Install zig (C cross compiler for bundled sqlite)
-        if: startsWith(matrix.os, 'ubuntu') && !contains(matrix.target, 'android')
-        run: pip install ziglang
+        run: |
+          pip install ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > /usr/local/bin/zig
+          chmod +x /usr/local/bin/zig
+          cargo install cargo-zigbuild --locked
 
       - name: Install Android NDK toolchain
         if: contains(matrix.target, 'android')
@@ -411,7 +416,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             --title "Library Kit $GITHUB_REF_NAME" \
-            --notes "Source bundle of the checked-out Hermes Router and Hermes Core commits (SHAs in MANIFEST.txt). Extract together to preserve sibling path dependencies and build guards. Build hermes-router/webui with npm ci && npm run build before cargo; generated assets and secrets are excluded. This is source, not crates.io packages." \
+            --notes "Source bundle of the checked-out Hermes Router, Hermes Core and Hermes Driver commits (SHAs in MANIFEST.txt). Extract together to preserve sibling path dependencies and build guards. Check out the paired hermes-web repository at the revision in .github/hermes-web-revision, build it with npm ci && npm run build, and run node scripts/webui_sync.mjs --from ../hermes-web/dist before cargo; generated assets and secrets are excluded. This is source, not crates.io packages." \
             pack/*.tar.gz pack/sha256sums.txt
 
   release:

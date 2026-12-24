@@ -9,7 +9,7 @@ Never deleted by maintenance:
 
 - users, OAuth identities, invite relations, API keys
 - credentials, channels, provider instances, model catalog
-- wallets, ledger accounts/balances, top-ups, withdrawals, disputes
+- wallets, wallet transactions, top-ups, withdrawals, disputes
 - system settings and announcements that have not expired
 
 Back these up with the database and the master key. They are state, not cache.
@@ -25,35 +25,28 @@ when no row exists):
 | Table | Setting key | Default hot rows | On pass |
 |---|---|---:|---|
 | `call_logs` + `call_matches` | `archive_call_logs_rows` | 1,000,000 | export, verify, delete |
-| `settlement_outbox` (terminal rows) | `archive_outbox_rows` | 100,000 | export, verify, delete |
 | `quota_card_usage` | `archive_quota_usage_rows` | 500,000 | export, verify, delete |
 | `wallet_transactions` | `archive_wallet_tx_rows` | 1,000,000 | export + watermark only |
-| `ledger_entries` | `archive_ledger_rows` | 2,000,000 | export + watermark only |
 
 Shared knobs: `archive_low_water_pct` (default 50, 10–90) and
 `archive_batch_rows` (default 100,000, 5,000–500,000; the environment override
-is clamped to 10,000–500,000). `wallet_transactions`
-and the ledger are append-only at the database boundary (`wallet_tx_no_delete`
-applies while the user row exists, `trg_ledger_*_no_delete` always) — they are
-cold-backed up, never deleted from the hot database.
+is clamped to 10,000–500,000). - `wallet_transactions` is append-only at the database boundary
+  (`wallet_tx_no_delete` applies while the user row exists); it is cold-backed
+  up, never deleted from the hot database.
 
 | Variable | Default | Range |
 |---|---:|---:|
 | `HERMES_ROUTER_ARCHIVE_CALL_LOGS_ROWS` | 1,000,000 | 100,000–20,000,000 |
-| `HERMES_ROUTER_ARCHIVE_OUTBOX_ROWS` | 100,000 | 10,000–20,000,000 |
 | `HERMES_ROUTER_ARCHIVE_QUOTA_USAGE_ROWS` | 500,000 | 10,000–20,000,000 |
 | `HERMES_ROUTER_ARCHIVE_WALLET_TX_ROWS` | 1,000,000 | 10,000–20,000,000 |
-| `HERMES_ROUTER_ARCHIVE_LEDGER_ROWS` | 2,000,000 | 10,000–20,000,000 |
 | `HERMES_ROUTER_ARCHIVE_LOW_WATER_PCT` | 50 | 10–90 |
 | `HERMES_ROUTER_ARCHIVE_BATCH_ROWS` | 100,000 | 10,000–500,000 |
 
-When the **pending row count** (eligible rows for deletable tables; rows above
-the archive watermark for export-only tables) exceeds the budget, the oldest
-rows are exported and — for deletable tables — deleted until the low-water
-mark. The trigger is a row count, never `COUNT(*) - max_id`. Each pass handles
-at most one batch; a large backlog drains over several hourly passes. Both the
-automatic worker and `POST /admin/archive/run` read the same `system_settings`
-values; the environment variables only seed a missing row.
+When the **pending row count** exceeds the budget, the oldest rows are exported
+and deleted until the low-water mark. Each pass handles at most one batch and
+is triggered explicitly via `POST /admin/archive/run` or the CLI; there is no
+in-process hourly worker. The same `system_settings` values are used by both
+the engine and the admin view.
 
 Cold files are streamed NDJSON (`*.ndjson.gz`, one JSON object per line) under
 `HERMES_ROUTER_ARCHIVE_DIR` (default `<database dir>/archive/<table>/`).
@@ -87,8 +80,8 @@ regenerable from the hot database — back them up with the database.
 
 ## 3. TTL-released
 
-The hourly `data_retention` task deletes rows older than a configurable window.
-Each variable is clamped; the default is shown.
+Retention is an explicit maintenance operation; it deletes rows older than a
+configurable window. Each variable is clamped; the default is shown.
 
 | Variable | Default | Range | Data |
 |---|---:|---:|---|
@@ -102,7 +95,6 @@ Each variable is clamped; the default is shown.
 | `HERMES_ROUTER_RETENTION_INVITE_CODES_DAYS` | 90 | 7–730 | expired invite codes |
 | `HERMES_ROUTER_RETENTION_QUOTA_CARDS_DAYS` | 30 | 7–365 | expired quota cards (usage cascades) |
 | `HERMES_ROUTER_RETENTION_VIDEO_TASKS_DAYS` | 30 | 7–365 | expired video tasks |
-| `HERMES_ROUTER_RETENTION_WALLET_HOLDS_DAYS` | 30 | 7–365 | settled/expired holds |
 | `HERMES_ROUTER_RETENTION_PAYMENT_ATTEMPTS_DAYS` | 30 | 7–365 | payment callback attempts |
 
 Deletion is batched (50,000 rows) so the single SQLite writer is not held for

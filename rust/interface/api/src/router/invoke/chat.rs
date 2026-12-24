@@ -152,15 +152,14 @@ impl ModelInvoker {
                 let sent = traffic.sent.clone();
                 let settled = teardown.settled.clone();
                 tokio::spawn(async move {
-                    let _teardown = teardown;
+                    let mut teardown = teardown;
                     loop {
                         // 断开即时感知(接收端 drop ⇒ closed() 就绪);终止符已见后
                         // 该分支被预条件解除 —— 流尾 finalize 必须跑完,不得中断。
                         let item = tokio::select! {
                             item = body.next() => item,
                             _ = tx.closed(), if !terminal_seen.load(Ordering::Acquire) => {
-                                // 客户端已断开:内层流与上游连接随 body 释放;
-                                // teardown Drop 落断连估算 + Cancel 兜底。
+                                teardown.finish_disconnect().await;
                                 return;
                             }
                         };
@@ -172,6 +171,7 @@ impl ModelInvoker {
                         // 接收端已消失:终止符已见 ⇒ 弃帧驱干至流尾(finalize 必达);
                         // 否则真断连 ⇒ 终止(上游连接随 body 释放)。
                         if tx.send(item).await.is_err() && !terminal_seen.load(Ordering::Acquire) {
+                            teardown.finish_disconnect().await;
                             return;
                         }
                     }
@@ -342,12 +342,11 @@ impl ModelInvoker {
         let mut capacity_waiter = None;
         // PRASEODYMIUM_V1 D1:路由策略序 = 注册表判定单点(旋转态族经注册表实现,
         // D12 等值锚;UNQUADPENTIUM_V1 令⑪:旧列回落路径随开关退役)。
-        let route_kind = self.resolve_route_kind(&vm).await;
+        let route_kind = self.resolve_route_kind(&vm);
         let order = self.order_routable_by_kind(
             &route_kind,
             vm.id,
             &routes.iter().map(route_leg_of).collect::<Vec<_>>(),
-            &vm.price_book(),
             &targets,
             Some(user_id),
         );
@@ -631,7 +630,8 @@ impl ModelInvoker {
                             rule_id: None,
                             detail: Some(format!("max_tokens {converged}")),
                             elapsed_ms: None,
-                        });
+                        })
+                        .await;
                     }
 
                     if request.stream {
@@ -641,26 +641,15 @@ impl ModelInvoker {
                         // 100% 为正)。ttft 与 latency 自此共用本锚;失败腿以 elapsed 落
                         // attempt_ms(D3:失败行 latency_ms = 该次尝试实测耗时)。
                         let upstream_started = Instant::now();
-                        self.ensure_balance_gate(
-                            user_id,
+                        self.begin_attempt(
                             request_id,
+                            user_id,
                             request.max_tokens,
                             &vm,
-                            who.producer_user_id.as_deref(),
+                            &who,
                             &mut balance_gate_done,
                         )
                         .await?;
-                        // MOSCOVIUM_V1 D1:尝试开站(请求中;当前上游身份挂呈现位)。
-                        // WO-150 T1(业主令②③):冻结随腿落位(own 腿免冻)。
-                        self.attempt_hold(
-                            user_id,
-                            request_id,
-                            who.producer_user_id.as_deref(),
-                            request.max_tokens,
-                            &vm,
-                        )
-                        .await?;
-                        self.live_attempt_begin(request_id, who.clone()).await?;
                         let idle_for_prime = self.stream_idle_timeout().await;
                         // WO-150 T3(业主令⑤):prime(**首语义输出前缓冲**)从
                         // 「响应头发出前」移入流体内 —— 旧形在 prime 期间客户端
@@ -860,7 +849,8 @@ impl ModelInvoker {
                                         elapsed_ms: Some(
                                             upstream_started.elapsed().as_millis() as i64
                                         ),
-                                    });
+                                    })
+                                    .await;
                                 }
                                 last_leg = Some(leg);
                                 last_err = Some(ge);
@@ -870,26 +860,15 @@ impl ModelInvoker {
                     }
 
                     let start = Instant::now();
-                    self.ensure_balance_gate(
-                        user_id,
+                    self.begin_attempt(
                         request_id,
+                        user_id,
                         request.max_tokens,
                         &vm,
-                        who.producer_user_id.as_deref(),
+                        &who,
                         &mut balance_gate_done,
                     )
                     .await?;
-                    // MOSCOVIUM_V1 D1:尝试开站(请求中;当前上游身份挂呈现位)。
-                    // WO-150 T1(业主令②③):冻结随腿落位(own 腿免冻)。
-                    self.attempt_hold(
-                        user_id,
-                        request_id,
-                        who.producer_user_id.as_deref(),
-                        request.max_tokens,
-                        &vm,
-                    )
-                    .await?;
-                    self.live_attempt_begin(request_id, who.clone()).await?;
                     let result = driver
                         .invoke(
                             &attempt.credential,
@@ -1106,7 +1085,8 @@ impl ModelInvoker {
                                     rule_id: rule_hit,
                                     detail: Some(win.to_string()),
                                     elapsed_ms: Some(start.elapsed().as_millis() as i64),
-                                });
+                                })
+                                .await;
                             }
                             // PRASEODYMIUM_V1 D4(ADR-P5):同腿瞬态重试 —— 瞬态类
                             // (Transport/Parse)在预算内原 Key 原接入点重打一次(AC-RG7);
@@ -1141,28 +1121,18 @@ impl ModelInvoker {
                                     rule_id: rule_hit,
                                     detail: Some("transient same-leg retry".into()),
                                     elapsed_ms: Some(start.elapsed().as_millis() as i64),
-                                });
+                                })
+                                .await;
                                 let start_retry = Instant::now();
-                                self.ensure_balance_gate(
-                                    user_id,
+                                self.begin_attempt(
                                     request_id,
+                                    user_id,
                                     request.max_tokens,
                                     &vm,
-                                    who.producer_user_id.as_deref(),
+                                    &who,
                                     &mut balance_gate_done,
                                 )
                                 .await?;
-                                // MOSCOVIUM_V1 D1:同腿重试 = 又一次上游尝试(请求中)。
-                                // WO-150 T1(业主令②③):冻结随腿落位(own 腿免冻;同请求幂等)。
-                                self.attempt_hold(
-                                    user_id,
-                                    request_id,
-                                    who.producer_user_id.as_deref(),
-                                    request.max_tokens,
-                                    &vm,
-                                )
-                                .await?;
-                                self.live_attempt_begin(request_id, who.clone()).await?;
                                 let result = driver
                                     .invoke(
                                         &attempt.credential,
@@ -1866,6 +1836,7 @@ impl ModelInvoker {
                     upstream_request_id: stream_rid.clone(),
                     // SELENIUM_V1 D5(V177):流式行三伴随(流恒 true)。
                     request_path: facts.path.to_string(),
+                    upstream_path: None,
                     stream: Some(1),
                     reasoning_effort: facts.reasoning_effort.clone(),
                     client_ip: client_ip.clone(),
@@ -1915,36 +1886,52 @@ pub(crate) struct StreamTeardown {
     pub(crate) owner: Option<RequestGuard>,
 }
 
-impl Drop for StreamTeardown {
-    fn drop(&mut self) {
-        if !self.settled.load(Ordering::Acquire) {
-            // 空 usage 槽(0/0)不代表已交付事实，继续走字节估算。
-            let actual = self
-                .usage
-                .take()
-                .filter(|u| u.prompt_tokens > 0 || u.completion_tokens > 0);
-            let delivered = if let Some(usage) = actual {
-                DeliveredUsage {
-                    prompt: i64::from(usage.prompt_tokens),
-                    completion: i64::from(usage.completion_tokens),
-                    estimated: usage.estimated,
-                }
-            } else {
-                let chars = self.sent.load(Ordering::Relaxed) as usize;
-                let completion = i64::from(hermes_core_drivers::wire::estimated_completion_tokens(
-                    chars,
-                ));
-                DeliveredUsage {
-                    prompt: self.prompt_estimate,
-                    completion,
-                    estimated: true,
-                }
-            };
-            if delivered.is_billable() {
-                self.reporter.cancel_with_usage(&self.request_id, delivered);
+impl StreamTeardown {
+    fn take_delivered(&mut self) -> DeliveredUsage {
+        let actual = self
+            .usage
+            .take()
+            .filter(|u| u.prompt_tokens > 0 || u.completion_tokens > 0);
+        if let Some(usage) = actual {
+            DeliveredUsage {
+                prompt: i64::from(usage.prompt_tokens),
+                completion: i64::from(usage.completion_tokens),
+                estimated: usage.estimated,
+            }
+        } else {
+            let chars = self.sent.load(Ordering::Relaxed) as usize;
+            let completion = i64::from(hermes_core_drivers::wire::estimated_completion_tokens(
+                chars,
+            ));
+            DeliveredUsage {
+                prompt: self.prompt_estimate,
+                completion,
+                estimated: true,
             }
         }
-        // 裸 Cancel 兜底(预留许可,保证终态);计费行若先落,此处幂等零作用。
+    }
+
+    async fn finish_disconnect(&mut self) {
+        if self.settled.load(Ordering::Acquire) {
+            return;
+        }
+        let delivered = self.take_delivered();
+        if delivered.is_billable() {
+            if let Err(e) = self
+                .reporter
+                .finalize_disconnect(&self.request_id, delivered)
+                .await
+            {
+                tracing::warn!(request_id = %self.request_id, error = %e, "disconnect billing failed");
+            }
+        }
+        self.settled.store(true, Ordering::Release);
+    }
+}
+
+impl Drop for StreamTeardown {
+    fn drop(&mut self) {
+        let _ = self.take_delivered();
         drop(self.owner.take());
     }
 }

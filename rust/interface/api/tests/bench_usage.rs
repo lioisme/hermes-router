@@ -155,9 +155,6 @@ async fn apogee_usage_perf_budget() {
     );
     // UNPENTENNIUM D5:播种后 rebuild 一次(识别维归一 = Rust 侧,与 v8→v9
     // 迁移后人工 rebuild 同律;CTE 直插旁路了写路径归一,dim 表须由此填充)。
-    hermes_router_usage_sqlite::call_logs::rebuild_rollup(&pool)
-        .await
-        .unwrap();
 
     // ── V5 恒等:rollup 与明细两轨在播种后必须逐指标相等 ──────────────────
     let (detail_calls, detail_cost): (i64, i64) =

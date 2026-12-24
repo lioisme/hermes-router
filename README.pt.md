@@ -7,7 +7,7 @@
 **Um gateway de IA multi-fornecedor, compatível com OpenAI e auto-alojado — um único binário Rust.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.3-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.4-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -60,18 +60,22 @@ incorporada.
   adaptadores de protocolo de entrada: OpenAI Chat Completions, OpenAI
   Responses, Anthropic Messages e Gemini. O driver `custom` liga qualquer outro
   endpoint compatível com OpenAI ou Anthropic/Gemini. O bundle público
-  `hermes-driver` acrescenta 18 drivers de fornecedores (AgentRouter, Agnes,
-  AMD, B.AI, Index-Translate, Cloudflare Workers AI, Flovia, MiniMax,
+  `hermes-driver` acrescenta 17 drivers de fornecedores (AgentRouter, Agnes,
+  AMD, B.AI, Index-Translate, Cloudflare Workers AI, MiniMax,
   ModelScope, Moonshot, MOSS, NVIDIA NIM, Ollama, OpenCode, OpenRouter,
   SenseNova, Xiaomi e Z.AI), pelo que um único binário serve todos.
 - **Modelos e encaminhamento** — modelos de plataforma encaminham para modelos
-  upstream entre fornecedores; estratégias: `priority_weight`,
-  `weighted_round_robin`, `failover`, `random`, `least_inflight`, `least_cost`;
-  failover por endpoint com rotação de chaves no processo.
-- **Saúde das credenciais** — credenciais e rotas partilham quatro estados
-  (`active`, `cooling`, `open`, `retired`) que sobrevivem a reinícios; cooling e
-  open recuperam automaticamente por TTL, retired nunca; cada chamada bem
-  sucedida é também uma verificação de saúde.
+  upstream entre fornecedores com duas políticas de encaminhamento (`ordered`,
+  `weighted`); cada fornecedor escolhe uma política de credenciais (`rotate`,
+  `ordered`, `weighted`) com agendamento por prioridade, peso e posição.
+- **Proxy de saída do fornecedor** — saída HTTP/SOCKS5 por instância, ou um link
+  `vless://` terminado por uma ponte SOCKS5 loopback em processo (REALITY e
+  Vision suportados); selado em repouso e mostrado apenas como dica mascarada.
+- **Failover por pedido** — uma tentativa falhada avança para o próximo
+  candidato no mesmo pedido quando a responsabilidade da falha o permite; as
+  falhas classificadas alimentam estado de cooldown local ao processo e limitado
+  (limpo no reinício e reiniciável por administrador). A disponibilidade
+  durável é controlada pelo interruptor de ativação da credencial.
 - **Chaves API por utilizador** — chaves `sk-…` com ativar/desativar/apagar,
   revelação self-service e limite configurável de chaves.
 - **Análise de utilização e faturação** — registos de chamadas, resumos, relatórios
@@ -80,9 +84,10 @@ incorporada.
 - **Economia de carteira** — saldo em micro-USD, carregamentos através de
   fornecedores de pagamento, códigos de presente, levantamentos, convites e
   atividades de recompensa.
-- **Autenticação sem estado** — tokens JWT de acesso + refresh; sem armazenamento
-  de sessões no servidor; o logout forçado incrementa `token_version` (todas as
-  sessões são revogadas).
+- **Autenticação sem estado** — tokens JWT de acesso + refresh validados contra a
+  base de dados em cada pedido, sem cache entre pedidos; as sessões são linhas
+  revogáveis e o logout forçado incrementa `token_version` (todas as sessões são
+  revogadas).
 - **Consola web** — Vue 3 + shadcn-vue, claro/escuro, cinco idiomas, incorporada no
   binário. As áreas de administração cobrem fornecedores, modelos, encaminhamento,
   utilização, pagamentos, correio, anúncios, OAuth e regras de identificação.
@@ -92,13 +97,17 @@ incorporada.
 ### Docker (recomendado)
 
 ```bash
+docker volume create hermes-router-data
+# Criação única da base de dados (o servidor nunca migra em tempo de execução):
+docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
   -p 2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
-Não são necessárias variáveis de ambiente: a base de dados, a chave mestra e a
-chave JWT são criadas no primeiro arranque dentro do volume de dados.
+Não são necessárias variáveis de ambiente. A chave mestra e a chave JWT são
+geradas automaticamente dentro do volume de dados; a base de dados tem de ser
+criada uma vez com o comando `migrate` antes do primeiro arranque.
 Multi-arquitetura: `linux/amd64` e `linux/arm64`.
 
 ### Binários de lançamento
@@ -131,17 +140,19 @@ fim do registo.
 > Compile o frontend **antes** de qualquer comando Cargo: a consola é incorporada
 > em tempo de compilação e a compilação falha sem ela.
 >
-> Mantenha `hermes-router`, `hermes-core` e `hermes-driver` como diretórios
-> irmãos. As revisões estão fixadas em `.github/`.
+> Mantenha `hermes-router`, `hermes-core`, `hermes-driver` e `hermes-web` como
+> diretórios irmãos. As revisões estão fixadas em `.github/`.
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
 git clone https://github.com/lioisme/hermes-driver.git hermes-driver
+git clone https://github.com/lioisme/hermes-web.git hermes-web
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
 git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
-cd webui && npm ci && npm run build && cd ..
+git -C ../hermes-web checkout --detach "$(tr -d '\r\n' < .github/hermes-web-revision)"
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 cargo build --release -p hermes-router-server
 # binário: target/release/hermes-router
 ```
@@ -149,13 +160,15 @@ cargo build --release -p hermes-router-server
 ## Início rápido
 
 ```bash
-./hermes-router            # http://127.0.0.1:2017
+./hermes-router migrate --db hermes-router.db   # criação única da base de dados
+./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
 ```
 
-Num diretório de dados vazio, o gateway cria e inicializa a base de dados. Registe
-a primeira conta no browser — o primeiro utilizador registado torna-se
-administrador. Tudo o resto (portas, chaves, sessões) tem valores predefinidos
-funcionais; consulte `.env.example` apenas quando precisar de os substituir.
+O servidor nunca cria nem migra a base de dados em tempo de execução; execute
+`migrate` uma vez (e após atualizações de esquema). Registe a primeira conta no
+browser — o primeiro utilizador registado torna-se administrador. Tudo o resto
+(portas, chaves, sessões) tem valores predefinidos funcionais; consulte
+`.env.example` apenas quando precisar de os substituir.
 
 Depois abra a consola e crie um **fornecedor** (driver + base URL + chave), um
 **modelo upstream**, um **modelo de plataforma** com preços, e credite a conta
@@ -186,9 +199,10 @@ referência completa.
 
 | Repositório | Papel |
 |---|---|
-| [hermes-router](https://github.com/lioisme/hermes-router) | Anfitrião do gateway: domínios de aplicação, API, WebUI, implantação. |
+| [hermes-router](https://github.com/lioisme/hermes-router) | Anfitrião do gateway: domínios de aplicação, API, incorporação da consola, implantação. |
 | [hermes-core](https://github.com/lioisme/hermes-core) | Infraestrutura Rust reutilizável: encaminhamento, preços, utilização, adaptadores de protocolo e contratos de drivers. |
 | [hermes-driver](https://github.com/lioisme/hermes-driver) | Drivers públicos de provedores: integrações de fornecedores em um único bundle. |
+| [hermes-web](https://github.com/lioisme/hermes-web) | Consola web: aplicação Vue 3 incorporada pelo gateway ou alojada estaticamente. |
 
 ## Documentação
 
@@ -199,7 +213,7 @@ referência completa.
 - [Marketing](docs/MARKETING.md) · [Dados](docs/DATA.md)
 - [Credenciais](docs/CREDENTIALS.md) · [Protocolos](docs/PROTOCOLS.md)
 - [Operações](docs/OPERATIONS.md) · [Desenvolvimento](docs/DEVELOPMENT.md)
-- [WebUI](docs/WEBUI.md) · [Design](docs/DESIGN.md) · [Terminologia](docs/TERMS.md)
+- [Consola web](https://github.com/lioisme/hermes-web) · [Terminologia](docs/TERMS.md)
 - [Registo de alterações](CHANGELOG.md) · [Contribuir](CONTRIBUTING.md) · [Política de segurança](SECURITY.md)
 
 ## Comunidade

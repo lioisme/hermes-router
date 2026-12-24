@@ -36,7 +36,7 @@ git clone https://github.com/lioisme/hermes-driver.git ../hermes-driver
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
 git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
 
-cd webui && npm ci && npm run build && cd ..
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -53,25 +53,24 @@ node scripts/validation/doc_refs.mjs .
 node scripts/validation/public_hygiene.mjs . --brand --baseline --forbidden
 node scripts/validation/driver_set.mjs .
 node scripts/validation/modelvendor_parity.mjs
-node scripts/validation/icon_contrast.mjs .
-node scripts/validation/secret_input_single_eye.mjs .
 node scripts/validation/db_write_discipline.mjs .
-node scripts/validation/section_toolbar.mjs .
-node scripts/validation/filter_row_budget.mjs .
 node scripts/validation/driver_genericity.mjs .
-node scripts/validation/skeleton_standard.mjs .
 node scripts/validation/http_responsibility_single_source.mjs .
 node scripts/validation/spelling.mjs .
 node scripts/validation/sqlite_boundary.mjs .
-node scripts/lobe_assets.mjs --check
+node scripts/i18n_error_codes.mjs .
+node scripts/validation/project_version.mjs .
+node scripts/validation/mock_sim_axes.mjs
+node scripts/release/bump_version.mjs --check
 node tools/boundary/check.mjs
 node tools/boundary/check_metadata.mjs
 ```
 
-Frontend checks:
+Frontend checks (the console lives in the sibling `hermes-web` repository; UI,
+theme, copy, SEO and chunk-budget gates run there):
 
 ```bash
-cd webui && npx vue-tsc -b --force && npm run lint && npx vitest run && npm run build && cd ..
+(cd ../hermes-web && npm run check && npm run build && npm run check:dist)
 ```
 
 A red gate is a finding, not an obstacle: identify whether it is a measurement
@@ -106,16 +105,28 @@ threshold, delete a test, or invent a baseline to make a gate green.
 
 ## Git and commits
 
-- Work on `dev` by default. `main` is the release branch and receives merges
-  from `dev` only after the `dev` CI run is fully green.
-- A merge to `main` must raise `[workspace.package].version`; `main` pushes
-  create the release tag automatically. See `docs/DEVELOPMENT.md`.
+- Commit identity is the owner's and nobody else's: `user.name` must be
+  `lioisme` and `user.email` `lioisme@users.noreply.github.com` (global Git
+  config). Never pass `-c user.name`/`-c user.email` or `--author`, never set
+  `GIT_AUTHOR_*`/`GIT_COMMITTER_*`, never write repository-level identity
+  config. If `git config user.email` is not the owner's, stop and ask.
+- Enable the hooks once per clone: `git config core.hooksPath .githooks`.
+  `.githooks/commit-msg` rejects any commit whose author or committer is not
+  the owner; the CI `identity` job rejects the same on every push.
+- Work on `dev`. `main` is the release branch; it receives merges from `dev`
+  only after the `dev` CI run is fully green and only when the owner asks for
+  the merge. Nobody commits to or pushes `main` directly.
+- `[workspace.package].version` equals the latest released version. It changes
+  only in a release commit the owner asked for, with the subject
+  `chore(release): vX.Y.Z`. Do not bump the version for any other reason.
+  The owner pushes the annotated tag `vX.Y.Z`; no workflow creates tags.
+  See `docs/DEVELOPMENT.md`.
 - Stage files by name; do not use `git add -A`.
 - Do not bypass hooks with `--no-verify`, rewrite pushed history with
   `--force`, or run `git reset --hard`.
-- Use a temporary identity for commits if the machine has no global Git
-  identity; do not write repository-level identity config.
-- Pushing and tagging are outward-facing actions; make sure they are intended.
+- Pushing and tagging are outward-facing actions: push `dev` only when the
+  task calls for it; never push `main` or a tag without the owner's explicit
+  instruction.
 
 ## Documentation map
 
@@ -135,9 +146,9 @@ threshold, delete a test, or invent a baseline to make a gate green.
 | Deployment, backup, metrics | `docs/OPERATIONS.md` |
 | Data lifecycle and archives | `docs/DATA.md` |
 | Build, tests, gates | `docs/DEVELOPMENT.md` |
-| Web console | `docs/WEBUI.md` |
-| Design tokens | `docs/DESIGN.md` |
-| Vendored UI modifications | `docs/VENDORED_UI.md` |
+| Web console | paired `hermes-web` repository (its own docs) |
+| Design tokens | paired `hermes-web` repository (its own docs) |
+| Vendored UI | paired `hermes-web` repository (its own docs) |
 | Terminology | `docs/TERMS.md` |
 
 ## Deployment

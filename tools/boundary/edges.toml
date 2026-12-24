@@ -34,7 +34,6 @@ edges = [
     # T4:SQL 执行助手住宿主 db 适配层(原 hermes-core-data 的 SQLite 面)
     "account > db",
     # PLUTONIUM_V1 D2：钱包/充值/订阅扣款与复式账本同事务
-    "commerce > ledger",
     "commerce > db",
     # BOHRIUM_V1 D9 步骤1(RT-D4 ADR-D4-1):计价单源外迁 hermes-router-pricing
     # (纯算术 crate;commerce pub use 过渡再导出)。
@@ -86,7 +85,6 @@ edges = [
     "platform > iam",
     "gateway > platform",
     # PLUTONIUM_V1 D1：网关组合根消费账本（消费者扣款/生产者结算）
-    "gateway > ledger",
     "gateway > invite",
     # WO-162:奖励域(任务证据组合 + 卡消费接入网关宿主)
     "gateway > reward",
@@ -112,7 +110,6 @@ edges = [
     "bootstrap > gateway",
     "bootstrap > account",
     # PLUTONIUM_V1 D1：启动期平台账户幂等物化
-    "bootstrap > ledger",
     # RUTHERFORDIUM D3(RT-C5):结算恒等式/应收一致性周期巡检臂(经济域只读面)
     "bootstrap > commerce",
     # 装配层消费边(NEODYMIUM_V1 批次三 re-c):J-10 TokenAccounting 回注接缝
@@ -129,7 +126,6 @@ edges = [
     "reward > ",
     # WO-165(令②⑥):营销驱动零内部依赖(事实由宿主 FactSource 注入)
     "marketing-drivers > ",
-    "ledger > ",
     "mailer > ",
     "oauth > ",
     "db > ",

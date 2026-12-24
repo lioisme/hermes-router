@@ -20,37 +20,24 @@ use axum::{
 };
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use futures::StreamExt;
+use hermes_router_db::Pool;
 use serde_json::{json, Map, Value};
-use sqlx::SqlitePool;
-use tokio::sync::mpsc;
 use tracing::warn;
 
 use crate::BusinessState;
 
-const QUEUE_DEPTH: usize = 64;
-
 #[derive(Clone)]
-pub struct Handle {
-    tx: mpsc::Sender<Capture>,
-}
+pub struct Handle(Pool);
 
 impl Handle {
-    /// 装配期调用一次:独立 writer(独立 SQLite 连接上的短事务)。
-    pub fn spawn(pool: SqlitePool) -> Self {
-        let (tx, mut rx) = mpsc::channel::<Capture>(QUEUE_DEPTH);
-        tokio::spawn(async move {
-            while let Some(c) = rx.recv().await {
-                if let Err(e) = insert(&pool, &c).await {
-                    warn!(request_id = %c.request_id, error = %e, "debug capture write failed");
-                }
-            }
-        });
-        Self { tx }
+    /// 请求内直接写；没有队列、后台 writer 或重试。
+    pub fn spawn(pool: Pool) -> Self {
+        Self(pool)
     }
 
-    fn try_send(&self, c: Capture) {
-        if self.tx.try_send(c).is_err() {
-            warn!("debug capture queue full; capture dropped");
+    async fn store(&self, c: Capture) {
+        if let Err(e) = insert(&self.0, &c).await {
+            warn!(request_id = %c.request_id, error = %e, "debug capture write failed");
         }
     }
 }
@@ -157,7 +144,7 @@ pub async fn capture_middleware(
     let retain_bytes = snap.debug_capture_total_mb.clamp(16, 4096) * 1024 * 1024;
 
     let (parts, body) = req.into_parts();
-    let bytes = match axum::body::to_bytes(body, 64 * 1024 * 1024).await {
+    let bytes = match axum::body::to_bytes(body, cap).await {
         Ok(b) => b,
         Err(_) => {
             return axum::response::Response::builder()
@@ -190,7 +177,7 @@ pub async fn capture_middleware(
             }
             let req_gz = gzip(&request_body);
             let resp_gz = gzip(&buf);
-            handle.try_send(Capture {
+            handle.store(Capture {
                 request_id,
                 created_at,
                 method,
@@ -205,13 +192,13 @@ pub async fn capture_middleware(
                 body_bytes: (req_gz.len() + resp_gz.len()) as i64,
                 retain_count,
                 retain_bytes,
-            });
+            }).await;
         }
     };
     Response::from_parts(rparts, Body::from_stream(body_stream))
 }
 
-async fn insert(pool: &SqlitePool, c: &Capture) -> Result<(), sqlx::Error> {
+async fn insert(pool: &Pool, c: &Capture) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "INSERT INTO debug_captures \
@@ -263,7 +250,7 @@ async fn insert(pool: &SqlitePool, c: &Capture) -> Result<(), sqlx::Error> {
     tx.commit().await
 }
 
-pub async fn status(pool: &SqlitePool) -> Result<(i64, i64), sqlx::Error> {
+pub async fn status(pool: &Pool) -> Result<(i64, i64), sqlx::Error> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM debug_captures")
         .fetch_one(pool)
         .await?;
@@ -291,7 +278,7 @@ type CaptureDetailRow = (
 );
 
 pub async fn list(
-    pool: &SqlitePool,
+    pool: &Pool,
     limit: i64,
     before_id: Option<i64>,
 ) -> Result<Vec<Value>, sqlx::Error> {
@@ -324,7 +311,7 @@ pub async fn list(
         .collect())
 }
 
-pub async fn detail(pool: &SqlitePool, request_id: &str) -> Result<Option<Value>, sqlx::Error> {
+pub async fn detail(pool: &Pool, request_id: &str) -> Result<Option<Value>, sqlx::Error> {
     let row: Option<CaptureDetailRow> = sqlx::query_as(
         "SELECT id, request_id, created_at, method, path, request_headers, request_body, \
                 request_truncated, upstream_status, response_headers, response_body, \
@@ -370,7 +357,7 @@ pub async fn detail(pool: &SqlitePool, request_id: &str) -> Result<Option<Value>
     ))
 }
 
-pub async fn cleanup(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
+pub async fn cleanup(pool: &Pool) -> Result<i64, sqlx::Error> {
     let n = sqlx::query("DELETE FROM debug_captures")
         .execute(pool)
         .await?
@@ -380,7 +367,7 @@ pub async fn cleanup(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
 
 /// 设置更新(4 键;校验在 handler,写后 reload 快照)。
 pub async fn write_settings(
-    pool: &SqlitePool,
+    pool: &Pool,
     enabled: Option<bool>,
     limit: Option<i64>,
     body_max_kb: Option<i64>,
@@ -432,7 +419,7 @@ pub async fn reload_snapshot(state: &BusinessState) -> Result<(), sqlx::Error> {
 mod tests {
     use super::*;
 
-    async fn memory_pool() -> SqlitePool {
+    async fn memory_pool() -> Pool {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")

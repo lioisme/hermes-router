@@ -569,8 +569,15 @@ mod tests {
             #[serde(rename = "v")]
             v: String,
         }
-        let raw = include_str!("../../../../scripts/validation/modelvendor_corpus.json");
-        let corpus: Corpus = serde_json::from_str(raw).expect("黄金语料 JSON 必须可解析");
+        // OGANESSON_V1 T2.4:语料单源 = hermes-core 夹具(同级检出);
+        // 旧形态在本仓留重复副本供 include_str! —— 两份字节不同即漂移。
+        let corpus_path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../../hermes-core/rust/foundation/ai-lexicon/tests/fixtures/modelvendor_corpus.json"
+        );
+        let raw = std::fs::read_to_string(corpus_path)
+            .unwrap_or_else(|e| panic!("read {corpus_path}: {e}"));
+        let corpus: Corpus = serde_json::from_str(&raw).expect("黄金语料 JSON 必须可解析");
         // 均匀步长抽样(首 30+ 末 10+ 中段步长 = 覆盖 cherry 域与反例集)
         let n = corpus.entries.len();
         let step = (n / 44).max(1);

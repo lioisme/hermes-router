@@ -40,6 +40,11 @@ impl axum::extract::FromRef<IamState> for hermes_router_http_auth::HttpAuth {
     }
 }
 
+/// 读取主密钥副本，锁守卫在函数内释放，避免跨 `.await` 持有。
+pub(crate) fn master_key_of(iam: &IamState) -> String {
+    iam.master_key.read().as_str().to_owned()
+}
+
 /// IAM 状态:呈现层依赖的最小闭包(不携带网关类型)。
 #[derive(Clone)]
 pub struct IamState {
@@ -65,10 +70,24 @@ pub struct IamState {
     /// (受信 XFH/Host,多线路);均无合法来源 = 不携带(GitHub 登记回调兜底,
     /// Google 等强制平台须配置)。
     pub public_base_url: Option<Arc<String>>,
+    /// OGANESSON_V1 T2.3:控制台/前端对外基址。Some → OAuth `redirect_uri` 落
+    /// 前端域(`{console}/auth?provider={id}`);None → 回落 `public_base_url`。
+    pub console_base_url: Option<Arc<String>>,
     /// TUNGSTEN_V1 D4/D2:主密钥热换持位(AppState 同一 Arc 投影)——
     /// OAuth state 行内 PKCE verifier 密封(AAD `hermes-router:oauthstate:{hash}`)。
     /// V86(到期判定单执行点)由持久化 `oauth_states` 表的行级 TTL 承担。
     pub master_key: std::sync::Arc<parking_lot::RwLock<zeroize::Zeroizing<String>>>,
+}
+
+impl IamState {
+    /// OAuth 回调基址:控制台基址优先(前后端分域时回调落前端域),
+    /// 否则用 `public_base_url`;两者皆空 = 随访问域派生。
+    pub fn oauth_base_override(&self) -> Option<&str> {
+        self.console_base_url
+            .as_deref()
+            .map(String::as_str)
+            .or_else(|| self.public_base_url.as_deref().map(String::as_str))
+    }
 }
 
 /// 装配错误(呈现层稳定 code:前端据此精确本地化)。

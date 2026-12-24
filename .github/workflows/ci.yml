@@ -35,19 +35,22 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: hermes-router/webui/package-lock.json
+          cache-dependency-path: hermes-web/package-lock.json
 
       - name: npm ci
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       - name: vue-tsc
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         # EN-01 起根 tsconfig 是 `files: [] + references` 三工程 ⇒ 在根上做单次
         # 无构建检查会**一个文件都不看**(静默全绿),必须走 `-b` 让三个子工程都真被检查。
         run: npx vue-tsc -b --force
@@ -55,16 +58,16 @@ jobs:
       # HORIZON_V1 D12(STK-08):ESLint 门禁 —— 正确性与死代码零豁免
       # (eslint.config.js 记录每条被关掉的风格规则及理由;新增 disable 须同 PR 说明)
       - name: eslint
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run lint
 
       - name: vitest
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx vitest run
 
       # QG-02:覆盖率棘轮(阈值 = 实测现值下取整,只能往上抬;未达阈即 exit ≠ 0)
       - name: vitest coverage thresholds
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run test:coverage
 
       # QG-04:同一次构建产 **hidden** source maps ⇒ 先单独上传工件,再把 `.map` 从 dist
@@ -75,9 +78,10 @@ jobs:
       # 不得插入第二次构建,否则工件里的 map 与生产产物就是两套行号。
       # `if-no-files-found: error` 是自证闸:档位没生效(零 map)当场红,不养静默步骤。
       - name: lobe icons check
+        working-directory: hermes-web
         run: node scripts/lobe_assets.mjs --check
       - name: npm run build
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         env:
           HERMES_ROUTER_SOURCEMAP: hidden
         run: npm run build
@@ -86,12 +90,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: webui-sourcemaps
-          path: hermes-router/webui/dist/**/*.map
+          path: hermes-web/dist/**/*.map
           if-no-files-found: error
           retention-days: 30
 
       - name: strip sourcemaps from dist (QG-04)
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: |
           find dist -name '*.map' -delete
           test -z "$(find dist -name '*.map')"
@@ -99,11 +103,11 @@ jobs:
       # UNQUADUNIUM_V1 令①:静态公开页(/, /about)预渲染进 dist —— 不执行 JS 的
       # 爬虫也能读到正文。数据页刻意不预渲染(构建期无真数据,快照只会烤空态)。
       - name: install chromium (prerender)
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx playwright install chromium
 
       - name: prerender public pages
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm run prerender
 
       # QG-06 / RH-16(业主要求⑯)的真正判据:入口首帧不得预载图表块。
@@ -112,14 +116,49 @@ jobs:
       # 认块**按内容不按块名**(缺省分包把 @unovis 打进 StatCards.vue_… 块,grep 块名恒空转)
       # —— 判据实现见 scripts/validation/chunk_budget.mjs(含两条防空转自证闸)。
       - name: chunk budget — 入口零图表预载(QG-06)
-        working-directory: hermes-router
+        working-directory: hermes-web
         run: node scripts/validation/chunk_budget.mjs .
+
+      - name: sync web dist into the embed dir
+        working-directory: hermes-router
+        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: webui-dist
           path: hermes-router/webui/dist
           retention-days: 1
+
+  # 提交身份门禁:新增提交的作者与提交者必须同时是业主本人。本地钩子可被
+  # --no-verify 绕过,这里是兜底。存量历史中的非业主提交已在 main 祖先链上,
+  # 不计入检查区间(新分支的首跑按 origin/main..HEAD 取增量)。
+  identity:
+    name: Committer identity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+          fetch-depth: 0
+      - name: Every new commit is authored and committed by the owner
+        env:
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          zero=0000000000000000000000000000000000000000
+          if [ -n "$PR_BASE" ]; then range="$PR_BASE..HEAD"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then range="$BEFORE..HEAD"
+          else range="origin/main..HEAD"; fi
+          want='lioisme <lioisme@users.noreply.github.com>'
+          bad=$(git log "$range" --format='%an <%ae>|%cn <%ce>' \
+            | awk -F'|' -v w="$want" '$1 != w || $2 != w' | sort -u)
+          if [ -n "$bad" ]; then
+            echo "::error::commits not authored and committed by the owner in $range:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "identity OK: $(git rev-list --count "$range") commit(s)"
 
   rust:
     name: Rust (fmt / clippy / test)
@@ -172,6 +211,27 @@ jobs:
           RUST_TEST_THREADS: '2'
         run: cargo test --workspace -j 2 --no-fail-fast
 
+      # T4.7:VLESS 客户端与真实 Xray-core / sing-box 服务端的互操作
+      # (WS+TLS、REALITY、REALITY+Vision 明文与内层 TLS1.3 splice)。
+      - name: VLESS interop (Xray-core + sing-box)
+        env:
+          XRAY_BIN: /tmp/interop/xray
+          SINGBOX_BIN: /tmp/interop/sing-box
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/interop
+          # Release asset downloads via the release block return 403 from runner
+          # egress; use the authenticated GH CLI API which follows the asset flow.
+          gh release download --repo XTLS/Xray-core --pattern Xray-linux-64.zip --dir /tmp/interop --clobber
+          unzip -q -o /tmp/interop/Xray-linux-64.zip xray -d /tmp/interop
+          gh release download --repo SagerNet/sing-box --pattern '*linux-amd64.tar.gz' --dir /tmp/interop --clobber
+          sb="$(ls /tmp/interop/sing-box-*linux-amd64.tar.gz | head -1)"
+          test -n "$sb"
+          tar -xzf "$sb" -C /tmp/interop --strip-components=1 --wildcards '*/sing-box'
+          chmod +x /tmp/interop/xray /tmp/interop/sing-box
+          cargo test -p hermes-router-gateway --test vless_interop -j 2 -- --test-threads=1
+
   # Backend memory gate: idle private RSS (RssAnon) ≤10MB (musl static release;
   # same shape as the deployed binary).
   memory:
@@ -193,11 +253,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
           targets: x86_64-unknown-linux-musl
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
-      - name: Install zig (C cross compiler for bundled sqlite)
-        run: pip install ziglang
+      - name: Install zig + cargo-zigbuild (C cross compiler for bundled sqlite)
+        run: |
+          pip install ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > /usr/local/bin/zig
+          chmod +x /usr/local/bin/zig
+          cargo install cargo-zigbuild --locked
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -262,11 +323,17 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
-          path: hermes-router/webui/dist
+          path: hermes-web/dist
+
+      - name: sync web dist into the embed dir
+        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
 
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
@@ -284,10 +351,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: hermes-router/webui/package-lock.json
+          cache-dependency-path: hermes-web/package-lock.json
 
       - name: npm ci
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       # LUTETIUM_V1 D5:journeys 全覆盖自检 —— 全部 spec 必须被某 project testMatch 覆盖,
@@ -296,7 +363,7 @@ jobs:
         run: node scripts/validation/journey_coverage.mjs
 
       - name: install playwright browsers
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx playwright install --with-deps chromium
 
       - name: e2e perf lane (OSMIUM D1 · 独占 worker,帧预算判据)
@@ -312,8 +379,8 @@ jobs:
         with:
           name: playwright-report-perf
           path: |
-            hermes-router/webui/playwright-report
-            hermes-router/webui/test-results
+            hermes-web/test-results
+            hermes-web/e2e/.state
           retention-days: 7
   e2e:
     name: WebUI e2e (Playwright matrix)
@@ -327,11 +394,17 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
 
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
-          path: hermes-router/webui/dist
+          path: hermes-web/dist
+
+      - name: sync web dist into the embed dir
+        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
 
       - uses: dtolnay/rust-toolchain@1.96.0
       - uses: Swatinem/rust-cache@v2
@@ -349,10 +422,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: hermes-router/webui/package-lock.json
+          cache-dependency-path: hermes-web/package-lock.json
 
       - name: npm ci
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       # LUTETIUM_V1 D5:journeys 全覆盖自检 —— 全部 spec 必须被某 project testMatch 覆盖,
@@ -361,7 +434,7 @@ jobs:
         run: node scripts/validation/journey_coverage.mjs
 
       - name: install playwright browsers
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npx playwright install --with-deps chromium
 
       - name: e2e scope(Q6:PR = 关键 journey + axe;main / nightly = 全矩阵)
@@ -384,8 +457,8 @@ jobs:
         with:
           name: playwright-report
           path: |
-            hermes-router/webui/playwright-report
-            hermes-router/webui/test-results
+            hermes-web/test-results
+            hermes-web/e2e/.state
           retention-days: 7
 
   audit:
@@ -401,6 +474,9 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: webui-dist
@@ -412,7 +488,7 @@ jobs:
         with:
           node-version: 22
       - name: npm ci (SFC compiler for page gates)
-        working-directory: hermes-router/webui
+        working-directory: hermes-web
         run: npm ci
 
       - name: install ripgrep
@@ -424,10 +500,6 @@ jobs:
           rg --version
 
       # UNQUADUNIUM_V1 令③:图标/正文明暗对比(WCAG;亮/暗双档令牌)
-      - name: icon contrast (WCAG light/dark)
-        run: node scripts/validation/icon_contrast.mjs .
-
-      # 许可证一致性:根 Cargo.toml / package.json / project.ts / 五语 README / LICENSE
       - name: license consistency (AGPL-3.0-only)
         run: node scripts/validation/license_consistency.mjs .
 
@@ -448,34 +520,12 @@ jobs:
         run: node scripts/validation/public_hygiene.mjs ../hermes-core --brand --baseline --forbidden
 
       # ASTATINE_V1 D5（第八十四次业主令⑤）：全站密钥框唯一实现 + Edge 原生眼睛抑制。
-      - name: secret input single-eye gate (ASTATINE_V1)
-        run: node scripts/validation/secret_input_single_eye.mjs .
-
-      # 前端契约门禁:令牌成对 / 文案纪律 / 术语 / 错误码 / 版本 / UI 纪律 / SEO。
-      # 负控先跑(注入违规必红),再跑全量;任一步失败即定位到具体契约。
-      - name: frontend contract gates
+      - name: cross-repo contract gates
         run: |
-          node scripts/validation/ui_discipline.mjs --self-test
-          node scripts/validation/filter_uniformity.mjs --self-test
-          node scripts/validation/skeleton_standard.mjs --self-test
-          node scripts/validation/filter_row_budget.mjs --self-test
-          node scripts/validation/driver_genericity.mjs --self-test
-          node scripts/validation/http_responsibility_single_source.mjs --self-test
-          node scripts/validation/seo_contract.mjs --self-test
-          node scripts/validation/theme_contract.mjs .
-          node scripts/validation/copy_discipline.mjs .
-          node scripts/validation/banned_words.mjs .
-          node scripts/validation/term_drift.mjs .
-          node scripts/validation/marketing_driver_i18n.mjs .
           node scripts/i18n_error_codes.mjs .
           node scripts/validation/project_version.mjs .
-          node scripts/validation/ui_discipline.mjs .
-          node scripts/validation/filter_uniformity.mjs .
-          node scripts/validation/skeleton_standard.mjs .
-          node scripts/validation/filter_row_budget.mjs .
-          node scripts/validation/driver_genericity.mjs .
           node scripts/validation/http_responsibility_single_source.mjs .
-          node scripts/validation/seo_contract.mjs .
+          node scripts/validation/driver_genericity.mjs .
 
       # 版本单源:根 Cargo.toml ⇄ 内部依赖 pin ⇄ Cargo.lock ⇄ 5 份 README badge。
       - name: version carriers single-source check
@@ -638,6 +688,123 @@ jobs:
           curl -sf http://127.0.0.1:2017/v1/models | grep -q '"object":"list"' || exit 1
           echo SMOKE_OK
 
+  # 发行矩阵的编译检查提前到合并之前:8 个发行目标逐个 cargo check(含测试目标)。
+  # 否则"main 全绿"只在宿主机成立,某个目标编不过要等到打 tag 的 Release 才暴露。
+  # 工具链装法与 release.yml 的 build job 同源;PR 不跑(dev/main push 与 nightly 覆盖)。
+  targets:
+    name: Cross-target check (${{ matrix.target }})
+    needs: webui
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            rust_target: x86_64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: linux-arm64
+            rust_target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04
+          - target: macos-arm64
+            rust_target: aarch64-apple-darwin
+            os: macos-latest
+          - target: macos-amd64
+            rust_target: x86_64-apple-darwin
+            os: macos-latest
+          - target: windows-amd64
+            rust_target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: windows-arm64
+            rust_target: aarch64-pc-windows-msvc
+            os: windows-latest
+          - target: android-arm64
+            rust_target: aarch64-linux-android
+            os: ubuntu-24.04
+          - target: android-amd64
+            rust_target: x86_64-linux-android
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: hermes-router
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hermes-router
+      - uses: ./hermes-router/.github/actions/checkout-hermes-core
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
+      - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui-dist
+          path: hermes-router/webui/dist
+      - uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: ${{ matrix.rust_target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            hermes-router
+            hermes-core
+            hermes-driver
+          key: check-${{ matrix.rust_target }}
+
+      # Linux 交叉:zig 充当 C 交叉编译器(libsqlite3-sys / ring 的原生代码)。
+      # zig 0.17 只接受 arch-os-abi(如 x86_64-linux-musl),cc-rs 会追加带
+      # "unknown" 的 Rust 三元组,故用包装脚本归一化目标参数。
+      - name: Zig as the C cross compiler (Linux targets)
+        if: runner.os == 'Linux' && !contains(matrix.rust_target, 'android')
+        run: |
+          pip install ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > /usr/local/bin/zig
+          cat > /usr/local/bin/zig-cc <<'EOF'
+          #!/bin/bash
+          args=()
+          for a in "$@"; do
+            case "$a" in --target=*unknown-linux-musl) a="${a/unknown-linux-musl/linux-musl}" ;; esac
+            args+=("$a")
+          done
+          exec zig cc "${args[@]}"
+          EOF
+          cat > /usr/local/bin/zig-cxx <<'EOF'
+          #!/bin/bash
+          args=()
+          for a in "$@"; do
+            case "$a" in --target=*unknown-linux-musl) a="${a/unknown-linux-musl/linux-musl}" ;; esac
+            args+=("$a")
+          done
+          exec zig c++ "${args[@]}"
+          EOF
+          chmod +x /usr/local/bin/zig /usr/local/bin/zig-cc /usr/local/bin/zig-cxx
+          t="${{ matrix.rust_target }}"; u="${t//-/_}"
+          echo "CC_${u}=zig-cc" >> "$GITHUB_ENV"
+          echo "CXX_${u}=zig-cxx" >> "$GITHUB_ENV"
+          echo "AR_${u}=zig ar" >> "$GITHUB_ENV"
+
+      - name: Install Android NDK toolchain
+        if: contains(matrix.rust_target, 'android')
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r28c
+          add-to-path: false
+
+      - name: Configure Android compiler env
+        if: contains(matrix.rust_target, 'android')
+        run: |
+          toolbin="${{ steps.ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          t="${{ matrix.rust_target }}"
+          u="${t^^}"; u="${u//-/_}"
+          api=24
+          echo "PATH=$toolbin:$PATH" >> "$GITHUB_ENV"
+          echo "CC_${t//-/_}=$toolbin/${t}${api}-clang" >> "$GITHUB_ENV"
+          echo "AR_${t//-/_}=$toolbin/llvm-ar" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${{ steps.ndk.outputs.ndk-path }}" >> "$GITHUB_ENV"
+
+      - name: cargo check (workspace, all targets)
+        run: cargo check --workspace --all-targets -j 2 --target ${{ matrix.rust_target }}
+
   docker:
     name: Docker image build
     runs-on: ubuntu-latest
@@ -649,6 +816,9 @@ jobs:
         with:
           token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: ./hermes-router/.github/actions/checkout-hermes-driver
+      - uses: ./hermes-router/.github/actions/checkout-hermes-web
+        with:
+          token: ${{ secrets.HERMES_CROSS_REPO_TOKEN || github.token }}
       - uses: docker/setup-buildx-action@v3
         with:
           driver: docker
@@ -656,14 +826,16 @@ jobs:
         run: |
           # Docker Hub rate-limits anonymous tokens per runner IP; back off and retry.
           for attempt in 1 2 3 4 5; do
-            docker buildx build --load               --build-context hermes-core=../hermes-core               --build-context hermes-driver=../hermes-driver               -t hermes-router-gateway:ci . && exit 0
+            docker buildx build --load               --build-context hermes-core=../hermes-core               --build-context hermes-driver=../hermes-driver               --build-context hermes-web=../hermes-web               -t hermes-router-gateway:ci . && exit 0
             echo "docker build failed (attempt $attempt); backing off"
             sleep $((attempt * 30))
           done
           exit 1
       - name: Smoke (compose up + health)
         run: |
-          # 开箱验证:无 .env、无手工密钥;首启自动建库/生成密钥。
+          # 开箱验证:无 .env、无手工密钥;容器以非 root(10001)运行,bind 挂载目录须可写。
+          mkdir -p db logs
+          sudo chown -R 10001:10001 db logs
           docker compose up -d --build
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:2017/ready && break || sleep 2
@@ -683,7 +855,7 @@ jobs:
     name: gate
     if: always()
     runs-on: ubuntu-latest
-    needs: [webui, rust, memory, library-kit, e2e-perf, e2e, audit, functional, smoke, docker]
+    needs: [identity, webui, rust, memory, library-kit, e2e-perf, e2e, audit, functional, smoke, docker, targets]
     defaults:
       run:
         working-directory: .
@@ -691,11 +863,14 @@ jobs:
       - name: Require every CI job to succeed
         env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
         run: |
           node -e '
           const needs = JSON.parse(process.env.NEEDS);
+          // targets 刻意不在 PR 上跑;PR 事件下它的 skipped 不算失败。
+          const skippedOk = process.env.EVENT === "pull_request" ? ["targets"] : [];
           const bad = Object.entries(needs)
-            .filter(([, job]) => job.result !== "success")
+            .filter(([id, job]) => job.result !== "success" && !(job.result === "skipped" && skippedOk.includes(id)))
             .map(([id, job]) => `${id}=${job.result}`);
           if (bad.length > 0) {
             console.error(`::error::CI gate failed: ${bad.join(", ")}`);

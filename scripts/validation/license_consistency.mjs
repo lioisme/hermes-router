@@ -12,8 +12,8 @@ const read = (rel) => readFileSync(join(root, rel), 'utf8')
 const EXPECT = 'AGPL-3.0-only'
 
 if (!/^license = "AGPL-3\.0-only"$/m.test(read('Cargo.toml'))) fail.push('Cargo.toml workspace license != AGPL-3.0-only')
-if (!/"license": "AGPL-3\.0-only"/.test(read('webui/package.json'))) fail.push('webui/package.json license != AGPL-3.0-only')
-if (!/PROJECT_LICENSE = 'AGPL-3\.0-only'/.test(read('webui/src/lib/project.ts'))) fail.push('project.ts PROJECT_LICENSE != AGPL-3.0-only')
+if (!/"license": "AGPL-3\.0-only"/.test(read('../hermes-web/package.json'))) fail.push('hermes-web/package.json license != AGPL-3.0-only')
+if (!/PROJECT_LICENSE = 'AGPL-3\.0-only'/.test(read('../hermes-web/src/lib/project.ts'))) fail.push('project.ts PROJECT_LICENSE != AGPL-3.0-only')
 for (const readme of ['README.md', 'README.zh-CN.md', 'README.ja.md', 'README.ko.md', 'README.pt.md']) {
   const text = read(readme)
   if (!text.includes('license-AGPL--3.0--only')) fail.push(`${readme}: license badge missing AGPL-3.0-only`)

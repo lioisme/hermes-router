@@ -7,15 +7,9 @@
 use axum::extract::State;
 use hermes_router_platform::PlatformState;
 
-/// ⚠ 与 `webui/src/lib/project.ts::PROJECT_REPO_URL` 同事实双源(仓改名 R-156-6
+/// ⚠ 与 `hermes-web/src/lib/project.ts::PROJECT_REPO_URL` 同事实双源(仓改名 R-156-6
 /// 业主动作落地时同批双改;改名前上游 404 → fail-open「—」)。
 const REPO_STARS_UPSTREAM: &str = "https://api.github.com/repos/lioisme/hermes-router";
-const REPO_STARS_TTL: std::time::Duration = std::time::Duration::from_secs(60);
-
-type StarsCache = std::sync::Mutex<Option<(std::time::Instant, Option<u64>)>>;
-
-/// 进程内缓存(单例;锁内零 await —— 命中即返,未命中出站后再短临界区回填)。
-static REPO_STARS_CACHE: std::sync::OnceLock<StarsCache> = std::sync::OnceLock::new();
 
 async fn fetch_repo_stars(http: &reqwest::Client) -> Option<u64> {
     let res = http
@@ -25,6 +19,7 @@ async fn fetch_repo_stars(http: &reqwest::Client) -> Option<u64> {
             concat!("hermes-router-gateway/", env!("CARGO_PKG_VERSION")),
         )
         .header("Accept", "application/vnd.github+json")
+        .timeout(std::time::Duration::from_secs(5))
         .send()
         .await
         .ok()?;
@@ -110,18 +105,8 @@ fn interpret_star_status(status: u16) -> Result<bool, StarCheckError> {
 pub(crate) async fn public_repo_stats_handler(
     State(state): State<PlatformState>,
 ) -> axum::Json<serde_json::Value> {
-    let cache = REPO_STARS_CACHE.get_or_init(std::sync::Mutex::default);
-    let cached = cache.lock().ok().and_then(|g| *g);
-    let stars = match cached {
-        Some((at, v)) if at.elapsed() < REPO_STARS_TTL => v,
-        _ => {
-            let fresh = fetch_repo_stars(&state.http).await;
-            if let Ok(mut g) = cache.lock() {
-                *g = Some((std::time::Instant::now(), fresh));
-            }
-            fresh
-        }
-    };
+    // 请求驱动、无进程内缓存；5 秒总超时防止上游挂起拖住连接。
+    let stars = fetch_repo_stars(&state.http).await;
     axum::Json(serde_json::json!({ "stars": stars }))
 }
 

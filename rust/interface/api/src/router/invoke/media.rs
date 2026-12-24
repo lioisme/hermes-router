@@ -300,7 +300,7 @@ impl ModelInvoker {
             .map_err(|_| GatewayError::provider_capacity_exhausted())?,
         );
         let conversion = self.gateway_settings.load().protocol_conversion_enabled;
-        let route_kind = self.resolve_route_kind(&vm).await;
+        let route_kind = self.resolve_route_kind(&vm);
         // 2026-12-12 业主令②:媒体链与 chat/images/embeddings 同尺 —— 重撮合
         // 尝试上限与失败降级不能缺席。
         let rt = self.routing_runtime().await;
@@ -312,7 +312,6 @@ impl ModelInvoker {
                 .iter()
                 .map(super::session::route_leg_of)
                 .collect::<Vec<_>>(),
-            &vm.price_book(),
             &targets,
             Some(user_id),
         );
@@ -453,24 +452,15 @@ impl ModelInvoker {
                         ),
                     };
                     let start = Instant::now();
-                    self.ensure_balance_gate(
-                        user_id,
+                    self.begin_attempt(
                         request_id,
+                        user_id,
                         Some(0),
                         &vm,
-                        who.producer_user_id.as_deref(),
+                        &who,
                         &mut balance_gate_done,
                     )
                     .await?;
-                    self.attempt_hold(
-                        user_id,
-                        request_id,
-                        who.producer_user_id.as_deref(),
-                        Some(0),
-                        &vm,
-                    )
-                    .await?;
-                    self.live_attempt_begin(request_id, who.clone()).await?;
 
                     let outcome = match &call {
                         MediaCall::Speech(request) => driver
@@ -669,6 +659,7 @@ impl ModelInvoker {
                                     downstream_bytes,
                                     video_task,
                                     matches: Vec::new(),
+                                    upstream_path: None,
                                     created_at: hermes_core_primitives::time::now_epoch(),
                                 })
                                 .await

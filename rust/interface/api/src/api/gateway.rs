@@ -57,21 +57,28 @@ pub struct SseLineAssembler {
     buf: Vec<u8>,
 }
 
+const MAX_SSE_LINE_BYTES: usize = 4 * 1024 * 1024;
+
 impl SseLineAssembler {
-    /// 吞入一段任意长度的 SSE 字节，返回其中**完整**的行（不含行尾换行）；
-    /// 尾部半行保留待下一段。
+    /// 吞入一段任意长度的 SSE 字节，返回其中完整行；超长无换行缓冲硬上限 4MiB。
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<String> {
         self.buf.extend_from_slice(chunk);
         let mut out = Vec::new();
-        while let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
-            let mut line: Vec<u8> = self.buf.drain(..=pos).collect();
-            if line.last() == Some(&b'\n') {
-                line.pop();
-            }
+        let mut start = 0usize;
+        while let Some(rel) = self.buf[start..].iter().position(|&b| b == b'\n') {
+            let end = start + rel;
+            let mut line = self.buf[start..end].to_vec();
             if line.last() == Some(&b'\r') {
                 line.pop();
             }
             out.push(String::from_utf8_lossy(&line).into_owned());
+            start = end + 1;
+        }
+        if start > 0 {
+            self.buf.drain(..start);
+        }
+        if self.buf.len() > MAX_SSE_LINE_BYTES {
+            self.buf.clear();
         }
         out
     }

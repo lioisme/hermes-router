@@ -4,7 +4,7 @@ use crate::state::{
     email_violation, ensure_auth_rate, ensure_email_enabled, err, invite_gate_error, locale_of,
     IamError, IamResult, IamState,
 };
-use crate::verification::spawn_send_code;
+use crate::verification::send_code;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::http::StatusCode;
@@ -194,16 +194,17 @@ pub(crate) async fn register(
             store::update_profile(&iam.pool, &user.id, None, None, Some(false)).await?;
             match verification::issue(&iam.pool, &user.id, CodePurpose::Register, email).await {
                 Ok(code) => {
-                    spawn_send_code(
+                    send_code(
                         &iam.pool,
                         &iam.mailer,
-                        &iam.master_key.read().clone(),
+                        &crate::state::master_key_of(&iam),
                         email,
                         &code,
                         CodePurpose::Register,
                         locale_of(&headers),
                         &user.id,
-                    );
+                    )
+                    .await;
                     verification_required = true;
                 }
                 Err(e) => {

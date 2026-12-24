@@ -142,6 +142,11 @@ pub fn routes() -> Router<BusinessState> {
             "/admin/virtual-models/{id}/routes/batch",
             post(batch_routes),
         )
+        // OGANESSON_V1 T3.1:分流顺序(ordered 策略的尝试序;提交完整 id 序)
+        .route(
+            "/admin/virtual-models/{id}/routes/reorder",
+            post(reorder_routes),
+        )
         .route(
             "/admin/virtual-models/{id}/routes/{route_id}",
             patch(update_route).delete(delete_route),
@@ -158,26 +163,6 @@ pub fn routes() -> Router<BusinessState> {
         .route(
             "/admin/model-tags/{id}",
             patch(update_model_tag).delete(delete_model_tag),
-        )
-        // PRASEODYMIUM_V1 D1/D2(ADR-P1):策略注册表 CRUD(路由 + 凭证调度
-        // 共一注册表;平台模型/渠道经自身资源挂靠端点绑定)
-        .route(
-            "/admin/routing-policies",
-            get(list_routing_policies).post(create_routing_policy),
-        )
-        .route(
-            "/admin/routing-policies/{id}",
-            patch(update_routing_policy).delete(delete_routing_policy),
-        )
-        // PRASEODYMIUM_V1 D2:渠道凭证调度策略挂靠
-        .route(
-            "/admin/channels/{id}/attempt-policy",
-            patch(set_channel_attempt_policy),
-        )
-        // PRASEODYMIUM_V1 D1:平台模型路由策略挂靠
-        .route(
-            "/admin/virtual-models/{id}/routing-policy",
-            patch(set_vm_routing_policy),
         )
         // PRASEODYMIUM_V1 D5(ADR-P4):账号窗人工解除(AC-RG4)
         .route(
@@ -251,6 +236,12 @@ pub fn routes() -> Router<BusinessState> {
         .route("/admin/usage/summary", get(admin_usage_summary))
         .route("/admin/usage/timeseries", get(admin_usage_timeseries))
         .route("/admin/usage/daily", get(admin_usage_daily))
+        // CALL_LEDGER view: request-final settlement counters derived from call facts.
+        .route("/admin/settlement", get(admin_settlement_outbox))
+        .route(
+            "/admin/settlement/{event_id}/replay",
+            post(admin_settlement_replay),
+        )
         // WO-164 令③:调试模式(设置/状态/报文列表/详情/清理;仅 Admin)
         .route("/admin/debug/status", get(admin_debug_status))
         .route("/admin/debug/settings", patch(admin_debug_settings))
@@ -259,13 +250,6 @@ pub fn routes() -> Router<BusinessState> {
         .route(
             "/admin/debug/captures/{request_id}",
             get(admin_debug_capture),
-        )
-        // CALL_LEDGER_DECOUPLE_V1: settlement outbox observability + dead letter
-        // replay (the economic worker is asynchronous; operators need a view).
-        .route("/admin/settlement", get(admin_settlement_outbox))
-        .route(
-            "/admin/settlement/{event_id}/replay",
-            post(admin_settlement_replay),
         )
         // COLD_ARCHIVE_V1 + T13: archive watermarks, thresholds, hot counts,
         // recent cold files; run-now triggers one bounded pass immediately.
@@ -305,6 +289,8 @@ fn public_channel(c: &channels::ChannelRow, model_count: i64) -> Value {
         // RADON_V1 D4：实例驱动名随行（执行腿 → provider_instances 派生）。
         "driver_name": c.resolved_driver_name(),
         "model_count": model_count,
+        // OGANESSON_V1 T3.1:凭证调度策略随行(`rotate` | `ordered` | `weighted`)
+        "credential_policy": c.credential_policy,
         "is_active": c.is_active != 0,
         "created_at": c.created_at,
         "updated_at": c.updated_at,
@@ -343,6 +329,8 @@ pub(crate) fn public_credential(k: &db::channel_credentials::ChannelCredentialRo
     json!({
         "id": k.id, "channel_id": k.channel_id, "label": k.label,
         "key_hint": k.key_hint, "is_active": k.is_active != 0,
+        // OGANESSON_V1 T3.1:调度三事实随行
+        "priority": k.priority, "weight": k.weight, "position": k.position,
         "created_at": k.created_at,
         // FOUNDRY_V1 D1:凭据种类与 OAuth 元数据(零密文外泄;V2 出参 RFC3339 派生)
         "kind": k.kind,
@@ -492,6 +480,9 @@ async fn get_channel(
 #[derive(Debug, Deserialize)]
 struct ChannelModerationRequest {
     is_active: bool,
+    /// OGANESSON_V1 T3.1:凭证调度策略(`rotate` | `ordered` | `weighted`);缺省保留。
+    #[serde(default)]
+    credential_policy: Option<String>,
 }
 
 async fn update_channel_moderation(
@@ -505,6 +496,9 @@ async fn update_channel_moderation(
         .ok_or_else(GatewayError::admin_not_found)?;
     // 业主令（2026-12-11 第二批）：启停自由，末腿守卫退役。
     channels::set_active(&app.pool, id, body.is_active).await?;
+    if let Some(kind) = body.credential_policy.as_deref() {
+        channels::set_credential_policy(&app.pool, id, credential_policy_kind(kind)?).await?;
+    }
     let c = channels::find_by_id(&app.pool, id)
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
@@ -928,10 +922,33 @@ struct CredentialRequest {
     api_key: Option<String>,
     #[serde(default)]
     is_active: Option<bool>,
+    /// OGANESSON_V1 T3.1:调度三事实(渠道 `credential_policy` 的输入;缺省保留)。
+    /// priority 越大越先;weight = `weighted` 层内份额(负值 400);position = 同序位稳定序。
+    #[serde(default)]
+    priority: Option<i64>,
+    #[serde(default)]
+    weight: Option<i64>,
+    #[serde(default)]
+    position: Option<i64>,
 }
 
 fn valid_label(label: &str) -> bool {
     label.chars().count() <= 64
+}
+
+/// 凭据调度补丁(负权重 400 `invalid_credential_weight`)。
+fn credential_scheduling(
+    body: &CredentialRequest,
+) -> Result<db::channel_credentials::CredentialScheduling, GatewayError> {
+    if body.weight.is_some_and(|w| w < 0) {
+        return Err(GatewayError::bad_request("credential weight must be >= 0")
+            .with_code("invalid_credential_weight"));
+    }
+    Ok(db::channel_credentials::CredentialScheduling {
+        priority: body.priority,
+        weight: body.weight,
+        position: body.position,
+    })
 }
 
 async fn list_channel_credentials(
@@ -1077,6 +1094,7 @@ async fn update_channel_credential(
         cipher.as_deref(),
         hint.as_deref(),
         body.is_active,
+        credential_scheduling(&body)?,
     )
     .await?
     .ok_or_else(GatewayError::admin_not_found)?;
@@ -1245,6 +1263,7 @@ async fn batch_op_channel_credentials(
                     None,
                     None,
                     Some(body.op == "enable"),
+                    Default::default(),
                 )
                 .await?
                 .ok_or_else(GatewayError::admin_not_found)?;
@@ -2120,9 +2139,8 @@ fn public_virtual(r: &virtual_models::VirtualModelRow) -> Value {
         "model_tier": r.model_tier,
         "price_sync_locked": r.price_sync_locked != 0,
         "is_active": r.is_active != 0,
-        // WO-154 令⑤:策略挂靠回显(缺省 NULL = 跟随 priority_weight)。旧列
-        // `routing_strategy` 已物理退役,编辑表单以本键为唯一回填源。
-        "routing_policy_id": r.routing_policy_id,
+        // OGANESSON_V1 T3.1:路由策略随行(`ordered` | `weighted`;编辑表单的回填源)。
+        "routing_policy": r.routing_policy,
         "created_at": r.created_at,
     })
 }
@@ -2234,6 +2252,9 @@ struct VirtualModelRequest {
     vendor_key: Option<String>,
     #[serde(default)]
     is_active: Option<bool>,
+    /// OGANESSON_V1 T3.1:路由策略(`ordered` | `weighted`;缺省 ordered)。缺省 = 保留。
+    #[serde(default)]
+    routing_policy: Option<String>,
     /// COBALT_V1 D12(V352):价格同步锁(1 = 同步不覆写本行三价)。缺省 = 保留。
     #[serde(default)]
     price_sync_locked: Option<bool>,
@@ -2786,23 +2807,12 @@ async fn list_virtual_models(
     // GERMANIUM_V1 D6(业主令③「可用率」):分子分母同表两聚合一并派生 ——
     // 可服务腿 / 登记腿。判据仍只出自 ROUTABLE_WHERE 一处(CD-14c 禁手写启停尺)。
     let registered = route_targets::registered_leg_counts(&app.pool).await?;
-    // WO-154 令⑤:策略列呈现 = 生效策略 kind(NULL 挂靠 = 缺省 priority_weight)。
-    // 一次全量读注册表(行数有界),禁按行 N+1 查询。
-    let policy_kinds: std::collections::HashMap<i64, String> =
-        db::routing_policies::list_policies(&app.pool)
-            .await?
-            .into_iter()
-            .map(|p| (p.id, p.kind))
-            .collect();
     let items: Vec<Value> = rows
         .iter()
         .map(|r| {
             let mut v = public_virtual(r);
             v["routable_legs"] = json!(legs.get(&r.id).copied().unwrap_or(0));
             v["registered_legs"] = json!(registered.get(&r.id).copied().unwrap_or(0));
-            v["routing_policy_kind"] = json!(r
-                .routing_policy_id
-                .and_then(|id| policy_kinds.get(&id).cloned()));
             v
         })
         .collect();
@@ -2913,6 +2923,10 @@ async fn create_virtual_model(
     .await?;
     virtual_models::set_marketplace_meta(&app.pool, row.id, context_window, max_output_tokens)
         .await?;
+    // OGANESSON_V1 T3.1:路由策略随建(缺省 ordered)。
+    if let Some(kind) = body.routing_policy.as_deref() {
+        virtual_models::set_routing_policy(&app.pool, row.id, route_policy_kind(kind)?).await?;
+    }
     // 创建路径必须消费全部元数据(WO-164 令④⑤):标签/模态/同步锁/显式厂商。
     if let Some(tags) = body.tags.as_deref() {
         let tags = normalize_model_tags(&app.pool, tags).await?;
@@ -3216,7 +3230,7 @@ async fn normalize_model_tags(
     Ok(out)
 }
 
-/// 模态闭集归一(magpie/models.dev 交集;小写去重)。
+/// 模态闭集归一(models.dev 闭集;小写去重)。
 fn normalize_modalities(raw: &[String]) -> Result<Vec<String>, GatewayError> {
     const ALLOWED: [&str; 5] = ["text", "image", "audio", "video", "pdf"];
     let mut out: Vec<String> = Vec::new();
@@ -3248,6 +3262,10 @@ async fn update_virtual_model(
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
     let (context_window, max_output_tokens) = resolve_vm_marketplace_meta(&body, false)?;
+    // OGANESSON_V1 T3.1:路由策略(缺省 = 保留;未知 kind 400)。
+    if let Some(kind) = body.routing_policy.as_deref() {
+        virtual_models::set_routing_policy(&app.pool, id, route_policy_kind(kind)?).await?;
+    }
     // COBALT_V1 D12(V352):价格同步锁(缺省 = 保留)。先写 ⇒ 下方 update 返回的行含新锁态。
     if let Some(locked) = body.price_sync_locked {
         virtual_models::set_price_sync_locked(&app.pool, id, locked).await?;
@@ -3438,6 +3456,7 @@ fn public_route(r: &virtual_models::RouteRow) -> Value {
         "physical_model_id": "",
         "weight": r.weight,
         "priority": r.priority,
+        "position": r.position,
         "is_active": r.is_active != 0,
     })
 }
@@ -3494,6 +3513,42 @@ async fn route_capacity_payload(
     })
 }
 
+/// 路由健康只读视图：复用同一进程内 LegHealth 快照（无持久健康表）。
+fn route_health_for_channel(
+    invoker: &crate::router::ModelInvoker,
+    channel_id: i64,
+) -> Option<crate::db::virtual_model_route_health::RouteHealthSnapshot> {
+    use crate::db::virtual_model_route_health::RouteHealthSnapshot;
+    let mut worst: Option<(u8, hermes_core_routing::LegHealthRow)> = None;
+    for leg in invoker.leg_health_snapshot() {
+        if leg.channel_id != channel_id {
+            continue;
+        }
+        let rank = match leg.state.as_str() {
+            "open" => 2,
+            "half_open" => 1,
+            _ => continue,
+        };
+        if worst
+            .as_ref()
+            .is_none_or(|(r, row)| rank > *r || (rank == *r && leg.streak > row.streak))
+        {
+            worst = Some((rank, leg));
+        }
+    }
+    worst.map(|(rank, leg)| RouteHealthSnapshot {
+        state: if rank == 2 { "open" } else { "cooling" }.to_string(),
+        reason: if rank == 2 { "cooldown" } else { "half_open" }.to_string(),
+        cooldown_until: (rank == 2).then_some(leg.until_epoch),
+        failure_streak: i64::from(leg.streak),
+        cooldown_count: 0,
+        open_count: 0,
+        last_success_at: None,
+        last_failure_at: None,
+        updated_at: hermes_core_primitives::time::now_epoch(),
+    })
+}
+
 /// ORION_V1 D5:路由 + 上游模型归属出参(渠道 id/slug、wire 锚;编辑态换绑 =
 /// 渠道锁定 + 渠道内重选)。APEX_V1 D11:写路径(create/update)
 /// 一律经 [`route_targets::get_route_with_target`] 取同形富化快照 ——
@@ -3504,10 +3559,7 @@ async fn public_route_target(
     r: &route_targets::RouteTargetRow,
     invoker: &crate::router::ModelInvoker,
 ) -> Value {
-    let health = crate::db::virtual_model_route_health::snapshots(pool, &[r.id])
-        .await
-        .ok()
-        .and_then(|m| m.get(&r.id).cloned());
+    let health = route_health_for_channel(invoker, r.channel_id);
     let capacity = route_capacity_payload(pool, r, invoker).await;
     json!({
         "id": r.id,
@@ -3519,6 +3571,7 @@ async fn public_route_target(
             .unwrap_or_default(),
         "weight": r.weight,
         "priority": r.priority,
+        "position": r.position,
         "is_active": r.is_active != 0,
         "channel_id": r.channel_id,
         "vendor_model_id": r.vendor_model_id,
@@ -3545,22 +3598,17 @@ async fn reset_route_health(
     _admin: AdminContext,
     Path((vm_id, route_id)): Path<(i64, i64)>,
 ) -> Result<Json<Value>, GatewayError> {
-    let owned: i64 = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM virtual_model_routes WHERE id = ? AND virtual_model_id = ?)",
+    let channel_id: Option<i64> = sqlx::query_scalar(
+        "SELECT channel_id FROM virtual_model_routes WHERE id = ? AND virtual_model_id = ?",
     )
     .bind(route_id)
     .bind(vm_id)
-    .fetch_one(&app.pool)
+    .fetch_optional(&app.pool)
     .await?;
-    if owned == 0 {
+    let Some(channel_id) = channel_id else {
         return Err(GatewayError::admin_not_found());
-    }
-    crate::db::virtual_model_route_health::reset(
-        &app.pool,
-        route_id,
-        hermes_core_primitives::time::now_epoch(),
-    )
-    .await?;
+    };
+    app.invoker.reset_channel_health(channel_id);
     Ok(Json(json!({
         "reset": true,
         "route_id": route_id,
@@ -5045,62 +5093,58 @@ async fn admin_usage_matches(
     })))
 }
 
-/// CALL_LEDGER_DECOUPLE_V1: settlement outbox counters + dead letters.
+/// 结算终态只读视图：从不可变调用事实派生，无 outbox/重放存储。
 async fn admin_settlement_outbox(
     State(app): State<BusinessState>,
     _admin: AdminContext,
 ) -> Result<Json<Value>, GatewayError> {
-    let counts: Vec<(String, i64)> =
-        sqlx::query_as("SELECT status, COUNT(*) FROM settlement_outbox GROUP BY status")
-            .fetch_all(&app.pool)
-            .await
-            .map_err(GatewayError::from)?;
+    let counts: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT settlement_status, COUNT(*) FROM call_logs GROUP BY settlement_status",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .map_err(GatewayError::from)?;
     let count_of = |wanted: &str| {
         counts
             .iter()
             .find(|(status, _)| status == wanted)
             .map_or(0, |(_, n)| *n)
     };
-    let dead: Vec<(String, String, i64, Option<String>, i64, i64)> = sqlx::query_as(
-        "SELECT event_id, event_type, attempts, last_error, amount_micros, updated_at \
-         FROM settlement_outbox WHERE status = 'dead' ORDER BY updated_at DESC LIMIT 100",
-    )
-    .fetch_all(&app.pool)
-    .await
-    .map_err(GatewayError::from)?;
+    let done: i64 = counts
+        .iter()
+        .filter(|(status, _)| status != "unsettled")
+        .map(|(_, n)| *n)
+        .sum();
     Ok(Json(json!({
-        "pending": count_of("pending"),
-        "processing": count_of("processing"),
-        "done": count_of("done"),
-        "dead": count_of("dead"),
-        "dead_items": dead.into_iter().map(|(event_id, event_type, attempts, last_error, amount_micros, updated_at)| json!({
-            "event_id": event_id,
-            "event_type": event_type,
-            "attempts": attempts,
-            "last_error": last_error,
-            "amount_micros": amount_micros,
-            "updated_at": updated_at,
-        })).collect::<Vec<_>>(),
+        "pending": count_of("unsettled"),
+        "processing": 0,
+        "done": done,
+        "dead": 0,
+        "dead_items": [],
     })))
 }
 
-/// CALL_LEDGER_DECOUPLE_V1: operator replay for a dead settlement intent.
+/// 请求终态同步结算天然幂等；存在调用事实即视作已结算，无重复扣款路径。
 async fn admin_settlement_replay(
     State(app): State<BusinessState>,
     _admin: AdminContext,
     Path(event_id): Path<String>,
 ) -> Result<Json<Value>, GatewayError> {
-    let replayed = hermes_router_commerce::settlement::replay_dead(
-        &app.pool,
-        &event_id,
-        hermes_core_primitives::time::now_epoch(),
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM call_logs WHERE request_id = ? OR settlement_ref = ?)",
     )
-    .await
-    .map_err(GatewayError::from)?;
-    if !replayed {
+    .bind(&event_id)
+    .bind(&event_id)
+    .fetch_one(&app.pool)
+    .await?;
+    if exists == 0 {
         return Err(GatewayError::admin_not_found());
     }
-    Ok(Json(json!({ "ok": true, "event_id": event_id })))
+    Ok(Json(json!({
+        "ok": true,
+        "event_id": event_id,
+        "already_settled": true,
+    })))
 }
 
 /// COLD_ARCHIVE_V1: archive watermarks + the latest cold files.
@@ -5489,181 +5533,60 @@ async fn admin_archive_batch(
     Ok(batch_response(results))
 }
 
-// ═══ PRASEODYMIUM_V1:路由策略体系管理面(D1/D2/D5/D6/D7;ADR-P1/P3/P4/P6)════
-fn public_routing_policy(r: &db::routing_policies::RoutingPolicyRow) -> Value {
-    json!({
-        "id": r.id,
-        "name": r.name,
-        "kind": r.kind,
-        "params": serde_json::from_str::<Value>(&r.params_json).unwrap_or(Value::Null),
-        "is_active": r.is_active != 0,
-        "created_at": r.created_at,
-    })
+// ═══ OGANESSON_V1 T3.1:策略是使用方的属性(平台模型 / 渠道行上的列)════
+// 词表单源 = 核心 `ROUTE_POLICY_KINDS` / `ATTEMPT_POLICY_KINDS`;管理面显式拒绝
+// 未知 kind(核心 `parse` 的「未知回落缺省」口径不允许出现在写入口)。
+fn route_policy_kind(kind: &str) -> Result<&'static str, GatewayError> {
+    hermes_core_routing::ROUTE_POLICY_KINDS
+        .iter()
+        .map(|k| k.as_str())
+        .find(|k| *k == kind)
+        .ok_or_else(|| policy_kind_error("routing_policy", kind))
 }
 
-async fn list_routing_policies(
+fn credential_policy_kind(kind: &str) -> Result<&'static str, GatewayError> {
+    hermes_core_routing::ATTEMPT_POLICY_KINDS
+        .iter()
+        .map(|k| k.as_str())
+        .find(|k| *k == kind)
+        .ok_or_else(|| policy_kind_error("credential_policy", kind))
+}
+
+fn policy_kind_error(field: &str, kind: &str) -> GatewayError {
+    GatewayError::bad_request(&format!("unknown {field} '{kind}'")).with_code("invalid_policy_kind")
+}
+
+/// POST /admin/virtual-models/{id}/routes/reorder:提交该平台模型的完整路由 id 序
+/// (position = 下标)。多、少、混入他模型的 id ⇒ 400 `invalid_route_order`,不写库。
+async fn reorder_routes(
     State(app): State<BusinessState>,
     _admin: AdminContext,
+    Path(id): Path<i64>,
+    Json(body): Json<ReorderRoutesRequest>,
 ) -> Result<Json<Value>, GatewayError> {
-    let rows = db::routing_policies::list_policies(&app.pool).await?;
-    Ok(Json(json!({
-        "object": "list",
-        "items": rows.iter().map(public_routing_policy).collect::<Vec<_>>(),
-    })))
+    virtual_models::find_by_id(&app.pool, id)
+        .await?
+        .ok_or_else(GatewayError::admin_not_found)?;
+    virtual_models::reorder_routes(&app.pool, id, &body.route_ids)
+        .await
+        .map_err(|e| match e {
+            virtual_models::ReorderError::InvalidOrder => {
+                GatewayError::bad_request("route_ids must list exactly this model's routes")
+                    .with_code("invalid_route_order")
+            }
+            virtual_models::ReorderError::Db(e) => GatewayError::from(e),
+        })?;
+    let rows = route_targets::list_routes_with_target(&app.pool, id).await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for r in &rows {
+        items.push(public_route_target(&app.pool, r, &app.invoker).await);
+    }
+    Ok(Json(json!({ "object": "list", "items": items })))
 }
 
 #[derive(Debug, Deserialize)]
-struct RoutingPolicyRequest {
-    name: String,
-    kind: String,
-    #[serde(default)]
-    params: Option<Value>,
-    #[serde(default)]
-    is_active: Option<bool>,
-}
-
-async fn create_routing_policy(
-    State(app): State<BusinessState>,
-    _admin: AdminContext,
-    Json(body): Json<RoutingPolicyRequest>,
-) -> Result<Response, GatewayError> {
-    let name = body.name.trim();
-    if name.is_empty() {
-        return Err(GatewayError::bad_request("policy name is required"));
-    }
-    // kind 合法性 = 注册表词表单源(核心 RoutePolicyKind ∪ AttemptPolicyKind 解析
-    // 回缺省的口径不允许出现在管理面 —— 管理面必须显式拒绝未知 kind)
-    let known = hermes_core_routing::ROUTE_POLICY_KINDS
-        .iter()
-        .any(|k| k.as_str() == body.kind)
-        || hermes_core_routing::ATTEMPT_POLICY_KINDS
-            .iter()
-            .any(|k| k.as_str() == body.kind);
-    if !known {
-        return Err(
-            GatewayError::bad_request(&format!("unknown policy kind '{}'", body.kind))
-                .with_code("invalid_policy_kind"),
-        );
-    }
-    let params_json = body
-        .params
-        .unwrap_or(Value::Object(Default::default()))
-        .to_string();
-    let row = db::routing_policies::create_policy(
-        &app.pool,
-        name,
-        &body.kind,
-        &params_json,
-        body.is_active.unwrap_or(true),
-    )
-    .await
-    .map_err(|e| {
-        if e.as_database_error()
-            .is_some_and(|d| d.is_unique_violation())
-        {
-            GatewayError::conflict("policy name already exists")
-                .with_code("routing_policy_conflict")
-        } else {
-            GatewayError::from(e)
-        }
-    })?;
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({ "routing_policy": public_routing_policy(&row) })),
-    )
-        .into_response())
-}
-
-async fn update_routing_policy(
-    State(app): State<BusinessState>,
-    _admin: AdminContext,
-    Path(id): Path<i64>,
-    Json(body): Json<RoutingPolicyRequest>,
-) -> Result<Json<Value>, GatewayError> {
-    let name = body.name.trim();
-    if name.is_empty() {
-        return Err(GatewayError::bad_request("policy name is required"));
-    }
-    let known = hermes_core_routing::ROUTE_POLICY_KINDS
-        .iter()
-        .any(|k| k.as_str() == body.kind)
-        || hermes_core_routing::ATTEMPT_POLICY_KINDS
-            .iter()
-            .any(|k| k.as_str() == body.kind);
-    if !known {
-        return Err(
-            GatewayError::bad_request(&format!("unknown policy kind '{}'", body.kind))
-                .with_code("invalid_policy_kind"),
-        );
-    }
-    let params_json = body
-        .params
-        .unwrap_or(Value::Object(Default::default()))
-        .to_string();
-    let row = db::routing_policies::update_policy(
-        &app.pool,
-        id,
-        db::routing_policies::PolicyPatch {
-            name: Some(name.to_string()),
-            kind: Some(body.kind.clone()),
-            params_json: Some(params_json),
-            is_active: body.is_active,
-        },
-    )
-    .await?
-    .ok_or_else(GatewayError::admin_not_found)?;
-    Ok(Json(
-        json!({ "routing_policy": public_routing_policy(&row) }),
-    ))
-}
-
-async fn delete_routing_policy(
-    State(app): State<BusinessState>,
-    _admin: AdminContext,
-    Path(id): Path<i64>,
-) -> Result<Json<Value>, GatewayError> {
-    let n = db::routing_policies::delete_policy(&app.pool, id).await?;
-    if n == 0 {
-        return Err(GatewayError::admin_not_found());
-    }
-    // ON DELETE SET NULL 已把挂靠解绑(平台模型回旧列 / 渠道回 credential_major)
-    Ok(Json(json!({ "deleted": n })))
-}
-
-/// PUT /admin/channels/{id}/attempt-policy(ADR-P1):挂靠/解绑凭证调度策略。
-/// body `{"routing_policy_id": number|null}`;null = credential_major(现状)。
-async fn set_channel_attempt_policy(
-    State(app): State<BusinessState>,
-    _admin: AdminContext,
-    Path(id): Path<i64>,
-    Json(body): Json<Value>,
-) -> Result<Json<Value>, GatewayError> {
-    let policy_id = body.get("routing_policy_id").and_then(Value::as_i64);
-    if let Some(pid) = policy_id {
-        db::routing_policies::find_policy(&app.pool, pid)
-            .await?
-            .ok_or_else(GatewayError::admin_not_found)?;
-    }
-    db::channels::set_attempt_policy(&app.pool, id, policy_id).await?;
-    Ok(Json(json!({ "attempt_policy_id": policy_id })))
-}
-
-/// PUT /admin/virtual-models/{id}/routing-policy(ADR-P1):挂靠/解绑路由策略。
-/// body `{"routing_policy_id": number|null}`;null = 跟随旧列(绞杀者回滚位)。
-async fn set_vm_routing_policy(
-    State(app): State<BusinessState>,
-    _admin: AdminContext,
-    Path(id): Path<i64>,
-    Json(body): Json<Value>,
-) -> Result<Json<Value>, GatewayError> {
-    let policy_id = body.get("routing_policy_id").and_then(Value::as_i64);
-    if let Some(pid) = policy_id {
-        db::routing_policies::find_policy(&app.pool, pid)
-            .await?
-            .ok_or_else(GatewayError::admin_not_found)?;
-    }
-    db::virtual_models::set_routing_policy(&app.pool, id, policy_id).await?;
-    Ok(Json(json!({ "routing_policy_id": policy_id })))
+struct ReorderRoutesRequest {
+    route_ids: Vec<i64>,
 }
 
 /// POST /admin/channels/{id}/account-window/reset(AC-RG4):账号窗人工解除。

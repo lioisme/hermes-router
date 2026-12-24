@@ -7,7 +7,7 @@
 **自托管、OpenAI 兼容的多上游 AI 网关 —— 单个 Rust 二进制。**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.3-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.4-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -53,22 +53,25 @@
 - **5 家本仓驱动** —— anthropic、custom、deepseek、gemini、openai。支持四种
   入口协议：OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、
   Gemini。`custom` 驱动可接入其他任何 OpenAI 兼容端点或 Anthropic/Gemini
-  端点。公开的 `hermes-driver` bundle 另含 18 家厂商驱动（AgentRouter、Agnes、
-  AMD、B.AI、Index-Translate、Cloudflare Workers AI、Flovia、MiniMax、
+  端点。公开的 `hermes-driver` bundle 另含 17 家厂商驱动（AgentRouter、Agnes、
+  AMD、B.AI、Index-Translate、Cloudflare Workers AI、MiniMax、
   ModelScope、Moonshot、MOSS、NVIDIA NIM、Ollama、OpenCode、OpenRouter、
   SenseNova、Xiaomi、Z.AI），单个二进制仍服务全部提供商。
-- **模型与路由** —— 平台模型路由到跨厂商的上游模型；策略包括
-  `priority_weight`、`weighted_round_robin`、`failover`、`random`、
-  `least_inflight`、`least_cost`；按接入点故障转移，进程内密钥轮询。
-- **凭证健康** —— 凭证与路由健康统一为 `active / cooling / open / retired`
-  四态并跨重启保留；冷却与熔断带 TTL 自动恢复，退役不自动恢复；
-  每次成功调用同时是一次健康检查。
+- **模型与路由** —— 平台模型路由到跨厂商的上游模型，支持两种路由策略
+  （`ordered`、`weighted`）；提供商选择凭据策略（`rotate`、`ordered`、`weighted`），
+  并按优先级、权重与位置调度。
+- **提供商出网代理** —— 实例级 HTTP/SOCKS5 出网，或由进程内回环 SOCKS5 桥承载
+  的 `vless://` 链接（支持 REALITY 与 Vision）；静态密封保存，仅返回掩码提示。
+- **请求内故障转移** —— 失败尝试在责任分类允许时于同一请求内顺延到下一候选；
+  已分类失败写入有界进程内冷却态（重启清除、管理员可重置）；持久可用性由凭据的
+  启用开关控制。
 - **按用户 API 密钥** —— `sk-…` 密钥支持启停/删除、自助 reveal 与可配置数量上限。
 - **用量与计费分析** —— 调用日志、汇总、按日与时间序列报表，时区感知，
   按密钥归因，缓存 token 计量。
 - **钱包经济** —— micro-USD 余额、支付提供商充值、兑换码、提现、邀请与活动。
-- **无状态认证** —— JWT access + refresh token；无服务端会话存储；
-  强制下线通过递增 `token_version` 使全部会话失效。
+- **无状态认证** —— JWT access + refresh token 每次请求都对着数据库校验，
+  不设跨请求缓存；会话是可吊销的行记录，强制下线递增 `token_version`
+  （吊销全部会话）。
 - **Web 控制台** —— Vue 3 + shadcn-vue，亮/暗主题，五种语言，内嵌于二进制。
   管理面覆盖提供商、模型、路由、用量、支付、邮件、公告、OAuth 与识别规则。
 
@@ -77,13 +80,16 @@
 ### Docker（推荐）
 
 ```bash
+docker volume create hermes-router-data
+# 一次性建库（服务本身从不自动迁移）：
+docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
   -p 2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
-无需环境变量：数据库、主密钥与 JWT 密钥会在首次启动时于数据卷内自动创建。
-多架构镜像：`linux/amd64` 与 `linux/arm64`。
+无需环境变量。主密钥与 JWT 密钥会在数据卷内自动生成；数据库须在首次启动前用
+`migrate` 命令创建一次。多架构镜像：`linux/amd64` 与 `linux/arm64`。
 
 ### 发布二进制
 
@@ -110,17 +116,19 @@ Android 压缩包附带 `libc++_shared.so`，运行时使用
 
 > 任何 Cargo 命令之前**先构建前端**：控制台在编译期内嵌，缺少 `webui/dist` 会构建失败。
 >
-> 将 `hermes-router`、`hermes-core` 与 `hermes-driver` 放在同级目录；两个跨仓
-> revision 分别固定在 `.github/` 下。
+> 将 `hermes-router`、`hermes-core`、`hermes-driver` 与 `hermes-web` 放在同级目录；
+> 三个跨仓 revision 分别固定在 `.github/` 下。
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
 git clone https://github.com/lioisme/hermes-driver.git hermes-driver
+git clone https://github.com/lioisme/hermes-web.git hermes-web
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
 git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
-cd webui && npm ci && npm run build && cd ..
+git -C ../hermes-web checkout --detach "$(tr -d '\r\n' < .github/hermes-web-revision)"
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 cargo build --release -p hermes-router-server
 # 二进制：target/release/hermes-router
 ```
@@ -128,11 +136,13 @@ cargo build --release -p hermes-router-server
 ## 快速开始
 
 ```bash
-./hermes-router            # http://127.0.0.1:2017
+./hermes-router migrate --db hermes-router.db   # 一次性建库
+./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
 ```
 
-空数据目录下，网关会自行创建并初始化数据库。在浏览器中注册第一个账户 ——
-首个注册用户即管理员。端口、密钥、会话均有可用默认值；需要覆盖时再看 `.env.example`。
+服务运行时从不创建或迁移数据库；请先运行一次 `migrate`（schema 升级后也需运行）。
+在浏览器中注册第一个账户 —— 首个注册用户即管理员。端口、密钥、会话均有可用
+默认值；需要覆盖时再看 `.env.example`。
 
 然后打开控制台，创建**提供商**（驱动 + Base URL + 密钥）、**上游模型**、
 带定价的**平台模型**，并为账户充值（钱包调整或兑换码）。
@@ -160,9 +170,10 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 
 | 仓库 | 职责 |
 |---|---|
-| [hermes-router](https://github.com/lioisme/hermes-router) | 网关宿主：业务域、API、WebUI、部署。 |
+| [hermes-router](https://github.com/lioisme/hermes-router) | 网关宿主：业务域、API、控制台内嵌、部署。 |
 | [hermes-core](https://github.com/lioisme/hermes-core) | 可复用 Rust 基础设施：路由、计价、用量、协议适配与驱动契约。 |
 | [hermes-driver](https://github.com/lioisme/hermes-driver) | 公开提供商驱动：厂商集成，单一接线 bundle。 |
+| [hermes-web](https://github.com/lioisme/hermes-web) | Web 控制台：Vue 3 应用，可由网关内嵌或静态托管。 |
 
 ## 文档
 
@@ -173,7 +184,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [营销](docs/MARKETING.md) · [数据](docs/DATA.md)
 - [凭证](docs/CREDENTIALS.md) · [协议](docs/PROTOCOLS.md)
 - [运维](docs/OPERATIONS.md) · [开发](docs/DEVELOPMENT.md)
-- [WebUI](docs/WEBUI.md) · [设计](docs/DESIGN.md) · [术语](docs/TERMS.md)
+- [Web 控制台](https://github.com/lioisme/hermes-web) · [术语](docs/TERMS.md)
 - [更新日志](CHANGELOG.md) · [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md)
 
 ## 社区

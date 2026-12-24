@@ -108,8 +108,8 @@ async fn cadmium_failure_row_carries_leg_and_attribution() {
     let user = access_token(&state, &seed.user_id);
 
     let (status, body) = chat(&state, &user).await;
-    // UNBITRIUM_V1 D4(业主令⑥):上游 5xx → 客户端收网关自有 503(上游码仅台账)。
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    // OGANESSON_V1 T3.4:上游 5xx → 502(上游码仅台账)。
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
 
     let (channel_id, pm_id, duration_ms, code, source, upstream_status, upstream_rid) =
         fail_row(&state, &pool, &seed.user_id).await;
@@ -153,8 +153,8 @@ async fn cadmium_three_leg_failure_lands_exactly_one_row() {
     let user = access_token(&state, &seed.user_id);
 
     let (status, body) = chat(&state, &user).await;
-    // UNBITRIUM_V1 D4(业主令⑥):上游 5xx → 客户端收网关自有 503(上游码仅台账)。
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    // OGANESSON_V1 T3.4:上游 5xx → 502(上游码仅台账)。
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
 
     state.business.reporter.flush().await.unwrap();
     let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM call_logs WHERE user_id = ?")
@@ -308,8 +308,8 @@ async fn cadmium_cooled_leg_yields_and_the_switch_restores_legacy() {
         before + 2,
         "AC-11:唯一腿在冷却时必须仍被尝试(fail-open;两把 Key 各一次);响应 = {body}"
     );
-    // UNBITRIUM_V1 D4(业主令⑥):上游 5xx → 客户端收网关自有 503(上游码仅台账)。
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    // OGANESSON_V1 T3.4:上游 5xx → 502(上游码仅台账)。
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");
     assert_eq!(
         body["error"]["message"], "The upstream service returned an error.",
         "令⑨:客户端只拿网关自有文案(上游原文不入客户端面),而非平台侧候选耗尽归因: {body}"

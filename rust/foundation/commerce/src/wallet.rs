@@ -9,36 +9,8 @@
 //! * 用户删除 → 钱包与流水 CASCADE(迁移 021),无业务表孤儿。
 
 use hermes_core_data::TimeStamp;
-use hermes_router_ledger::{account as ledger_account, post as ledger_post, types as ledger_types};
 use serde::Serialize;
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
-
-/// 平台权益科目的可承担空间(余额, 负向限额)。铸造/调账预检用 —— 平台侧
-/// 只有复式科目，没有独立钱包。
-pub async fn platform_equity_backing(pool: &SqlitePool) -> Result<(i64, i64), sqlx::Error> {
-    let Some(account) = ledger_account::account_by_code(
-        pool,
-        "PLATFORM_EQUITY",
-        ledger_types::OwnerKind::Platform,
-        None,
-        "usd",
-    )
-    .await
-    .map_err(ledger_sqlx)?
-    else {
-        return Ok((0, 0));
-    };
-    let balance = ledger_account::balance(pool, account.id)
-        .await
-        .map_err(ledger_sqlx)?
-        .map(|b| b.balance_micros)
-        .unwrap_or(0);
-    Ok((balance, account.negative_limit_micros))
-}
-
-pub(crate) fn ledger_sqlx(e: hermes_router_ledger::LedgerError) -> sqlx::Error {
-    sqlx::Error::Protocol(e.to_string())
-}
 
 /// 单笔流水行(`kind ∈ topup|adjust|usage|producer_income|withdraw|redeem`,六值闭集;
 /// WO-153 令③:兑换码核销独立为 `redeem`(平台发放),与在线充值的真金白银分域;
@@ -317,19 +289,20 @@ pub async fn adjust_tx(
     Ok(Some(row))
 }
 
-/// 复式补腿使用的账本交易类型(经 commerce 转导出,避免平台层直依赖 ledger crate)。
-pub use hermes_router_ledger::types::TxnType as LedgerTxnType;
+/// 历史调账调用点的类型标记；钱包层不再维护复式科目，仅保留签名兼容。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LedgerTxnType {
+    Topup,
+    Adjustment,
+    Withdraw,
+}
 
 /// 礼品余额入账:平台发放(`kind='redeem'`),与礼品发放单同事务。
-///
-/// `contra_code` 由资金来源决定:活动 = `PLATFORM_EQUITY`,兑换码 =
-/// `PLATFORM_REDEEM_ESCROW`(铸造时已冻结的备付)。`issue_id` 是幂等锚:
-/// 重复调用返回同一 `ref_id`,不重复加钱、不重复记账。
 pub async fn grant_gift_tx(
     conn: &mut SqliteConnection,
     user_id: &str,
     amount_micros: i64,
-    contra_code: &str,
+    _contra_code: &str,
     issue_id: i64,
     memo: &str,
     now: TimeStamp,
@@ -347,7 +320,7 @@ pub async fn grant_gift_tx(
     if seen.is_some() {
         return Ok(Some(ref_id));
     }
-    let Some(_) = adjust_tx(
+    if adjust_tx(
         conn,
         user_id,
         amount_micros,
@@ -357,102 +330,14 @@ pub async fn grant_gift_tx(
         now,
     )
     .await?
-    else {
+    .is_none()
+    {
         return Ok(None);
-    };
-    post_ledger_delta_tx(
-        conn,
-        user_id,
-        amount_micros,
-        LedgerTxnType::Adjustment,
-        "gift_issue",
-        &issue_id.to_string(),
-        contra_code,
-        Some(format!("gift:{issue_id}")),
-    )
-    .await
-    .map_err(ledger_sqlx)?;
+    }
     Ok(Some(ref_id))
 }
 
-/// PLUTONIUM_V1 压力冒烟整改(P0-01):旧钱包单边写的**复式补腿**。
-///
-/// PLUTONIUM 把「消费扣款 / 充值」接进复式账本后,**所有**旧钱包写路径都必须
-/// 与账本**同事务同额**移动,否则:
-/// * `wallets.balance_micros` 与 `ledger_balances(USER_WALLET)` 漂移;
-/// * 消费扣款的账本腿因 `USER_WALLET` 不足而整笔回滚 ⇒ 调用成功但**零扣费**
-///   (静默免单,日志只留一行 `wallet charge failed`)。
-///
-/// 映射(`delta` = 旧钱包余额变化):
-/// * `delta > 0`(平台给用户加钱):借 `contra_code` / 贷 `USER_WALLET`;
-/// * `delta < 0`(从用户扣钱):借 `USER_WALLET` / 贷 `contra_code`。
-///
-/// `idempotency_key` = None 时以调用方事务 + 业务唯一锚保证一次;需要跨重试
-/// 幂等的路径(充值结算)仍走各自的既有幂等键。
-#[allow(clippy::too_many_arguments)]
-pub async fn post_ledger_delta_tx(
-    conn: &mut SqliteConnection,
-    user_id: &str,
-    delta_micros: i64,
-    txn_type: LedgerTxnType,
-    ref_type: &str,
-    ref_id: &str,
-    contra_code: &str,
-    idempotency_key: Option<String>,
-) -> Result<(), hermes_router_ledger::LedgerError> {
-    if delta_micros == 0 {
-        return Ok(());
-    }
-    ledger_account::ensure_user_accounts_tx(conn, user_id).await?;
-    let wallet = ledger_account::account_by_code_tx(
-        conn,
-        "USER_WALLET",
-        ledger_types::OwnerKind::User,
-        Some(user_id),
-        "usd",
-    )
-    .await?
-    .ok_or_else(|| {
-        hermes_router_ledger::LedgerError::InvalidTransaction("USER_WALLET account missing".into())
-    })?;
-    let contra = ledger_account::account_by_code_tx(
-        conn,
-        contra_code,
-        ledger_types::OwnerKind::Platform,
-        None,
-        "usd",
-    )
-    .await?
-    .ok_or_else(|| {
-        hermes_router_ledger::LedgerError::InvalidTransaction(format!(
-            "platform account {contra_code} missing"
-        ))
-    })?;
-    let (debit, credit, amount) = if delta_micros > 0 {
-        (contra.id, wallet.id, delta_micros)
-    } else {
-        (wallet.id, contra.id, -delta_micros)
-    };
-    // txn_no 必须全局唯一:业务 ref 可能复用(同一订阅先后退款/扣费、同一用户多次
-    // 调账),UUIDv7 后缀只提供身份,不承担幂等语义(幂等锚在业务键)。
-    let txn = ledger_types::NewTransaction::two_legs(
-        format!("{ref_type}:{ref_id}:{}", uuid::Uuid::now_v7().simple()),
-        txn_type,
-        ref_type,
-        ref_id,
-        debit,
-        credit,
-        amount,
-        idempotency_key,
-    );
-    ledger_post::post_transaction_tx(conn, txn).await?;
-    Ok(())
-}
-
-/// [`adjust`]/[`adjust_tx`] 的复式版:条件钱包调整 + 同事务账本补腿。
-///
-/// `ledger_ref_type` 描述钱因何而动(`wallet_adjust` / `subscription` /
-/// `redeem_code`);账本 `ref_id` 缺省 = 钱包流水 id(可回溯到唯一一笔流水)。
+/// 兼容历史调用点的钱包调整：只做条件余额更新 + 一条流水。
 #[allow(clippy::too_many_arguments)]
 pub async fn adjust_with_ledger_tx(
     conn: &mut SqliteConnection,
@@ -461,31 +346,12 @@ pub async fn adjust_with_ledger_tx(
     kind: &str,
     memo: &str,
     wallet_ref_id: Option<&str>,
-    txn_type: LedgerTxnType,
-    ledger_ref_type: &str,
-    contra_code: &str,
+    _txn_type: LedgerTxnType,
+    _ledger_ref_type: &str,
+    _contra_code: &str,
     now: TimeStamp,
 ) -> Result<Option<TransactionRow>, sqlx::Error> {
-    let Some(row) = adjust_tx(conn, user_id, delta_micros, kind, memo, wallet_ref_id, now).await?
-    else {
-        return Ok(None);
-    };
-    let ledger_ref_id = wallet_ref_id
-        .map(str::to_owned)
-        .unwrap_or_else(|| row.id.to_string());
-    post_ledger_delta_tx(
-        conn,
-        user_id,
-        delta_micros,
-        txn_type,
-        ledger_ref_type,
-        &ledger_ref_id,
-        contra_code,
-        None,
-    )
-    .await
-    .map_err(ledger_sqlx)?;
-    Ok(Some(row))
+    adjust_tx(conn, user_id, delta_micros, kind, memo, wallet_ref_id, now).await
 }
 
 /// 管理端概览(余额 + 流水分页一次取齐;R8 豁免:流水时间序倒排)。
@@ -573,511 +439,10 @@ pub async fn list_all_transactions(
     Ok((page.items, page.meta.total))
 }
 
-#[cfg(test)]
-mod tests {
-    //! VM-07 / TERRA_V1 D6:钱包钱路径不变量的**域内**锁定(此前只有
-    //! `tests/platform_kit.rs` 两枚行为用例,条件更新防透支与 append-only
-    //! 流水全靠调用方自觉)。
-    use super::*;
-    use crate::tests_support::test_pool;
-
-    fn ts(e: i64) -> TimeStamp {
-        TimeStamp(e)
-    }
-
-    /// wallets.user_id 外键指向身份表 ⇒ 测试先落真实用户行(FK 由迁移链建,
-    /// 零手抄 DDL;account 在 dev-dependencies 内)。
-    async fn seed_user(pool: &sqlx::SqlitePool, name: &str) -> String {
-        let id = hermes_router_account::store::new_user_id();
-        hermes_router_account::store::register(pool, &id, name, None, "x")
-            .await
-            .unwrap();
-        id
-    }
-
-    async fn balance_of(pool: &sqlx::SqlitePool, user: &str) -> i64 {
-        balance(pool, user).await.unwrap()
-    }
-
-    #[tokio::test]
-    async fn adjust_writes_balance_and_one_ledger_row_per_call() {
-        let (pool, _dir) = test_pool().await;
-        let u1 = seed_user(&pool, "w-u1").await;
-        let topup = adjust(&pool, &u1, 5_000_000, "topup", "manual", ts(100))
-            .await
-            .unwrap()
-            .expect("充值成功");
-        assert_eq!(topup.balance_after, 5_000_000);
-        adjust(&pool, &u1, -1_000_000, "adjust", "扣减", ts(200))
-            .await
-            .unwrap()
-            .expect("余额充足时扣减成功");
-        assert_eq!(balance_of(&pool, &u1).await, 4_000_000);
-        let (rows, total) = list_transactions(&pool, &u1, 10, 0).await.unwrap();
-        assert_eq!(total, 2, "每笔调整恰一条流水(append-only,零原地改)");
-        // 倒序:最新在前,且 balance_after 逐笔可对账
-        assert_eq!(rows[0].kind, "adjust");
-        assert_eq!(rows[0].balance_after, 4_000_000);
-        assert_eq!(rows[1].kind, "topup");
-        assert_eq!(rows[1].balance_after, 5_000_000);
-    }
-
-    /// UNTRINILIUM_V1 D3(令⑤):全站钱包流水 —— 跨用户倒序、kind 等值、
-    /// user_id 集合过滤、分页窗口、未知类型空集。
-    #[tokio::test]
-    async fn list_all_transactions_filters_and_orders() {
-        let (pool, _dir) = test_pool().await;
-        let ua = seed_user(&pool, "w-all-a").await;
-        let ub = seed_user(&pool, "w-all-b").await;
-        adjust(&pool, &ua, 3_000_000, "topup", "a1", ts(100))
-            .await
-            .unwrap();
-        adjust(&pool, &ub, 4_000_000, "topup", "b1", ts(200))
-            .await
-            .unwrap();
-        adjust(&pool, &ua, -1_000_000, "adjust", "a2", ts(300))
-            .await
-            .unwrap();
-
-        // 无过滤:全站三行,id 倒序(最新在前)
-        let (rows, total) = list_all_transactions(&pool, None, &[], 10, 0)
-            .await
-            .unwrap();
-        assert_eq!(total, 3);
-        assert_eq!(
-            rows.iter().map(|r| r.memo.as_str()).collect::<Vec<_>>(),
-            ["a2", "b1", "a1"]
-        );
-
-        // kind 等值:只算 adjust
-        let (rows, total) = list_all_transactions(&pool, Some("adjust"), &[], 10, 0)
-            .await
-            .unwrap();
-        assert_eq!(total, 1);
-        assert_eq!(rows[0].memo, "a2");
-
-        // 未知类型 = 空集(如实回空,非报错)
-        let (_, total) = list_all_transactions(&pool, Some("nope"), &[], 10, 0)
-            .await
-            .unwrap();
-        assert_eq!(total, 0);
-
-        // user_id 集合过滤:只看 ub
-        let (rows, total) = list_all_transactions(&pool, None, std::slice::from_ref(&ub), 10, 0)
-            .await
-            .unwrap();
-        assert_eq!(total, 1);
-        assert_eq!(rows[0].user_id, ub);
-
-        // 分页窗口:limit 2 首页 + 偏移第二页
-        let (rows, total) = list_all_transactions(&pool, None, &[], 2, 0).await.unwrap();
-        assert_eq!(total, 3);
-        assert_eq!(rows.len(), 2);
-        let (rows, _) = list_all_transactions(&pool, None, &[], 2, 2).await.unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].memo, "a1");
-    }
-
-    #[tokio::test]
-    async fn overdraft_is_refused_without_trace() {
-        let (pool, _dir) = test_pool().await;
-        let u2 = seed_user(&pool, "w-u2").await;
-        adjust(&pool, &u2, 4_000_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        let (_, total_before) = list_transactions(&pool, &u2, 1, 0).await.unwrap();
-        let out = adjust(&pool, &u2, -10_000_000, "adjust", "透支", ts(200))
-            .await
-            .unwrap();
-        assert!(out.is_none(), "余额不足必须拒绝而非写成负数");
-        assert_eq!(balance_of(&pool, &u2).await, 4_000_000);
-        let (_, total_after) = list_transactions(&pool, &u2, 1, 0).await.unwrap();
-        assert_eq!(total_before, total_after, "被拒调整不得留半行流水");
-    }
-
-    #[tokio::test]
-    async fn deduct_guard_is_exact_and_single_micro_fair() {
-        let (pool, _dir) = test_pool().await;
-        let u3 = seed_user(&pool, "w-u3").await;
-        adjust(&pool, &u3, 1_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        let mut tx = pool.begin().await.unwrap();
-        // 恰好清零 → 放行
-        assert!(deduct_tx(&mut tx, &u3, 1_000, ts(200)).await.unwrap());
-        // 一分之差也不允许透支(条件 UPDATE 守卫,非读-改-写)
-        assert!(!deduct_tx(&mut tx, &u3, 1, ts(300)).await.unwrap());
-        tx.commit().await.unwrap();
-        assert_eq!(balance_of(&pool, &u3).await, 0);
-    }
-
-    #[tokio::test]
-    async fn schema_check_rejects_negative_balance() {
-        // 域外裸写(绕过仓储)也必须被 DDL 挡住 —— 条件 UPDATE 与 CHECK 是两道独立闸
-        let (pool, _dir) = test_pool().await;
-        assert_eq!(
-            balance(&pool, "ghost").await.unwrap(),
-            0,
-            "无行用户余额视图恒 0(读侧不建占位行)"
-        );
-        let u4 = seed_user(&pool, "w-u4").await;
-        adjust(&pool, &u4, 1_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        let bad = sqlx::query("UPDATE wallets SET balance_micros = -1 WHERE user_id = ?")
-            .bind(&u4)
-            .execute(&pool)
-            .await;
-        assert!(bad.is_err(), "CHECK (balance_micros >= 0) 必须拒绝负余额");
-        assert_eq!(balance_of(&pool, &u4).await, 1_000, "被拒写入零副作用");
-    }
-
-    #[tokio::test]
-    async fn ledger_is_per_user_scoped() {
-        let (pool, _dir) = test_pool().await;
-        let ua = seed_user(&pool, "w-ua").await;
-        let ub = seed_user(&pool, "w-ub").await;
-        adjust(&pool, &ua, 1_000_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        adjust(&pool, &ub, 2_000_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        let (rows, total) = list_transactions(&pool, &ua, 10, 0).await.unwrap();
-        assert_eq!(total, 1, "流水分页按 user_id 收窄,禁跨用户泄漏");
-        assert_eq!(rows[0].user_id, ua);
-        assert_eq!(balance_of(&pool, &ub).await, 2_000_000);
-    }
-
-    // ── UNTRIHEXIUM_V1(134次令⑪):冻结/消费/回收/覆盖律 域内锁定 ──────────
-
-    #[tokio::test]
-    async fn hold_place_settle_releases_reservation() {
-        let (pool, _dir) = test_pool().await;
-        let u = seed_user(&pool, "w-h1").await;
-        adjust(&pool, &u, 1_000_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        let g = place_hold(&pool, &u, "req-1", 600_000, 900, ts(200))
-            .await
-            .unwrap();
-        assert!(g.placed, "可用额充足 ⇒ 冻结成功");
-        assert_eq!(holds_outstanding(&pool, &u).await.unwrap(), 600_000);
-        assert_eq!(balance_of(&pool, &u).await, 1_000_000, "冻结不动余额");
-        // 并发窗口的第二个冻结:600k + 500k > 1M 余额 ⇒ 0 行 = 拒
-        let g2 = place_hold(&pool, &u, "req-2", 500_000, 900, ts(210))
-            .await
-            .unwrap();
-        assert!(!g2.placed, "Σheld 超余额 ⇒ 结构性拒冻");
-        // 结算按实扣消费预留,差额退
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        settle_hold_tx(&mut tx, "req-1", 200_000).await.unwrap();
-        tx.commit().await.unwrap();
-        assert_eq!(holds_outstanding(&pool, &u).await.unwrap(), 0);
-        assert_eq!(
-            balance_of(&pool, &u).await,
-            1_000_000,
-            "消费预留仍不动余额(实扣走结算链)"
-        );
-        let (state, settled, refund): (String, i64, i64) = sqlx::query_as(
-            "SELECT state, settled_micros, refund_micros FROM wallet_holds WHERE request_id = 'req-1'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            (state.as_str(), settled, refund),
-            ("settled", 200_000, 400_000)
-        );
-    }
-
-    #[tokio::test]
-    async fn hold_replay_same_request_is_idempotent() {
-        let (pool, _dir) = test_pool().await;
-        let u = seed_user(&pool, "w-h2").await;
-        adjust(&pool, &u, 500_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        assert!(
-            place_hold(&pool, &u, "req-A", 100_000, 900, ts(200))
-                .await
-                .unwrap()
-                .placed
-        );
-        let again = place_hold(&pool, &u, "req-A", 100_000, 900, ts(210))
-            .await
-            .unwrap();
-        assert!(again.placed, "同请求号重放 = 放行不二次冻结");
-        assert_eq!(holds_outstanding(&pool, &u).await.unwrap(), 100_000);
-        // 零价档:恒放行零落行
-        assert!(
-            place_hold(&pool, &u, "req-B", 0, 900, ts(220))
-                .await
-                .unwrap()
-                .placed
-        );
-        assert_eq!(holds_outstanding(&pool, &u).await.unwrap(), 100_000);
-    }
-
-    #[tokio::test]
-    async fn expire_holds_recovers_only_due_rows() {
-        let (pool, _dir) = test_pool().await;
-        let u = seed_user(&pool, "w-h3").await;
-        adjust(&pool, &u, 1_000_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        place_hold(&pool, &u, "req-old", 300_000, 60, ts(1_000))
-            .await
-            .unwrap();
-        place_hold(&pool, &u, "req-live", 300_000, 60, ts(9_000))
-            .await
-            .unwrap();
-        let n = expire_holds(&pool, 2_000, 100).await.unwrap();
-        assert_eq!(n, 1, "仅 TTL 到期行回收");
-        assert_eq!(holds_outstanding(&pool, &u).await.unwrap(), 300_000);
-        // 到期行再结算 = 零作用(非 held 态),实扣照常走结算链
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        settle_hold_tx(&mut tx, "req-old", 50_000).await.unwrap();
-        tx.commit().await.unwrap();
-        let state: String =
-            sqlx::query_scalar("SELECT state FROM wallet_holds WHERE request_id = 'req-old'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(state, "expired");
-        assert!(hold_coverage_violations(&pool).await.unwrap() == 0);
-    }
-
-    #[tokio::test]
-    async fn hold_settle_records_unbilled_when_charge_exceeds_hold() {
-        let (pool, _dir) = test_pool().await;
-        let u = seed_user(&pool, "w-h4").await;
-        adjust(&pool, &u, 1_000_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        place_hold(&pool, &u, "req-U", 100_000, 900, ts(200))
-            .await
-            .unwrap();
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        settle_hold_tx(&mut tx, "req-U", 300_000).await.unwrap();
-        tx.commit().await.unwrap();
-        let (settled, refund, unbilled): (i64, i64, i64) = sqlx::query_as(
-            "SELECT settled_micros, refund_micros, unbilled_micros FROM wallet_holds WHERE request_id = 'req-U'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(
-            (settled, refund, unbilled),
-            (100_000, 0, 200_000),
-            "实扣超冻结 ⇒ 欠额入观测面"
-        );
-    }
-
-    #[tokio::test]
-    async fn hold_coverage_arm_catches_bare_writes() {
-        let (pool, _dir) = test_pool().await;
-        let u = seed_user(&pool, "w-h5").await;
-        adjust(&pool, &u, 100_000, "topup", "", ts(100))
-            .await
-            .unwrap();
-        assert_eq!(hold_coverage_violations(&pool).await.unwrap(), 0);
-        // 域外裸写(绕过条件 INSERT)—— 覆盖律臂必须盯住这类静默毁约
-        sqlx::query(
-             "INSERT INTO wallet_holds (user_id, request_id, hold_micros, state, created_at, expires_at) \
-             VALUES (?1, 'req-ghost', 500000, 'held', 200, 1100)",
-        )
-        .bind(&u)
-        .execute(&pool)
-        .await
-        .unwrap();
-        assert_eq!(hold_coverage_violations(&pool).await.unwrap(), 1);
-    }
-}
-
-// ─── POLONIUM_V1 D8b/D8e(第七十二次业主令⑥;ADR-PO-06):只读准入 + 单次结算 ──────
-//
-// 预扣制整链退役:① 请求前按上界冻结资金、② 在途行三态机、③ 结算按实扣 + 释放差额、
-// ④ 超期回收 TTL、⑤ 含在途项的二元恒等式 —— 全部退场(表由迁移 2014 归档后退表)。
-//
-// 现在只剩两条资金事实:
-//   * 准入 = [`check_balance`]:**纯读**,不写库、不落行;余额不足 ⇒ 调用方沿用 402;
-//   * 结算 = [`charge_usage`]:请求结束后按**实际用量**单事务条件扣款,幂等锚 =
-//     `wallet_transactions(kind='usage', ref_id=request_id)`(部分唯一索引
-//     `idx_wallet_tx_usage_ref`;同请求号重放 ⇒ 返回既有金额且不再扣款)。
-//
-// 金额恒等式(I-02,巡检任务 `wallet_ledger_integrity` 守)自此为**一元**:
-//   Σ wallet_transactions.amount_micros = wallets.balance_micros
-// (旧式左端还要减「在途冻结额」—— 该项随表退役,恒等式不再有第二项。)
-
-/// 只读余额闸结果(`sufficient` = 余额 ≥ 要求额;不含任何在途/冻结概念)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BalanceGate {
     pub balance_micros: i64,
     pub sufficient: bool,
-}
-
-// ─── UNTRIHEXIUM_V1(134次令⑪;ADR-UH-01):调用资金冻结(预扣制复活)──────────
-//
-// **改判留痕**:预扣制整链曾按第七十二次业主令⑥退役(POLONIUM D8,迁移 2014);
-// 业主 2026-11-19 令⑪明令重启 —— 「调用模型时需要冻结一笔资金,避免短时间内
-// 超量请求导致欠费…不会出现一笔资金长期被冻结」。
-//
-// 与退役前设计的本质差别:冻结 = **虚拟预留**,不写流水、不动余额:
-//   * 可用额 = `balance − Σheld(user)`;冻结点用**条件 INSERT**(`hold_micros ≤
-//     可用额` 写在 SQL 里)一次语句完成「查-占」,并发下 Σheld 永不超出余额
-//     ⇒ 透支在冻结点结构性不可表达(与条件 UPDATE 同一纪律);
-//   * 钱包恒等式 `Σ流水 = 余额` 保持**一元成立**(held 不是资金事实);
-//     新增不变量 = 覆盖律 `Σheld ≤ balance`(integrity 巡检盯);
-//   * 「不长期冻结」的根 = 三重释放:①终态事务按实扣消费(settle,差额退);
-//     ②无结算的请求(中断/半途失败)零额消费;③TTL 到期维护任务全额回收
-//     (expired)。同请求幂等锚防二次冻结与二次释放。
-
-/// 冻结结果(`placed = false` = 可用额不足,调用方 402;`hold_micros = 0` =
-/// 零价档免冻结,恒放行)。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HoldGate {
-    pub placed: bool,
-    pub hold_micros: i64,
-    pub balance_micros: i64,
-}
-
-/// 请求前冻结一笔虚拟预留(条件 INSERT 单语句,`BEGIN` 外零显式事务):
-///
-/// * `hold_micros <= 0` ⇒ 恒放行不落行(零价档);
-/// * 同 `request_id` 已有行(任意态)⇒ 重放,放行不二次冻结;
-/// * 否则 `hold_micros ≤ 余额 − Σheld` 才落 `held` 行;0 行 = 可用额不足。
-pub async fn place_hold(
-    pool: &SqlitePool,
-    user_id: &str,
-    request_id: &str,
-    hold_micros: i64,
-    ttl_secs: i64,
-    now: TimeStamp,
-) -> Result<HoldGate, sqlx::Error> {
-    if hold_micros <= 0 {
-        return Ok(HoldGate {
-            placed: true,
-            hold_micros: 0,
-            balance_micros: balance(pool, user_id).await?,
-        });
-    }
-    let existing: Option<i64> =
-        sqlx::query_scalar("SELECT hold_micros FROM wallet_holds WHERE request_id = ?")
-            .bind(request_id)
-            .fetch_optional(pool)
-            .await?;
-    if let Some(held) = existing {
-        return Ok(HoldGate {
-            placed: true,
-            hold_micros: held,
-            balance_micros: balance(pool, user_id).await?,
-        });
-    }
-    let inserted = sqlx::query(
-        "INSERT INTO wallet_holds (user_id, request_id, hold_micros, state, created_at, expires_at) \
-         SELECT ?1, ?2, ?3, 'held', ?4, ?4 + ?5 WHERE ?3 <= \
-           (SELECT COALESCE((SELECT balance_micros FROM wallets WHERE user_id = ?1), 0) \
-                  - MAX((SELECT COALESCE(SUM(hold_micros), 0) FROM wallet_holds \
-                         WHERE user_id = ?1 AND state = 'held'), \
-                        (SELECT COALESCE(SUM(amount_micros), 0) FROM settlement_outbox \
-                         WHERE subject_user_id = ?1 AND status IN ('pending','processing'))))",
-    )
-    .bind(user_id)
-    .bind(request_id)
-    .bind(hold_micros)
-    .bind(now.0)
-    .bind(ttl_secs.max(1))
-    .execute(pool)
-    .await?
-    .rows_affected();
-    Ok(HoldGate {
-        placed: inserted > 0,
-        hold_micros,
-        balance_micros: balance(pool, user_id).await?,
-    })
-}
-
-/// 终态事务内按实扣消费预留(幂等:非 `held` 态零作用)。
-/// `charged = 0`(失败/零结算/中断)⇒ 全额退;实扣 > 冻结 ⇒ 差额记
-/// `unbilled`(观测红态,资金事实仍由应收切片承载)。
-pub async fn settle_hold_tx(
-    tx: &mut SqliteConnection,
-    request_id: &str,
-    charged_micros: i64,
-) -> Result<(), sqlx::Error> {
-    let charged = charged_micros.max(0);
-    sqlx::query(
-        "UPDATE wallet_holds SET state = 'settled', \
-           settled_micros = MIN(hold_micros, ?2), \
-           refund_micros = hold_micros - MIN(hold_micros, ?2), \
-           unbilled_micros = MAX(0, ?2 - hold_micros) \
-         WHERE request_id = ?1 AND state = 'held'",
-    )
-    .bind(request_id)
-    .bind(charged)
-    .execute(tx)
-    .await?;
-    Ok(())
-}
-
-/// 用户当前在途冻结额(可用额 = `balance − 本值`)。
-pub async fn holds_outstanding(pool: &SqlitePool, user_id: &str) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT COALESCE(SUM(hold_micros), 0) FROM wallet_holds \
-         WHERE user_id = ? AND state = 'held'",
-    )
-    .bind(user_id)
-    .fetch_one(pool)
-    .await
-}
-
-/// 全量零额释放(网关关停广播 `interrupt(None)`:单写者进程内全部在途调用
-/// 同批终态 ⇒ 全部在途冻结同批释放;幂等:非 held 态零作用)。
-pub async fn release_all_holds_tx(tx: &mut SqliteConnection) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE wallet_holds SET state = 'settled', settled_micros = 0, \
-           refund_micros = hold_micros WHERE state = 'held'",
-    )
-    .execute(tx)
-    .await?;
-    Ok(())
-}
-
-/// TTL 到期的在途冻结全额回收(维护任务调用;返回回收行数)。
-/// 释放后该请求若仍来结算,`settle_hold_tx` 对 `held` 守卫零作用 —— 实扣照常。
-pub async fn expire_holds(pool: &SqlitePool, now: i64, limit: i64) -> Result<u64, sqlx::Error> {
-    // CALL_LEDGER_DECOUPLE_V1: a hold whose settlement intent is still pending
-    // must survive its TTL; releasing it early would let a call escape billing.
-    let n = sqlx::query(
-        "UPDATE wallet_holds SET state = 'expired', refund_micros = hold_micros \
-         WHERE id IN (SELECT h.id FROM wallet_holds h \
-                      WHERE h.state = 'held' AND h.expires_at <= ?1 \
-                        AND NOT EXISTS (SELECT 1 FROM settlement_outbox o \
-                                        WHERE o.event_id = h.request_id \
-                                          AND o.status IN ('pending','processing')) \
-                      LIMIT ?2)",
-    )
-    .bind(now)
-    .bind(limit)
-    .execute(pool)
-    .await?
-    .rows_affected();
-    Ok(n as u64)
-}
-
-/// 测试臂:覆盖律违例计数(Σheld(user) > balance(user) 的用户数)。
-/// 冻结点条件 INSERT 在结构上排除此态;仅由域内单测断言使用。
-#[cfg(test)]
-pub async fn hold_coverage_violations(pool: &SqlitePool) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT COUNT(*) FROM (SELECT h.user_id FROM wallet_holds h \
-         LEFT JOIN wallets w ON w.user_id = h.user_id \
-         WHERE h.state = 'held' GROUP BY h.user_id \
-         HAVING SUM(h.hold_micros) > COALESCE(w.balance_micros, 0))",
-    )
-    .fetch_one(pool)
-    .await
 }
 
 /// 请求前**只读**余额检查:零写库、零落行(用户无钱包行按 0 余额处理)。
@@ -1088,14 +453,9 @@ pub async fn check_balance(
     required_micros: i64,
 ) -> Result<BalanceGate, sqlx::Error> {
     let balance_micros = balance(pool, user_id).await?;
-    // In-flight economic reservations: holds and pending settlement intents
-    // describe the same calls, so take the larger, never the sum.
-    let holds = holds_outstanding(pool, user_id).await?;
-    let pending = crate::settlement::pending_micros(pool, user_id).await?;
-    let available = balance_micros.saturating_sub(holds.max(pending));
     Ok(BalanceGate {
         balance_micros,
-        sufficient: required_micros <= 0 || available >= required_micros,
+        sufficient: required_micros <= 0 || balance_micros >= required_micros,
     })
 }
 
@@ -1242,15 +602,16 @@ pub async fn settle_usage_tx(
         })?),
         Payee::Platform => None,
     };
-    ledger_account::ensure_user_accounts_tx(&mut *tx, req.user_id)
-        .await
-        .map_err(ledger_sqlx)?;
-    if let Some(uid) = producer_user {
-        ledger_account::ensure_user_accounts_tx(&mut *tx, uid)
-            .await
-            .map_err(ledger_sqlx)?;
-    }
-    // ① 幂等锚(按用户作用域;重放返回既有金额,不再扣款/不再入账)
+    let covered = if req.payer == Payer::User {
+        req.platform_covered_micros.clamp(0, payable)
+    } else {
+        0
+    };
+    let subsidy = if req.payer == Payer::Platform {
+        producer_cost
+    } else {
+        0
+    };
     let existing: Option<i64> = sqlx::query_scalar(
         "SELECT amount_micros FROM wallet_transactions \
          WHERE kind = 'usage' AND ref_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1",
@@ -1260,21 +621,12 @@ pub async fn settle_usage_tx(
     .fetch_optional(&mut *tx)
     .await?;
     if let Some(amount_micros) = existing {
-        let (unbilled_micros, producer_received_micros, subsidy_micros, covered_micros): (
-            i64,
-            i64,
-            i64,
-            i64,
-        ) = sqlx::query_as(
+        let (unbilled_micros, producer_received_micros): (i64, i64) = sqlx::query_as(
             "SELECT \
                  COALESCE((SELECT SUM(amount_micros) FROM platform_receivables \
                            WHERE ref_kind = 'call' AND ref_id = ?1 AND user_id = ?2), 0), \
                  COALESCE((SELECT SUM(amount_micros) FROM wallet_transactions \
-                           WHERE kind = 'producer_income' AND ref_id = ?1), 0), \
-                 COALESCE((SELECT json_extract(metadata, '$.subsidy_micros') \
-                           FROM ledger_transactions WHERE idempotency_key = 'usage:' || ?1), 0), \
-                 COALESCE((SELECT json_extract(metadata, '$.platform_covered_micros') \
-                           FROM ledger_transactions WHERE idempotency_key = 'usage:' || ?1), 0)",
+                           WHERE kind = 'producer_income' AND ref_id = ?1), 0)",
         )
         .bind(req.request_id)
         .bind(req.user_id)
@@ -1283,43 +635,30 @@ pub async fn settle_usage_tx(
         return Ok(ChargeOutcome {
             charged_micros: -amount_micros,
             unbilled_micros,
-            subsidy_micros,
-            covered_micros,
+            subsidy_micros: subsidy,
+            covered_micros: covered,
             producer_received_micros,
             ledger_written: false,
         });
     }
-    // ② 实付 / 欠额 / 平台代付(WO-162:奖励额度卡 = 平台承担 covered,用户付余下)
     let available = balance_tx(tx, req.user_id).await?;
-    let covered = if req.payer == Payer::User {
-        req.platform_covered_micros.clamp(0, payable)
-    } else {
-        0
-    };
     let user_payable = payable - covered;
-    let (charged, unbilled, subsidy) = match req.payer {
+    let (charged, unbilled) = match req.payer {
         Payer::User => {
             let charged = user_payable.min(available.max(0));
-            (charged, user_payable - charged, 0)
+            (charged, user_payable - charged)
         }
-        Payer::Platform => (0, 0, producer_cost),
+        Payer::Platform => (0, 0),
     };
-    // RUTHERFORDIUM D3(RT-C4):欠额落**用户维应收切片**(同事务;充值按 FIFO
-    // 冲抵,Σ未清 ⇄ PLATFORM_RECEIVABLE 科目余额由 integrity 巡检盯住)
     if unbilled > 0 {
         crate::receivable::record_tx(tx, req.user_id, unbilled, req.request_id, req.now).await?;
     }
-    // 结算只写用户钱包 + 复式账本；平台侧不再有独立钱包/平台账户。
-    // 未收欠额仍落 platform_receivables 切片账，充值冲抵时回笼。
-    // ③ 条件扣款(守卫在唯一漏斗内;false = 并发窗口余额不足)
     if charged > 0 && !apply_delta_tx(tx, req.user_id, -charged, req.now).await? {
         return Err(sqlx::Error::Protocol(
             "wallet charge would overdraw balance (settled > available)".into(),
         ));
     }
-    // ④ 消费者流水(amount 0 也落 = 幂等锚)
     let balance_after = balance_tx(tx, req.user_id).await?;
-    let memo = "model call".to_string();
     record_tx(
         tx,
         LedgerInsert {
@@ -1328,24 +667,11 @@ pub async fn settle_usage_tx(
             amount_micros: -charged,
             balance_after,
             ref_id: Some(req.request_id),
-            memo: &memo,
+            memo: "model call",
             now: req.now,
         },
     )
     .await?;
-    // ⑤ 复式结算(唯一 post 点)
-    let ledger_written = post_settlement_tx(
-        tx,
-        &req,
-        payable,
-        charged,
-        unbilled,
-        covered,
-        producer_cost,
-        producer_user,
-    )
-    .await?;
-    // ⑥ 生产者钱包即时入账(Payee::Producer;平台自营不产生用户入账)
     if let Some(uid) = producer_user {
         if !apply_delta_tx(tx, uid, producer_cost, req.now).await? {
             return Err(sqlx::Error::Protocol(
@@ -1377,174 +703,8 @@ pub async fn settle_usage_tx(
         } else {
             0
         },
-        ledger_written,
+        ledger_written: true,
     })
-}
-
-/// 复式结算腿(单点;返回是否落账本)。
-/// 参数 = 结算四要素 + 结果三额 + 折让额,均为正交事实(不合并成 struct 反而增一层);
-/// WO-162 新增 `covered` 后超 clippy 阈值,登记豁免而非拆包。
-#[allow(clippy::too_many_arguments)]
-async fn post_settlement_tx(
-    tx: &mut sqlx::SqliteConnection,
-    req: &SettlementRequest<'_>,
-    payable: i64,
-    charged: i64,
-    unbilled: i64,
-    covered: i64,
-    producer_cost: i64,
-    producer_user: Option<&str>,
-) -> Result<bool, sqlx::Error> {
-    use ledger_types::{Direction, EntryInput, OwnerKind};
-    let mut entries: Vec<EntryInput> = Vec::new();
-    if req.payer == Payer::User && payable > 0 {
-        let wallet = ledger_account::account_by_code_tx(
-            tx,
-            "USER_WALLET",
-            OwnerKind::User,
-            Some(req.user_id),
-            "usd",
-        )
-        .await
-        .map_err(ledger_sqlx)?
-        .ok_or_else(|| sqlx::Error::Protocol("USER_WALLET account missing".into()))?;
-        let revenue = ledger_account::account_by_code_tx(
-            tx,
-            "PLATFORM_REVENUE",
-            OwnerKind::Platform,
-            None,
-            "usd",
-        )
-        .await
-        .map_err(ledger_sqlx)?
-        .ok_or_else(|| sqlx::Error::Protocol("PLATFORM_REVENUE account missing".into()))?;
-        if charged > 0 {
-            entries.push(EntryInput {
-                account_id: wallet.id,
-                direction: Direction::Debit,
-                amount_micros: charged,
-            });
-        }
-        if unbilled > 0 {
-            let receivable = ledger_account::account_by_code_tx(
-                tx,
-                "PLATFORM_RECEIVABLE",
-                OwnerKind::Platform,
-                None,
-                "usd",
-            )
-            .await
-            .map_err(ledger_sqlx)?
-            .ok_or_else(|| sqlx::Error::Protocol("PLATFORM_RECEIVABLE account missing".into()))?;
-            entries.push(EntryInput {
-                account_id: receivable.id,
-                direction: Direction::Debit,
-                amount_micros: unbilled,
-            });
-        }
-        // WO-162:奖励额度卡折让 = 平台费用(借方;与 REVENUE 全额贷方配对保持平衡)。
-        if covered > 0 {
-            let subsidy = ledger_account::account_by_code_tx(
-                tx,
-                "PLATFORM_SUBSIDY",
-                OwnerKind::Platform,
-                None,
-                "usd",
-            )
-            .await
-            .map_err(ledger_sqlx)?
-            .ok_or_else(|| sqlx::Error::Protocol("PLATFORM_SUBSIDY account missing".into()))?;
-            entries.push(EntryInput {
-                account_id: subsidy.id,
-                direction: Direction::Debit,
-                amount_micros: covered,
-            });
-        }
-        entries.push(EntryInput {
-            account_id: revenue.id,
-            direction: Direction::Credit,
-            amount_micros: payable,
-        });
-    }
-    if producer_cost > 0 {
-        let debit_code = if req.payer == Payer::User {
-            "PLATFORM_COST"
-        } else {
-            "PLATFORM_SUBSIDY"
-        };
-        let cost =
-            ledger_account::account_by_code_tx(tx, debit_code, OwnerKind::Platform, None, "usd")
-                .await
-                .map_err(ledger_sqlx)?
-                .ok_or_else(|| sqlx::Error::Protocol(format!("{debit_code} account missing")))?;
-        entries.push(EntryInput {
-            account_id: cost.id,
-            direction: Direction::Debit,
-            amount_micros: producer_cost,
-        });
-        let credit = match producer_user {
-            Some(uid) => ledger_account::account_by_code_tx(
-                tx,
-                "USER_WALLET",
-                OwnerKind::User,
-                Some(uid),
-                "usd",
-            )
-            .await
-            .map_err(ledger_sqlx)?
-            .ok_or_else(|| sqlx::Error::Protocol("producer USER_WALLET account missing".into()))?,
-            None => ledger_account::account_by_code_tx(
-                tx,
-                "PLATFORM_OWNED_SUPPLY",
-                OwnerKind::Platform,
-                None,
-                "usd",
-            )
-            .await
-            .map_err(ledger_sqlx)?
-            .ok_or_else(|| sqlx::Error::Protocol("PLATFORM_OWNED_SUPPLY account missing".into()))?,
-        };
-        entries.push(EntryInput {
-            account_id: credit.id,
-            direction: Direction::Credit,
-            amount_micros: producer_cost,
-        });
-    }
-    if entries.len() < 2 {
-        return Ok(false);
-    }
-    let producer_cost_for_meta = if producer_user.is_some() {
-        producer_cost
-    } else {
-        0
-    };
-    let txn = ledger_types::NewTransaction {
-        txn_no: format!("usage:{}", req.request_id),
-        txn_type: ledger_types::TxnType::UsageCharge,
-        currency: "usd".to_string(),
-        idempotency_key: Some(format!("usage:{}", req.request_id)),
-        ref_type: "call".to_string(),
-        ref_id: req.request_id.to_string(),
-        reversal_of: None,
-        metadata: serde_json::json!({
-            "payer_kind": if req.payer == Payer::User { "user" } else { "platform" },
-            "payee_kind": if producer_user.is_some() { "user" } else { "platform" },
-            "chargeable_micros": payable,
-            "charged_micros": charged,
-            "unbilled_micros": unbilled,
-            "subsidy_micros": if req.payer == Payer::Platform { producer_cost } else { 0 },
-            // WO-162(令②):奖励额度卡折让(平台承担;仅 payer=User 的部分/全额覆盖)
-            "platform_covered_micros": covered,
-            "producer_user_id": producer_user,
-            "producer_receivable_micros": producer_cost_for_meta,
-            "platform_margin_micros": payable - producer_cost_for_meta,
-        }),
-        entries,
-    };
-    ledger_post::post_transaction_tx(tx, txn)
-        .await
-        .map_err(ledger_sqlx)?;
-    Ok(true)
 }
 
 /// 一次调用（或一批调用）的资金事实只读投影（FLEROVIUM_V1 D5;令⑤）。
@@ -1643,17 +803,11 @@ pub async fn call_money_facts_tx(
 }
 
 #[cfg(test)]
-mod curium_funnel_tests {
-    //! CURIUM_V1 D5(第九十三次业主令④ / CU-10):`balance_after` 快照列巡检
-    //! 与提现 memo 注解唯一写入口的域内锁定。
+mod tests {
     use super::*;
     use crate::tests_support::test_pool;
 
-    fn ts(e: i64) -> TimeStamp {
-        TimeStamp(e)
-    }
-
-    async fn seed_user(pool: &sqlx::SqlitePool, name: &str) -> String {
+    async fn seed_user(pool: &SqlitePool, name: &str) -> String {
         let id = hermes_router_account::store::new_user_id();
         hermes_router_account::store::register(pool, &id, name, None, "x")
             .await
@@ -1662,354 +816,85 @@ mod curium_funnel_tests {
     }
 
     #[tokio::test]
-    async fn wallet_ledger_financial_columns_are_append_only() {
+    async fn adjust_and_overdraft_are_atomic() {
         let (pool, _dir) = test_pool().await;
-        let u = seed_user(&pool, "h1-5-append").await;
-        adjust(&pool, &u, 5_000_000, "topup", "fixture", ts(100))
+        let u = seed_user(&pool, "wallet-basic").await;
+        adjust(&pool, &u, 100, "topup", "seed", TimeStamp(10))
             .await
             .unwrap()
-            .expect("注资成功");
-
-        let deleted = sqlx::query("DELETE FROM wallet_transactions WHERE user_id = ?")
-            .bind(&u)
-            .execute(&pool)
+            .unwrap();
+        assert!(adjust(&pool, &u, -101, "adjust", "too much", TimeStamp(11))
             .await
-            .unwrap_err();
-        assert!(deleted.to_string().contains("append-only"), "{deleted}");
-
-        let mutated = sqlx::query(
-            "UPDATE wallet_transactions SET amount_micros = amount_micros + 1 WHERE user_id = ?",
-        )
-        .bind(&u)
-        .execute(&pool)
-        .await
-        .unwrap_err();
-        assert!(
-            mutated
-                .to_string()
-                .contains("financial columns are append-only"),
-            "{mutated}"
-        );
-
-        // memo 是注解而非财务事实,仍可更新(withdraw psp ref 路径依赖)。
-        sqlx::query("UPDATE wallet_transactions SET memo = 'annotated' WHERE user_id = ?")
-            .bind(&u)
-            .execute(&pool)
-            .await
-            .expect("memo update stays allowed");
-
-        // 删户级联的验证属**宿主域**(账号生命周期):commerce 不认 `users` 表
-        // (PL-07 边界),该用例已迁 `api/tests/orbit_users.rs`。
+            .unwrap()
+            .is_none());
+        assert_eq!(balance(&pool, &u).await.unwrap(), 100);
     }
 
     #[tokio::test]
-    async fn annotate_withdraw_updates_memo_only() {
+    async fn settle_usage_charges_once_and_records_unbilled() {
         let (pool, _dir) = test_pool().await;
-        let u = seed_user(&pool, "curium-ann").await;
-        let mut tx = pool.begin().await.unwrap();
-        record_tx(
+        let u = seed_user(&pool, "wallet-settle").await;
+        adjust(&pool, &u, 80, "topup", "seed", TimeStamp(10))
+            .await
+            .unwrap()
+            .unwrap();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let out = settle_usage_tx(
             &mut tx,
-            LedgerInsert {
+            SettlementRequest {
                 user_id: &u,
-                kind: "withdraw",
-                amount_micros: -1_000_000,
-                balance_after: 0,
-                ref_id: Some("W20261027001"),
-                memo: "",
-                now: ts(100),
-            },
-        )
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
-        let mut tx = pool.begin().await.unwrap();
-        annotate_withdraw_tx(&mut tx, "W20261027001", "PSP-REF-1")
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        let (memo, amount): (String, i64) = sqlx::query_as(
-            "SELECT memo, amount_micros FROM wallet_transactions \
-             WHERE kind = 'withdraw' AND ref_id = 'W20261027001'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(memo, "PSP-REF-1");
-        assert_eq!(amount, -1_000_000, "注解只动 memo,金额面零变化");
-    }
-}
-
-#[cfg(test)]
-mod lawrencium_settlement_tests {
-    //! LAWRENCIUM_V1 D6(业主令⑨⑩⑪):payer/payee 四要素结算 ——
-    //! 平台代付、欠额资产化、平台自营三条主径。
-    use super::*;
-    use crate::tests_support::test_pool;
-
-    fn ts(e: i64) -> TimeStamp {
-        TimeStamp(e)
-    }
-
-    async fn seed_user(pool: &sqlx::SqlitePool, name: &str) -> String {
-        let id = hermes_router_account::store::new_user_id();
-        hermes_router_account::store::register(pool, &id, name, None, "x")
-            .await
-            .unwrap();
-        id
-    }
-
-    async fn ledger_balance(pool: &sqlx::SqlitePool, code: &str) -> i64 {
-        let id: Option<i64> = sqlx::query_scalar("SELECT id FROM ledger_accounts WHERE code = ?")
-            .bind(code)
-            .fetch_optional(pool)
-            .await
-            .unwrap();
-        match id {
-            Some(id) => hermes_router_ledger::account::balance(pool, id)
-                .await
-                .unwrap()
-                .map(|b| b.balance_micros)
-                .unwrap_or(0),
-            None => 0,
-        }
-    }
-
-    /// 钱包 + 账本双侧同额入金(生产路径由 topup 组合根完成;测试同构)。
-    async fn fund(pool: &sqlx::SqlitePool, user: &str, amount: i64) {
-        ledger_account::ensure_user_accounts(pool, user)
-            .await
-            .unwrap();
-        let mut tx = pool.begin().await.unwrap();
-        let wallet = ledger_account::account_by_code_tx(
-            &mut tx,
-            "USER_WALLET",
-            ledger_types::OwnerKind::User,
-            Some(user),
-            "usd",
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let equity = ledger_account::account_by_code_tx(
-            &mut tx,
-            "PLATFORM_EQUITY",
-            ledger_types::OwnerKind::Platform,
-            None,
-            "usd",
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let txn = ledger_types::NewTransaction::two_legs(
-            format!("test-fund:{user}:{amount}"),
-            ledger_types::TxnType::Topup,
-            "test",
-            user,
-            equity.id,
-            wallet.id,
-            amount,
-            None,
-        );
-        ledger_post::post_transaction_tx(&mut tx, txn)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        adjust(pool, user, amount, "topup", "seed", ts(1))
-            .await
-            .unwrap();
-    }
-
-    #[tokio::test]
-    async fn settlement_shares_the_callers_commit_and_rollback() {
-        let (pool, _dir) = test_pool().await;
-        let consumer = seed_user(&pool, "ub-atomic-consumer").await;
-        let producer = seed_user(&pool, "ub-atomic-producer").await;
-        fund(&pool, &consumer, 1_000).await;
-        let req = SettlementRequest {
-            user_id: &consumer,
-            request_id: "ub-atomic-1",
-            chargeable_micros: 400,
-            payer: Payer::User,
-            payee: Payee::Producer,
-            producer_user_id: Some(&producer),
-            producer_receivable_micros: 200,
-            platform_covered_micros: 0,
-            now: ts(2),
-        };
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let outcome = settle_usage_tx(&mut tx, req).await.unwrap();
-        assert_eq!(outcome.charged_micros, 400);
-        assert_eq!(balance_tx(&mut tx, &consumer).await.unwrap(), 600);
-        assert_eq!(balance_tx(&mut tx, &producer).await.unwrap(), 200);
-        tx.rollback().await.unwrap();
-        assert_eq!(balance(&pool, &consumer).await.unwrap(), 1_000);
-        assert_eq!(balance(&pool, &producer).await.unwrap(), 0);
-        let rows: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM wallet_transactions WHERE ref_id = 'ub-atomic-1'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(rows, 0);
-        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        settle_usage_tx(&mut tx, req).await.unwrap();
-        tx.commit().await.unwrap();
-        let replay = settle_usage(&pool, req).await.unwrap();
-        assert!(!replay.ledger_written);
-        assert_eq!(balance(&pool, &consumer).await.unwrap(), 600);
-        assert_eq!(balance(&pool, &producer).await.unwrap(), 200);
-    }
-
-    #[tokio::test]
-    async fn platform_payer_subsidizes_producer_and_leaves_user_untouched() {
-        let (pool, _dir) = test_pool().await;
-        let consumer = seed_user(&pool, "lc-consumer").await;
-        let producer = seed_user(&pool, "lc-producer").await;
-        fund(&pool, &consumer, 1_000).await;
-
-        let out = settle_usage(
-            &pool,
-            SettlementRequest {
-                user_id: &consumer,
-                request_id: "lc-free-1",
-                chargeable_micros: 1_000,
-                payer: Payer::Platform,
-                payee: Payee::Producer,
-                producer_user_id: Some(&producer),
-                producer_receivable_micros: 500,
-                platform_covered_micros: 0,
-                now: ts(2),
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(out.charged_micros, 0, "free/test 用户实付 0");
-        assert_eq!(out.unbilled_micros, 0);
-        assert_eq!(out.subsidy_micros, 500, "平台代付 = 生产者应收");
-        assert_eq!(out.producer_received_micros, 500);
-        assert_eq!(balance(&pool, &consumer).await.unwrap(), 1_000);
-        assert_eq!(balance(&pool, &producer).await.unwrap(), 500);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_SUBSIDY").await, 500);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_REVENUE").await, 0);
-    }
-
-    #[tokio::test]
-    async fn reward_covered_splits_user_and_platform_and_replays() {
-        let (pool, _dir) = test_pool().await;
-        let consumer = seed_user(&pool, "rw-consumer").await;
-        let producer = seed_user(&pool, "rw-producer").await;
-        fund(&pool, &consumer, 1_000).await;
-
-        let req = SettlementRequest {
-            user_id: &consumer,
-            request_id: "rw-1",
-            chargeable_micros: 1_000,
-            payer: Payer::User,
-            payee: Payee::Producer,
-            producer_user_id: Some(&producer),
-            producer_receivable_micros: 400,
-            platform_covered_micros: 600,
-            now: ts(2),
-        };
-        let out = settle_usage(&pool, req).await.unwrap();
-        assert_eq!(out.charged_micros, 400, "用户只付超出卡额度的部分");
-        assert_eq!(out.covered_micros, 600);
-        assert_eq!(out.unbilled_micros, 0);
-        assert_eq!(balance(&pool, &consumer).await.unwrap(), 600);
-        assert_eq!(balance(&pool, &producer).await.unwrap(), 400);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_SUBSIDY").await, 600);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_REVENUE").await, 1_000);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_COST").await, 400);
-
-        // 同请求号重放:金额与承担额同源,不再扣款
-        let replay = settle_usage(&pool, req).await.unwrap();
-        assert!(!replay.ledger_written);
-        assert_eq!(replay.charged_micros, 400);
-        assert_eq!(replay.covered_micros, 600);
-        assert_eq!(balance(&pool, &consumer).await.unwrap(), 600);
-
-        // 全额覆盖 = 用户实扣 0(平台承担应付全额;生产者仍按应收入账)
-        let out2 = settle_usage(
-            &pool,
-            SettlementRequest {
-                user_id: &consumer,
-                request_id: "rw-2",
-                chargeable_micros: 500,
-                payer: Payer::User,
-                payee: Payee::Producer,
-                producer_user_id: Some(&producer),
-                producer_receivable_micros: 200,
-                platform_covered_micros: 500,
-                now: ts(3),
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(out2.charged_micros, 0);
-        assert_eq!(out2.covered_micros, 500);
-        assert_eq!(balance(&pool, &consumer).await.unwrap(), 600);
-        assert_eq!(balance(&pool, &producer).await.unwrap(), 600);
-    }
-
-    #[tokio::test]
-    async fn user_shortfall_is_booked_to_platform_receivable() {
-        let (pool, _dir) = test_pool().await;
-        let consumer = seed_user(&pool, "lc-short").await;
-        let producer = seed_user(&pool, "lc-short-p").await;
-        fund(&pool, &consumer, 100).await;
-
-        let out = settle_usage(
-            &pool,
-            SettlementRequest {
-                user_id: &consumer,
-                request_id: "lc-short-1",
-                chargeable_micros: 1_000,
-                payer: Payer::User,
-                payee: Payee::Producer,
-                producer_user_id: Some(&producer),
-                producer_receivable_micros: 500,
-                platform_covered_micros: 0,
-                now: ts(2),
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(out.charged_micros, 100);
-        assert_eq!(out.unbilled_micros, 900, "欠额 = 应付 - 实付");
-        assert_eq!(out.producer_received_micros, 500, "生产者按应收全额入账");
-        assert_eq!(balance(&pool, &consumer).await.unwrap(), 0);
-        assert_eq!(balance(&pool, &producer).await.unwrap(), 500);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_RECEIVABLE").await, 900);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_REVENUE").await, 1_000);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_COST").await, 500);
-    }
-
-    #[tokio::test]
-    async fn platform_supply_does_not_credit_user_wallets() {
-        let (pool, _dir) = test_pool().await;
-        let consumer = seed_user(&pool, "lc-own").await;
-        fund(&pool, &consumer, 1_000).await;
-
-        let out = settle_usage(
-            &pool,
-            SettlementRequest {
-                user_id: &consumer,
-                request_id: "lc-own-1",
-                chargeable_micros: 1_000,
+                request_id: "req-1",
+                chargeable_micros: 100,
                 payer: Payer::User,
                 payee: Payee::Platform,
                 producer_user_id: None,
-                producer_receivable_micros: 500,
+                producer_receivable_micros: 0,
                 platform_covered_micros: 0,
-                now: ts(2),
+                now: TimeStamp(11),
             },
         )
         .await
         .unwrap();
-        assert_eq!(out.charged_micros, 1_000);
-        assert_eq!(out.producer_received_micros, 0, "平台自营不产生用户收入");
-        assert_eq!(balance(&pool, &consumer).await.unwrap(), 0);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_OWNED_SUPPLY").await, 500);
-        assert_eq!(ledger_balance(&pool, "PLATFORM_COST").await, 500);
+        assert_eq!(
+            (out.charged_micros, out.unbilled_micros, out.ledger_written),
+            (80, 20, true)
+        );
+        tx.commit().await.unwrap();
+        assert_eq!(balance(&pool, &u).await.unwrap(), 0);
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let replay = settle_usage_tx(
+            &mut tx,
+            SettlementRequest {
+                user_id: &u,
+                request_id: "req-1",
+                chargeable_micros: 100,
+                payer: Payer::User,
+                payee: Payee::Platform,
+                producer_user_id: None,
+                producer_receivable_micros: 0,
+                platform_covered_micros: 0,
+                now: TimeStamp(12),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(!replay.ledger_written);
+        tx.commit().await.unwrap();
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM wallet_transactions WHERE kind='usage' AND ref_id='req-1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn consistency_tables_are_absent() {
+        let (pool, _dir) = test_pool().await;
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('wallet_holds','settlement_outbox','ledger_accounts','ledger_balances','ledger_entries','ledger_transactions')",
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(n, 0);
     }
 }

@@ -80,19 +80,19 @@ Run-Checked 'ssh' ($SshBase + @('-o','ConnectTimeout=8',$Remote,'true')) "SSH �
 
 # ── 前端构建(rust-embed 编译期硬依赖 webui/dist)─────────────────────
 if (-not $SkipFrontend) {
-  Step '构建前端 (npm ci + npm run build)'
-  Push-Location "$Repo/webui"
+  Step '构建前端 (hermes-web: npm ci + build + sync)'
+  $Web = Join-Path $Parent 'hermes-web'
+  if (-not (Test-Path (Join-Path $Web '.git'))) { throw "缺少同级检出: hermes-web" }
+  Push-Location $Web
   try {
     Run-Checked 'npm' @('ci','--no-audit','--no-fund') 'npm ci 失败'
-    # UNTRIHEXIUM_V1 令⑫(2026-11-19):编译管线内自动跟随上游图标版
-    # (探测新于锁定版 ⇒ 整包同步 + 重产产物;网络不可达回落锁定版,exit 0 不炸)
-    Run-Checked 'node' @('../scripts/lobe_auto_sync.mjs') '图标同步失败(非致命,见日志)' -Silent
     Run-Checked 'npm' @('run','build') '前端构建失败'
-    # UNQUADUNIUM_V1 令①:公开静态页预渲染(需 Playwright Chromium;缺浏览器不阻断发版,
-    # 此时仅退化为服务端文档头 + 客户端渲染)。
-    & node @('../scripts/webui_prerender.mjs')
+    # 公开静态页预渲染(需 Playwright Chromium;缺浏览器不阻断发版)
+    & npm run prerender 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Warning '预渲染跳过(Playwright Chromium 不可用):SEO 文档头仍生效' }
   } finally { Pop-Location }
+  Push-Location $Repo
+  try { Run-Checked 'node' @('scripts/webui_sync.mjs') '前端产物同步失败' } finally { Pop-Location }
 } else { Step '跳过前端构建 (-SkipFrontend)' }
 if (-not (Test-Path "$Repo/webui/dist/index.html")) { throw 'webui/dist 缺失,无法编译后端(rust-embed)' }
 

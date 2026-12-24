@@ -7,7 +7,7 @@
 **셀프 호스팅, OpenAI 호환 멀티 프로바이더 AI 게이트웨이 — 단일 Rust 바이너리.**
 
 [![GitHub](https://img.shields.io/badge/GitHub-lioisme%2Fhermes--router-181717?style=flat&logo=github&logoColor=white)](https://github.com/lioisme/hermes-router)
-[![Release](https://img.shields.io/badge/release-v0.0.3-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
+[![Release](https://img.shields.io/badge/release-v0.0.4-2ea44f?style=flat)](https://github.com/lioisme/hermes-router/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ed?style=flat&logo=docker&logoColor=white)](https://github.com/lioisme/hermes-router/pkgs/container/hermes-router)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-2ea44f?style=flat&logo=opensourceinitiative&logoColor=white)](#license)
 [![Website](https://img.shields.io/badge/website-hermesrouter.org-0b7285?style=flat)](https://hermesrouter.org)
@@ -56,22 +56,27 @@ AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니
   Gemini 4종. `custom` 드라이버로 다른 OpenAI 호환/Anthropic/Gemini
   엔드포인트에 연결할 수 있습니다. 공개 `hermes-driver` 번들에는 18개 벤더
   드라이버(AgentRouter, Agnes, AMD, B.AI, Index-Translate, Cloudflare Workers
-  AI, Flovia, MiniMax, ModelScope, Moonshot, MOSS, NVIDIA NIM, Ollama,
+  AI, MiniMax, ModelScope, Moonshot, MOSS, NVIDIA NIM, Ollama,
   OpenCode, OpenRouter, SenseNova, Xiaomi, Z.AI)가 포함되어 하나의
   바이너리로 모든 공급자를 제공합니다.
-- **모델과 라우팅** — 플랫폼 모델을 프로바이더 전반의 업스트림 모델로 라우팅합니다.
-  전략: `priority_weight`, `weighted_round_robin`, `failover`, `random`,
-  `least_inflight`, `least_cost`. 엔드포인트 단위 페일오버와 프로세스 내 키 로테이션.
-- **자격 증명 상태** — 자격 증명과 라우트 상태가 `active / cooling / open / retired`
-  네 가지로 통일되며 재시작 후에도 유지됩니다. 냉각과 차단은 TTL 후 자동 복구되고,
-  은퇴는 자동 복구되지 않습니다. 성공한 호출은 상태 확인을 겸합니다.
+- **모델과 라우팅** — 플랫폼 모델을 프로바이더 전반의 업스트림 모델로 라우팅하며,
+  라우팅 정책은 `ordered`와 `weighted` 두 가지입니다. 프로바이더는 자격 증명 정책
+  (`rotate`, `ordered`, `weighted`)을 선택하고 우선순위·가중치·위치로 스케줄합니다.
+- **프로바이더 egress 프록시** — 인스턴스 단위 HTTP/SOCKS5 egress 또는 프로세스 내
+  루프백 SOCKS5 브리지가 종단하는 `vless://` 링크(REALITY와 Vision 지원);
+  저장 시 봉인되고 마스킹된 힌트만 반환합니다.
+- **요청 단위 페일오버** — 실패한 시도는 책임 분류가 허용할 때 같은 요청 안에서 다음
+  후보로 넘어갑니다. 분류된 실패는 유한한 프로세스 내 쿨다운 상태에 반영되며
+  (재시작 시 초기화, 관리자가 재설정 가능), 지속적 가용성은 자격 증명 활성 스위치로
+  제어합니다.
 - **사용자별 API 키** — `sk-…` 키의 활성화/비활성화/삭제, 셀프서비스 reveal,
   설정 가능한 키 개수 상한.
 - **사용량 및 과금 분석** — 호출 로그, 요약, 일별·시계열 보고서, 시간대 인식,
   키별 귀속, 캐시 토큰 계량.
 - **지갑 경제** — micro-USD 잔액, 결제 프로바이더 충전, 기프트 코드, 출금, 초대, 보상 활동.
-- **무상태 인증** — JWT access + refresh 토큰. 서버 측 세션 저장소 없음.
-  강제 로그아웃은 `token_version`을 올려 모든 세션을 무효화합니다.
+- **무상태 인증** — JWT access + refresh 토큰은 요청마다 데이터베이스로 검증하며
+  요청 간 캐시가 없습니다. 세션은 폐기 가능한 행이며 강제 로그아웃은
+  `token_version`을 올려 모든 세션을 무효화합니다.
 - **웹 콘솔** — Vue 3 + shadcn-vue, 라이트/다크, 5개 언어, 바이너리에 내장.
   관리 화면은 프로바이더, 모델, 라우팅, 사용량, 결제, 메일, 공지, OAuth, 식별 규칙을 포함합니다.
 
@@ -80,13 +85,17 @@ AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니
 ### Docker(권장)
 
 ```bash
+docker volume create hermes-router-data
+# 최초 데이터베이스 생성(서버는 런타임에 자동 마이그레이션하지 않습니다):
+docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
   -p 2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
-환경 변수가 필요하지 않습니다. 데이터베이스, 마스터 키, JWT 키는 첫 시작 시
-데이터 볼륨 안에서 자동 생성됩니다. 멀티 아키텍처: `linux/amd64`, `linux/arm64`.
+환경 변수가 필요하지 않습니다. 마스터 키와 JWT 키는 데이터 볼륨 안에서 자동 생성됩니다.
+데이터베이스는 첫 시작 전에 `migrate` 명령으로 한 번 생성해야 합니다.
+멀티 아키텍처: `linux/amd64`, `linux/arm64`.
 
 ### 릴리스 바이너리
 
@@ -116,17 +125,19 @@ Magisk 앱에서 `hermes-router-magisk-arm64-v8a.zip`(또는 `x86_64`)을 플래
 > 모든 Cargo 명령 전에 **프론트엔드를 먼저 빌드**하세요. 콘솔은 컴파일 시 내장되므로
 > `webui/dist`가 없으면 빌드가 실패합니다.
 >
-> `hermes-router`, `hermes-core`, `hermes-driver`를 형제 디렉터리로 두세요.
+> `hermes-router`, `hermes-core`, `hermes-driver`, `hermes-web`을 형제 디렉터리로 두세요.
 > 각 리비전은 `.github/`에 고정되어 있습니다.
 
 ```bash
 git clone https://github.com/lioisme/hermes-router.git hermes-router
 git clone https://github.com/lioisme/hermes-core.git hermes-core
 git clone https://github.com/lioisme/hermes-driver.git hermes-driver
+git clone https://github.com/lioisme/hermes-web.git hermes-web
 cd hermes-router
 git -C ../hermes-core checkout --detach "$(tr -d '\r\n' < .github/hermes-core-revision)"
 git -C ../hermes-driver checkout --detach "$(tr -d '\r\n' < .github/hermes-driver-revision)"
-cd webui && npm ci && npm run build && cd ..
+git -C ../hermes-web checkout --detach "$(tr -d '\r\n' < .github/hermes-web-revision)"
+(cd ../hermes-web && npm ci && npm run build) && node scripts/webui_sync.mjs
 cargo build --release -p hermes-router-server
 # 바이너리: target/release/hermes-router
 ```
@@ -134,11 +145,13 @@ cargo build --release -p hermes-router-server
 ## 빠른 시작
 
 ```bash
-./hermes-router            # http://127.0.0.1:2017
+./hermes-router migrate --db hermes-router.db   # 최초 데이터베이스 생성
+./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
 ```
 
-빈 데이터 디렉터리에서는 게이트웨이가 데이터베이스를 직접 생성하고 초기화합니다.
-브라우저에서 첫 계정을 등록하세요 — 첫 등록 사용자가 관리자가 됩니다.
+서버는 런타임에 데이터베이스를 생성하거나 마이그레이션하지 않습니다. 먼저 한 번
+`migrate`를 실행하세요(스키마 업그레이드 후에도 동일). 브라우저에서 첫 계정을
+등록하세요 — 첫 등록 사용자가 관리자가 됩니다.
 포트, 키, 세션에는 기본값이 있습니다. 재정의가 필요할 때만 `.env.example`을 참고하세요.
 
 그다음 콘솔에서 **프로바이더**(드라이버 + Base URL + 키), **업스트림 모델**,
@@ -168,9 +181,10 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 
 | 저장소 | 역할 |
 |---|---|
-| [hermes-router](https://github.com/lioisme/hermes-router) | 게이트웨이 호스트: 애플리케이션 도메인, API, WebUI, 배포. |
+| [hermes-router](https://github.com/lioisme/hermes-router) | 게이트웨이 호스트: 애플리케이션 도메인, API, 콘솔 내장, 배포. |
 | [hermes-core](https://github.com/lioisme/hermes-core) | 재사용 가능한 Rust 인프라: 라우팅, 가격 계산, 사용량, 프로토콜 어댑터, 드라이버 계약. |
 | [hermes-driver](https://github.com/lioisme/hermes-driver) | 공개 공급자 드라이버: 벤더 통합을 하나의 번들로 제공. |
+| [hermes-web](https://github.com/lioisme/hermes-web) | 웹 콘솔: 게이트웨이에 내장하거나 정적 호스팅할 수 있는 Vue 3 앱. |
 
 ## 문서
 
@@ -181,7 +195,7 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 - [마케팅](docs/MARKETING.md) · [데이터](docs/DATA.md)
 - [자격 증명](docs/CREDENTIALS.md) · [프로토콜](docs/PROTOCOLS.md)
 - [운영](docs/OPERATIONS.md) · [개발](docs/DEVELOPMENT.md)
-- [WebUI](docs/WEBUI.md) · [디자인](docs/DESIGN.md) · [용어](docs/TERMS.md)
+- [웹 콘솔](https://github.com/lioisme/hermes-web) · [용어](docs/TERMS.md)
 - [변경 로그](CHANGELOG.md) · [기여 가이드](CONTRIBUTING.md) · [보안 정책](SECURITY.md)
 
 ## 커뮤니티

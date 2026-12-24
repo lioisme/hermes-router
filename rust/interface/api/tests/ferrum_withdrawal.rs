@@ -208,11 +208,6 @@ async fn withdrawal_apply_pay_end_to_end() {
         "负数金额"
     );
 
-    // 账本:试算平衡 + PSP 出金 -30 + 应付款清结为 0
-    let trial = hermes_router_ledger::account::trial_balance(&s.pool)
-        .await
-        .unwrap();
-    assert_eq!(trial.difference_micros, 0, "账本恒平衡");
     // URANIUM_V1 D3(Q-3 A):打款凭证回写 withdraw 流水行说明(单账本承载)
     let memo = sqlx::query_scalar::<_, Option<String>>(
         "SELECT memo FROM wallet_transactions WHERE kind = 'withdraw' AND ref_id = (\
@@ -223,10 +218,6 @@ async fn withdrawal_apply_pay_end_to_end() {
     .await
     .unwrap();
     assert_eq!(memo.as_deref(), Some("psp-txn-1"));
-
-    let (psp, payable) = ledger_pair(&s.pool).await;
-    assert_eq!(psp, -30_000_000, "打款 = PSP 减少");
-    assert_eq!(payable, 0, "申请贷 +30 / 打款借 -30 ⇒ 应付款清结");
 
     // 重复打款 = 409(状态机幂等)
     let (status, body) = req(
@@ -302,12 +293,6 @@ async fn withdrawal_reject_rolls_back_balance() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "驳回后单活动单释放");
-
-    // 账本试算仍平衡
-    let trial = hermes_router_ledger::account::trial_balance(&s.pool)
-        .await
-        .unwrap();
-    assert_eq!(trial.difference_micros, 0);
 }
 
 /// AC-27 负控:余额不足 400 / 金额非法 400 / 已有未决单 409 / 越权 404。
@@ -406,26 +391,6 @@ async fn withdrawal_negative_controls() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-}
-
-/// 账本对账(AC-28 半区):PSP_CLEARING 与 PLATFORM_WITHDRAW_PAYABLE 两账户余额。
-async fn ledger_pair(pool: &sqlx::SqlitePool) -> (i64, i64) {
-    let psp: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(b.balance_micros), 0) FROM ledger_accounts a \
-         LEFT JOIN ledger_balances b ON b.account_id = a.id WHERE a.code = 'PSP_CLEARING'",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    let payable: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(b.balance_micros), 0) FROM ledger_accounts a \
-         LEFT JOIN ledger_balances b ON b.account_id = a.id \
-         WHERE a.code = 'PLATFORM_WITHDRAW_PAYABLE'",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    (psp, payable)
 }
 
 /// URANIUM_V1 D3(业主第九十一次令⑤):提现入口闸 —— `withdraw_enabled=false`

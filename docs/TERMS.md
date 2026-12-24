@@ -26,13 +26,11 @@ not leak into user-facing text in a different form.
 |---|---|---|
 | `wallet` | Wallet | The user's micro-USD balance |
 | `wallet_transaction` | Transaction | An append-only wallet movement |
-| `wallet_hold` | Hold | A temporary freeze for an in-flight call |
 | `wallet_topup` | Top-up | A payment intent that credits the wallet |
 | `payment_provider` | Payment provider | A configured PSP |
 | `gift_code` | Gift code / 兑换码 | A marketing code that grants one gift; one use per user by default |
 | `withdrawal_order` | Withdrawal | A user request to withdraw funds |
 | `platform_receivable` | Receivable | An amount owed by a user to the platform |
-| `ledger_transaction` | Ledger entry | A double-entry money movement |
 | `quota_card` | Quota card | A non-cash allowance consumed by usage |
 
 ## Growth and messaging
@@ -48,7 +46,7 @@ not leak into user-facing text in a different form.
 | `gift_issue` | Gift issue | The fulfillment ledger row for a claim (`pending`, `issued`, `failed`) |
 | `announcement` | Announcement | An operator message shown in the console |
 | `mail_sender` | Mail sender | An SMTP account in the sender pool |
-| `mail_outbox` | Outbox | Queued outbound mail |
+| `mail_outbox` | Delivery record | Recorded result of an outbound verification mail |
 | `mail_template` | Mail template | A localized message template |
 
 ## Authentication and administration
@@ -61,8 +59,6 @@ not leak into user-facing text in a different form.
 | `admin_event` | Admin event | An audited admin mutation |
 | `oauth_provider` | OAuth provider | An identity provider configuration |
 | `upstream_oauth_flow` | Upstream OAuth | An in-flight authorization flow for an upstream credential |
-| `credential_health` | Credential health | `active`, `cooling` (TTL), `open` (TTL) or `retired` |
-| `virtual_model_route_health` | Route health | Same four states for a platform-model association |
 | `account_block` | Account block | A disable window for an upstream account |
 
 ## Routing and usage
@@ -117,8 +113,9 @@ present them as features:
 
 - Subscription, plan, plan multiplier, renewal, product, order (as a sales
   object).
-- Platform wallet, platform account: only user wallets carry spendable
-  balances; platform-side ledger accounts are internal accounting categories.
+- Platform wallet, platform account, double-entry ledger, hold: only user
+  wallets carry spendable balances; request-final wallet and statement rows are
+  the single money source.
 - Quota window, per-minute rate limit settings. (A platform-model capacity
   queue is live: it is the shared admission limit derived from instance and
   credential concurrency, not a subscription-style model quota.)

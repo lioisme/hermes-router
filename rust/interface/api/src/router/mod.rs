@@ -12,6 +12,9 @@ pub(crate) mod invoke; // UNQUADHEXIUM_V1 A-T1:invoker 按操作拆分(chat/imag
 pub(crate) mod invoker;
 pub mod record;
 pub mod registry;
+pub mod vless_bridge;
+pub(crate) mod vless_reality;
+pub(crate) mod vless_vision;
 
 pub use decision::{DbDecisionSink, DecisionRowInput, NoopDecisionSink};
 pub use invoker::{InvokeOutcome, ModelInvoker};

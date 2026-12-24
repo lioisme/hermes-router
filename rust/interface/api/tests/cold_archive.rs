@@ -97,9 +97,6 @@ async fn call_log_archive_trims_hot_rows_and_preserves_rollups() {
         .await
         .unwrap();
     assert_eq!(calls_before, 30, "all 30 calls remain aggregated");
-    hermes_router_usage_sqlite::call_logs::rebuild_rollup(&pool)
-        .await
-        .unwrap();
     let calls_after: i64 = sqlx::query_scalar("SELECT SUM(calls) FROM usage_call_rollup_hourly")
         .fetch_one(&pool)
         .await
@@ -110,41 +107,13 @@ async fn call_log_archive_trims_hot_rows_and_preserves_rollups() {
     );
 }
 
-/// T13:按表归档——settlement_outbox 终态行导出后删除并推进水位;
 /// wallet_transactions(用户存活禁删)仅导出+水位标记,热行保留。
 #[tokio::test]
-async fn per_table_archive_deletes_terminal_outbox_and_keeps_wallet_hot() {
+async fn per_table_archive_keeps_wallet_hot() {
     let (pool, dir) = common::setup_db().await;
     let now = hermes_core_primitives::time::now_epoch();
     let db_path = dir.path().join("router.db").to_string_lossy().to_string();
 
-    // outbox:12 行 done(终态可归档)+ 3 行 pending(不可归档)。
-    for i in 0..12 {
-        sqlx::query(
-            "INSERT INTO settlement_outbox (event_id, event_type, payload, status, attempts, next_attempt_at, created_at, updated_at) \
-             VALUES (?, 'test.event', '{}', 'done', 1, ?, ?, ?)",
-        )
-        .bind(format!("evt-done-{i}"))
-        .bind(now)
-        .bind(now - 1000 + i)
-        .bind(now - 1000 + i)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    for i in 0..3 {
-        sqlx::query(
-            "INSERT INTO settlement_outbox (event_id, event_type, payload, status, attempts, next_attempt_at, created_at, updated_at) \
-             VALUES (?, 'test.event', '{}', 'pending', 0, ?, ?, ?)",
-        )
-        .bind(format!("evt-pending-{i}"))
-        .bind(now)
-        .bind(now - 500 + i)
-        .bind(now - 500 + i)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
     // wallet:插入一条用户流水(用户存活 => 禁删触发器在案,仅导出)。
     sqlx::query(
         "INSERT INTO users (id, username, password_hash, created_at, updated_at) \
@@ -167,32 +136,16 @@ async fn per_table_archive_deletes_terminal_outbox_and_keeps_wallet_hot() {
         .unwrap();
     }
 
-    // 显式阈值入口(不依赖进程 env,并行测试安全):outbox 阈值 10、wallet 阈值 3。
     for spec in hermes_router_gateway::db::archive::ARCHIVE_TABLES {
-        let threshold = if spec.table == "settlement_outbox" {
-            10
-        } else {
-            3
-        };
+        if spec.table != "wallet_transactions" {
+            continue;
+        }
         hermes_router_gateway::db::archive::run_one_table(
-            &pool, &db_path, now, spec, threshold, 50, 100_000,
+            &pool, &db_path, now, spec, 3, 50, 100_000,
         )
         .await
         .unwrap();
     }
-
-    let done_left: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM settlement_outbox WHERE status = 'done'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert!(done_left < 12, "终态 outbox 行应被导出删除,余 {done_left}");
-    let pending_left: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM settlement_outbox WHERE status = 'pending'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(pending_left, 3, "pending 行不可归档");
     let wallet_hot: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wallet_transactions")
         .fetch_one(&pool)
         .await
@@ -501,7 +454,6 @@ async fn archive_thresholds_are_writable_via_settings_patch() {
 
     let patch = serde_json::json!({
         "archive_call_logs_rows": 123_456,
-        "archive_outbox_rows": 20_000,
         "archive_low_water_pct": 40,
         "archive_batch_rows": 20_000,
     });
@@ -535,11 +487,11 @@ async fn archive_thresholds_are_writable_via_settings_patch() {
     assert_eq!(body["call_logs_threshold"], serde_json::json!(123_456));
     assert_eq!(body["low_water_pct"], serde_json::json!(40));
     assert_eq!(body["batch_rows"], serde_json::json!(20_000));
-    let outbox = body["tables"]
-        .as_array()
-        .unwrap()
+    let tables = body["tables"].as_array().unwrap();
+    assert!(tables
         .iter()
-        .find(|t| t["table"] == serde_json::json!("settlement_outbox"))
-        .unwrap();
-    assert_eq!(outbox["threshold"], serde_json::json!(20_000));
+        .all(|t| t["table"] != serde_json::json!("settlement_outbox")));
+    assert!(tables
+        .iter()
+        .any(|t| t["table"] == serde_json::json!("wallet_transactions")));
 }

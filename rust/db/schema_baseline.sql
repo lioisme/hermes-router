@@ -196,7 +196,7 @@ CREATE TABLE "channel_credentials" (
     key_hint   TEXT NOT NULL DEFAULT '',
     is_active  INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER))
-, kind TEXT NOT NULL DEFAULT 'apikey', oauth_provider_id TEXT, refresh_token_cipher BLOB, expires_at INTEGER, oauth_meta TEXT NOT NULL DEFAULT '{}', account_key TEXT NULL);
+, kind TEXT NOT NULL DEFAULT 'apikey', oauth_provider_id TEXT, refresh_token_cipher BLOB, expires_at INTEGER, oauth_meta TEXT NOT NULL DEFAULT '{}', account_key TEXT NULL, priority INTEGER NOT NULL DEFAULT 0, weight INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0);
 -- table channel_endpoints
 CREATE TABLE "channel_endpoints" (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -219,8 +219,8 @@ CREATE TABLE "channels" (
     -- 元数据默认(API create 路径不显式携带;epoch 形态 DEFAULT,V2 口径一致)
     created_at      INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER)),
     updated_at      INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER)),
-    attempt_policy_id INTEGER NULL
-    REFERENCES routing_policies(id) ON DELETE SET NULL, protocols TEXT NOT NULL DEFAULT '[]', user_agent_strategy TEXT NOT NULL DEFAULT 'built_in' CHECK (user_agent_strategy IN ('built_in', 'passthrough', 'gateway_default', 'custom')));
+    credential_policy TEXT NOT NULL DEFAULT 'rotate'
+        CHECK (credential_policy IN ('rotate', 'ordered', 'weighted')), protocols TEXT NOT NULL DEFAULT '[]', user_agent_strategy TEXT NOT NULL DEFAULT 'built_in' CHECK (user_agent_strategy IN ('built_in', 'passthrough', 'gateway_default', 'custom')));
 -- table client_whitelist
 CREATE TABLE client_whitelist (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -278,7 +278,7 @@ CREATE TABLE disputes (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     dispute_no        TEXT NOT NULL UNIQUE,
     consumer_user_id  TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    txn_id            INTEGER NOT NULL REFERENCES ledger_transactions(id) ON DELETE RESTRICT,
+    txn_id            INTEGER NOT NULL REFERENCES wallet_transactions(id) ON DELETE RESTRICT,
     amount_micros     INTEGER NOT NULL CHECK (amount_micros > 0),
     status            TEXT NOT NULL CHECK (status IN ('open','investigating','refunded','rejected','closed')),
     reason            TEXT NOT NULL DEFAULT '',
@@ -353,10 +353,14 @@ INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('credential_not_set', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('credential_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('cycle_not_offered', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, 1795337122);
-INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_busy', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_busy', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('invalid_credential_weight', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1797811200);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('invalid_route_order', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1797811200);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_constraint', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
-INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_unavailable', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('db_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('driver_build_request', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('proxy_misconfigured', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1797811200);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('proxy_unsupported', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1797811200);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('driver_unsupported', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('email_disabled', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('email_not_configured', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
@@ -499,12 +503,11 @@ INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('route_duplicate', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('route_target_ambiguous', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('route_target_missing', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
-INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('routing_policy_conflict', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('secret_rotation_failed', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('secret_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor+status_code', 9, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('theme_not_found', 404, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('too_many_ingress_lines', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, 1795337122);
-INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('upstream_catalog_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic+field+status_code', 10, 1795337122);
+INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('upstream_catalog_unavailable', NULL, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('upstream_envelope_unrecognized', NULL, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('upstream_parse', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, 1795337122);
 INSERT INTO error_registry (code, http_status, http_status_alts, allowed_sources, message_template, passthrough_upstream, is_protection, is_active, derivation, sites, created_at) VALUES ('upstream_unavailable', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'helper', 2, 1795337122);
@@ -623,79 +626,6 @@ CREATE TABLE invite_relations (
     inviter_user_id TEXT,
     invitee_user_id TEXT NOT NULL UNIQUE,
     created_at INTEGER NOT NULL
-);
--- table ledger_accounts
-CREATE TABLE ledger_accounts (
-    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
-    code                  TEXT NOT NULL,
-    name                  TEXT NOT NULL,
-    account_type          TEXT NOT NULL CHECK (account_type IN ('asset','liability','equity','revenue','expense')),
-    owner_kind            TEXT NOT NULL CHECK (owner_kind IN ('platform','user')),
-    owner_id              TEXT,
-    currency              TEXT NOT NULL DEFAULT 'usd' CHECK (currency IN ('usd','cny')),
-    allow_negative        INTEGER NOT NULL DEFAULT 0 CHECK (allow_negative IN (0,1)),
-    negative_limit_micros INTEGER NOT NULL DEFAULT 0 CHECK (negative_limit_micros >= 0),
-    status                TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','frozen','closed')),
-    created_at            INTEGER NOT NULL,
-    CHECK ((owner_kind = 'platform' AND owner_id IS NULL)
-        OR (owner_kind = 'user' AND owner_id IS NOT NULL)),
-    CHECK (allow_negative = 0 OR negative_limit_micros > 0)
-);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (1, 'PLATFORM_CLEARING', 'Platform clearing', 'asset', 'platform', NULL, 'usd', 1, 10000000000, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (2, 'PLATFORM_PSP_RECEIVABLE', 'Platform PSP receivable', 'asset', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (3, 'PSP_CLEARING', 'PSP clearing', 'asset', 'platform', NULL, 'usd', 1, 10000000000, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (4, 'PLATFORM_REVENUE', 'Platform revenue', 'revenue', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (5, 'PLATFORM_COST', 'Platform producer cost', 'expense', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (6, 'PLATFORM_FEE', 'Platform fee revenue', 'revenue', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (7, 'PLATFORM_PAYABLE_PRODUCER', 'Platform payable producer', 'liability', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (8, 'PLATFORM_SUSPENSE', 'Platform suspense', 'liability', 'platform', NULL, 'usd', 1, 1000000000, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (9, 'PLATFORM_EQUITY', 'Platform equity', 'equity', 'platform', NULL, 'usd', 1, 1000000000000000, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (10, 'PLATFORM_WITHDRAW_PAYABLE', 'Platform withdrawal payable', 'liability', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (11, 'PLATFORM_SUBSIDY', 'Platform subsidy', 'expense', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (12, 'PLATFORM_RECEIVABLE', 'Platform receivable', 'asset', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (13, 'PLATFORM_OWNED_SUPPLY', 'Platform owned supply', 'revenue', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
-INSERT INTO ledger_accounts (id, code, name, account_type, owner_kind, owner_id, currency, allow_negative, negative_limit_micros, status, created_at) VALUES (14, 'PLATFORM_REDEEM_ESCROW', 'Platform redeem-code escrow', 'liability', 'platform', NULL, 'usd', 0, 0, 'active', 1795337121);
--- ledger_accounts: 14 rows
--- table ledger_balances
-CREATE TABLE ledger_balances (
-    account_id          INTEGER PRIMARY KEY REFERENCES ledger_accounts(id),
-    debit_total_micros  INTEGER NOT NULL DEFAULT 0,
-    credit_total_micros INTEGER NOT NULL DEFAULT 0,
-    balance_micros      INTEGER NOT NULL DEFAULT 0,
-    available_micros    INTEGER NOT NULL DEFAULT 0,
-    pending_micros      INTEGER NOT NULL DEFAULT 0,
-    version             INTEGER NOT NULL DEFAULT 0,
-    updated_at          INTEGER NOT NULL
-);
-INSERT INTO ledger_balances (account_id, debit_total_micros, credit_total_micros, balance_micros, available_micros, pending_micros, version, updated_at) VALUES (9, 0, 0, 0, 0, 0, 1, 1795337122);
--- ledger_balances: 1 rows
--- table ledger_entries
-CREATE TABLE ledger_entries (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    txn_id        INTEGER NOT NULL REFERENCES ledger_transactions(id),
-    account_id    INTEGER NOT NULL REFERENCES ledger_accounts(id),
-    direction     TEXT NOT NULL CHECK (direction IN ('debit','credit')),
-    amount_micros INTEGER NOT NULL CHECK (amount_micros > 0),
-    currency      TEXT NOT NULL,
-    created_at    INTEGER NOT NULL
-);
--- table ledger_transactions
-CREATE TABLE ledger_transactions (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    txn_no          TEXT NOT NULL UNIQUE,
-    txn_type        TEXT NOT NULL CHECK (txn_type IN (
-                        'topup','withdraw','usage_charge','producer_income',
-                        'settlement','refund','reversal','adjustment','fee')),
-    status          TEXT NOT NULL CHECK (status IN ('pending','posted','reversed','failed')),
-    currency        TEXT NOT NULL,
-    idempotency_key TEXT UNIQUE,
-    ref_type        TEXT NOT NULL,
-    ref_id          TEXT NOT NULL,
-    reversal_of     INTEGER REFERENCES ledger_transactions(id),
-    metadata        TEXT NOT NULL DEFAULT '{}',
-    created_at      INTEGER NOT NULL,
-    posted_at       INTEGER,
-    CHECK (status <> 'posted' OR posted_at IS NOT NULL)
 );
 -- table login_throttle
 CREATE TABLE login_throttle (
@@ -2242,42 +2172,6 @@ CREATE TABLE "provider_credentials" (
     visibility            TEXT NOT NULL DEFAULT 'public'
                           CHECK (visibility IN ('private','public'))
 );
--- table provider_credential_health
--- 四态唯一事实:active(服役)/ cooling(冷却,TTL)/ open(熔断,TTL)/ retired(退役)。
--- cooldown_count 支撑冷却升级;open_count 支撑熔断升级到退役。
-CREATE TABLE provider_credential_health (
-    credential_id   INTEGER PRIMARY KEY REFERENCES channel_credentials(id) ON DELETE CASCADE,
-    state           TEXT NOT NULL DEFAULT 'active'
-                    CHECK (state IN ('active','cooling','open','retired')),
-    reason          TEXT NOT NULL DEFAULT '',
-    cooldown_until  INTEGER,
-    failure_streak  INTEGER NOT NULL DEFAULT 0 CHECK (failure_streak >= 0),
-    last_success_at INTEGER,
-    updated_at      INTEGER NOT NULL,
-    cooldown_count  INTEGER NOT NULL DEFAULT 0 CHECK (cooldown_count >= 0),
-    open_count      INTEGER NOT NULL DEFAULT 0 CHECK (open_count >= 0),
-    last_failure_at INTEGER
-);
-CREATE INDEX idx_provider_credential_health_state
-    ON provider_credential_health(state, cooldown_until);
--- table virtual_model_route_health
--- 健康对平台模型的关联路由负责(上游模型对平台模型负责);同一上游模型被多个
--- 平台模型引用时,只影响实际命中的那条关联。
-CREATE TABLE virtual_model_route_health (
-    route_id        INTEGER PRIMARY KEY REFERENCES virtual_model_routes(id) ON DELETE CASCADE,
-    state           TEXT NOT NULL DEFAULT 'active'
-                    CHECK (state IN ('active','cooling','open','retired')),
-    reason          TEXT NOT NULL DEFAULT '',
-    cooldown_until  INTEGER,
-    failure_streak  INTEGER NOT NULL DEFAULT 0 CHECK (failure_streak >= 0),
-    cooldown_count  INTEGER NOT NULL DEFAULT 0 CHECK (cooldown_count >= 0),
-    open_count      INTEGER NOT NULL DEFAULT 0 CHECK (open_count >= 0),
-    last_success_at INTEGER,
-    last_failure_at INTEGER,
-    updated_at      INTEGER NOT NULL
-);
-CREATE INDEX idx_virtual_model_route_health_state
-    ON virtual_model_route_health(state, cooldown_until);
 -- table provider_instances
 CREATE TABLE "provider_instances" (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2289,7 +2183,7 @@ CREATE TABLE "provider_instances" (
     is_public INTEGER NOT NULL DEFAULT 1 CHECK (is_public IN (0,1)),
     created_at    INTEGER NOT NULL,
     updated_at    INTEGER NOT NULL
-, instance_uid TEXT, tls_verify INTEGER NOT NULL DEFAULT 1 CHECK (tls_verify IN (0, 1)));
+, instance_uid TEXT, tls_verify INTEGER NOT NULL DEFAULT 1 CHECK (tls_verify IN (0, 1)), proxy_url_cipher BLOB, proxy_url_hint TEXT NOT NULL DEFAULT '');
 -- table reserved_groups
 CREATE TABLE "reserved_groups" (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2446,33 +2340,6 @@ CREATE TABLE routing_decisions (
     elapsed_ms       INTEGER NULL,
     created_at       INTEGER NOT NULL
 );
--- table routing_policies
-CREATE TABLE "routing_policies" (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    name        TEXT NOT NULL UNIQUE,
-    kind        TEXT NOT NULL,
-    params_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(params_json)),
-    is_active   INTEGER NOT NULL DEFAULT 1,
-    created_at  INTEGER NOT NULL
-);
--- table settlement_outbox
--- CALL_LEDGER_DECOUPLE_V1:调用结算的持久出站意图。请求事务只写意图,
--- 经济 worker 在独立事务中记账;event_id = request_id 提供恰好一次锚点。
-CREATE TABLE settlement_outbox (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    event_id        TEXT NOT NULL UNIQUE,
-    event_type      TEXT NOT NULL,
-    payload         TEXT NOT NULL,
-    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','processing','done','dead')),
-    attempts        INTEGER NOT NULL DEFAULT 0,
-    next_attempt_at INTEGER NOT NULL,
-    last_error      TEXT,
-    subject_user_id TEXT NOT NULL DEFAULT '',
-    amount_micros   INTEGER NOT NULL DEFAULT 0 CHECK (amount_micros >= 0),
-    projected_at    INTEGER,
-    created_at      INTEGER NOT NULL,
-    updated_at      INTEGER NOT NULL
-);
 -- table archive_state
 -- COLD_ARCHIVE_V1:每张按量归档表的热水位;预聚合表永不随归档删除。
 CREATE TABLE archive_state (
@@ -2500,15 +2367,6 @@ CREATE TABLE archive_runs (
     checksum        TEXT,
     companion_path  TEXT
 );
--- table schema_migrations
--- MIGRATION_LEDGER_V1(2026-12-14 业主令⑫):迁移账本(代码派生行;
--- baseline 指纹 + 逐级升级 SQL 校验和;启动守卫在场即校验,缺失 = 待收编)。
-CREATE TABLE schema_migrations (
-    version    INTEGER PRIMARY KEY,
-    name       TEXT NOT NULL,
-    checksum   TEXT NOT NULL,
-    applied_at INTEGER NOT NULL
-);
 -- table system_settings
 CREATE TABLE "system_settings" (
     key        TEXT PRIMARY KEY,
@@ -2517,6 +2375,8 @@ CREATE TABLE "system_settings" (
 );
 INSERT INTO system_settings (key, value, updated_at) VALUES ('max_api_keys_per_user', '10', 1795337121);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('registration_enabled', 'true', 1795337121);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('wallet_hold_enabled', 'true', 1795337123);
+INSERT INTO system_settings (key, value, updated_at) VALUES ('wallet_hold_ttl_secs', '900', 1795337123);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('login_password_enabled', 'true', 1795337121);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('email_otp_login_enabled', 'false', 1795337121);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('email_enabled', 'true', 1795337121);
@@ -2629,8 +2489,6 @@ INSERT INTO system_settings (key, value, updated_at) VALUES ('login_throttle_max
 INSERT INTO system_settings (key, value, updated_at) VALUES ('login_throttle_max_delay_secs', '600', 1795337123);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('invite_enabled', 'false', 1795337123);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('invite_required', 'false', 1795337123);
-INSERT INTO system_settings (key, value, updated_at) VALUES ('wallet_hold_enabled', 'true', 1795337123);
-INSERT INTO system_settings (key, value, updated_at) VALUES ('wallet_hold_ttl_secs', '900', 1795337123);
 -- system_settings: 111 rows
 -- table upstream_account_blocks
 CREATE TABLE upstream_account_blocks (
@@ -2844,6 +2702,8 @@ CREATE TABLE virtual_model_routes (
     physical_model_id INTEGER NOT NULL REFERENCES physical_models(id) ON DELETE CASCADE,
     weight           INTEGER NOT NULL DEFAULT 100,
     priority         INTEGER NOT NULL DEFAULT 0,
+    -- 分流位置(OGANESSON_V1 T3.1:`ordered` 策略的序键,每个平台模型内从 0 起连续)
+    position         INTEGER NOT NULL DEFAULT 0,
     is_active        INTEGER NOT NULL DEFAULT 1,
     UNIQUE(virtual_model_id, physical_model_id)
 );
@@ -2852,8 +2712,9 @@ CREATE TABLE "virtual_models" (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
     name              TEXT NOT NULL UNIQUE,
     description       TEXT NOT NULL DEFAULT '',
-    -- 策略注册表行(NULL = 缺省 priority_weight)
-    routing_policy_id INTEGER NULL REFERENCES routing_policies(id) ON DELETE SET NULL,
+    -- 分流策略(OGANESSON_V1 T3.1:策略是使用方的属性;两值闭集,缺省 ordered)
+    routing_policy TEXT NOT NULL DEFAULT 'ordered'
+        CHECK (routing_policy IN ('ordered', 'weighted')),
     is_active         INTEGER NOT NULL DEFAULT 1,
     created_at        INTEGER NOT NULL,
     input_price       INTEGER NOT NULL DEFAULT 0 CHECK (input_price  BETWEEN 0 AND 1000000000000),
@@ -2884,23 +2745,6 @@ CREATE TABLE model_tags (
     sort_order  INTEGER NOT NULL DEFAULT 0,
     is_active   INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
     created_at  INTEGER NOT NULL
-);
--- table wallet_holds
-CREATE TABLE wallet_holds (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    -- 幂等锚 = 请求号(同请求重放零二次冻结)
-    request_id      TEXT NOT NULL UNIQUE,
-    hold_micros     INTEGER NOT NULL CHECK (hold_micros > 0),
-    -- 三态:held(在途)/ settled(结算消费)/ expired(超期回收)
-    state           TEXT NOT NULL DEFAULT 'held'
-                    CHECK (state IN ('held', 'settled', 'expired')),
-    settled_micros  INTEGER NOT NULL DEFAULT 0 CHECK (settled_micros >= 0),
-    refund_micros   INTEGER NOT NULL DEFAULT 0 CHECK (refund_micros >= 0),
-    -- 实扣超出估算的欠额(> 0 即观测面红态;资金事实仍由应收切片承载)
-    unbilled_micros INTEGER NOT NULL DEFAULT 0 CHECK (unbilled_micros >= 0),
-    created_at      INTEGER NOT NULL,
-    expires_at      INTEGER NOT NULL
 );
 -- table wallet_topups
 CREATE TABLE "wallet_topups" (
@@ -3251,8 +3095,6 @@ INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_privacy_cont
 INSERT INTO system_settings (key, value, updated_at) VALUES ('legal_terms_content', '{}', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_call_logs_rows', '1000000', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_wallet_tx_rows', '1000000', 1795337122);
-INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_ledger_rows', '2000000', 1795337122);
-INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_outbox_rows', '100000', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_quota_usage_rows', '500000', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_low_water_pct', '50', 1795337122);
 INSERT INTO system_settings (key, value, updated_at) VALUES ('archive_batch_rows', '100000', 1795337122);
@@ -3405,6 +3247,9 @@ CREATE INDEX idx_provider_instances_visibility
     ON provider_instances(is_public, display_name COLLATE NOCASE, id);
 -- index idx_receivables_ref
 CREATE INDEX idx_receivables_ref ON platform_receivables (ref_kind, ref_id);
+-- index ux_receivables_ref_kind
+CREATE UNIQUE INDEX ux_receivables_ref_kind
+    ON platform_receivables(ref_kind, ref_id);
 -- index idx_receivables_user_open
 CREATE INDEX idx_receivables_user_open ON platform_receivables (user_id, status, id);
 -- index idx_rollup_channel
@@ -3453,10 +3298,6 @@ CREATE INDEX idx_upstream_oauth_flows_exp ON upstream_oauth_flows(expires_at);
 CREATE INDEX idx_upstream_oauth_flows_state ON upstream_oauth_flows(state_hash);
 -- index idx_virtual_models_publisher
 CREATE INDEX idx_virtual_models_publisher ON virtual_models(publisher_user_id);
--- index idx_wallet_holds_open
-CREATE INDEX idx_wallet_holds_open ON wallet_holds(state, expires_at);
--- index idx_wallet_holds_user
-CREATE INDEX idx_wallet_holds_user ON wallet_holds(user_id, id DESC);
 -- index idx_wallet_tx_kind_ref
 CREATE INDEX idx_wallet_tx_kind_ref ON wallet_transactions(kind, ref_id);
 -- index idx_wallet_tx_producer_income_ref
@@ -3468,35 +3309,20 @@ CREATE UNIQUE INDEX idx_wallet_tx_usage_ref
 -- index idx_wallet_tx_user
 CREATE INDEX idx_wallet_tx_user ON wallet_transactions(user_id, id DESC);
 -- index idx_wallet_tx_withdraw_ref
+-- index idx_wallet_tx_redeem_ref
+CREATE UNIQUE INDEX idx_wallet_tx_redeem_ref
+    ON wallet_transactions(ref_id)
+    WHERE kind = 'redeem' AND ref_id IS NOT NULL AND ref_id LIKE 'gift:%';
+-- index idx_wallet_tx_topup_ref
+CREATE UNIQUE INDEX idx_wallet_tx_topup_ref
+    ON wallet_transactions(ref_id) WHERE kind = 'topup' AND ref_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_wallet_tx_withdraw_ref
     ON wallet_transactions(ref_id) WHERE kind = 'withdraw';
--- index ix_ledger_accounts_owner
-CREATE INDEX ix_ledger_accounts_owner
-    ON ledger_accounts(owner_kind, owner_id, currency);
--- index ix_ledger_entries_account
-CREATE INDEX ix_ledger_entries_account ON ledger_entries(account_id, id);
--- index ix_ledger_entries_txn
-CREATE INDEX ix_ledger_entries_txn ON ledger_entries(txn_id);
--- index ix_ledger_txn_created
-CREATE INDEX ix_ledger_txn_created ON ledger_transactions(created_at);
--- index ix_ledger_txn_ref
-CREATE INDEX ix_ledger_txn_ref ON ledger_transactions(ref_type, ref_id);
--- index ix_ledger_txn_type
-CREATE INDEX ix_ledger_txn_type ON ledger_transactions(txn_type, status);
--- index ix_settlement_outbox_due
-CREATE INDEX ix_settlement_outbox_due
-    ON settlement_outbox(status, next_attempt_at);
--- index ix_settlement_outbox_user
-CREATE INDEX ix_settlement_outbox_user
-    ON settlement_outbox(subject_user_id, status);
 -- index ix_withdrawal_user
 CREATE INDEX ix_withdrawal_user
     ON withdrawal_orders(user_id, requested_at DESC);
 -- index payment_notify_attempts_created
 CREATE INDEX payment_notify_attempts_created ON payment_notify_attempts(created_at);
--- index ux_ledger_accounts_code
-CREATE UNIQUE INDEX ux_ledger_accounts_code
-    ON ledger_accounts(code, currency, owner_kind, COALESCE(owner_id, ''));
 -- index ux_withdrawal_active_user
 CREATE UNIQUE INDEX ux_withdrawal_active_user
     ON withdrawal_orders(user_id) WHERE status = 'requested';
@@ -3606,48 +3432,6 @@ BEGIN
         upstream_bytes = usage_rollup_hourly.upstream_bytes + excluded.upstream_bytes,
         downstream_bytes = usage_rollup_hourly.downstream_bytes + excluded.downstream_bytes;
 END;
--- trigger trg_call_logs_rollup_finalize
-CREATE TRIGGER trg_call_logs_rollup_finalize AFTER UPDATE ON call_logs
-WHEN OLD.status IS NULL AND NEW.status IS NOT NULL
-     AND NEW.record_type = 'production'
-BEGIN
-    INSERT INTO usage_rollup_hourly (hour_ts, user_id, api_key_id, virtual_model_id,
-        channel_id, physical_model_id, credential_id, status, record_type, calls, prompt_tokens,
-        completion_tokens, total_tokens, cached_tokens, cost_micros,
-        client_error_calls, protection_rejected_calls, billing_error_calls,
-        payable_micros, latency_ms_total, upstream_bytes, downstream_bytes)
-    VALUES (NEW.created_at / 3600 * 3600, COALESCE(NEW.user_id, ''),
-        COALESCE(NEW.api_key_id, 0), COALESCE(NEW.virtual_model_id, 0),
-        COALESCE(NEW.channel_id, 0), COALESCE(NEW.physical_model_id, 0),
-        COALESCE(NEW.credential_id, 0), NEW.status, NEW.record_type, 1,
-        NEW.prompt_tokens, NEW.completion_tokens, NEW.total_tokens,
-        NEW.cached_tokens, NEW.quote_micros,
-        CASE WHEN NEW.status = 0 AND NEW.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END,
-        CASE WHEN NEW.status = 0 AND NEW.error_source = 'platform'
-                  AND NEW.error_code IN ('rate_limit_exceeded', 'quota_exceeded',
-                      'concurrency_limit_exceeded', 'provider_capacity_exhausted',
-                      'provider_credential_cooling') THEN 1 ELSE 0 END,
-        CASE WHEN NEW.status = 0 AND NEW.error_code = 'upstream_billing'
-             THEN 1 ELSE 0 END,
-        COALESCE(NEW.list_micros, 0), COALESCE(NEW.latency_ms, 0),
-        NEW.upstream_bytes, NEW.downstream_bytes)
-    ON CONFLICT(hour_ts, user_id, api_key_id, virtual_model_id, channel_id,
-        physical_model_id, credential_id, status, record_type) DO UPDATE SET
-        calls = usage_rollup_hourly.calls + 1,
-        prompt_tokens = usage_rollup_hourly.prompt_tokens + excluded.prompt_tokens,
-        completion_tokens = usage_rollup_hourly.completion_tokens + excluded.completion_tokens,
-        total_tokens = usage_rollup_hourly.total_tokens + excluded.total_tokens,
-        cached_tokens = usage_rollup_hourly.cached_tokens + excluded.cached_tokens,
-        cost_micros = usage_rollup_hourly.cost_micros + excluded.cost_micros,
-        client_error_calls = usage_rollup_hourly.client_error_calls + excluded.client_error_calls,
-        protection_rejected_calls = usage_rollup_hourly.protection_rejected_calls
-            + excluded.protection_rejected_calls,
-        billing_error_calls = usage_rollup_hourly.billing_error_calls + excluded.billing_error_calls,
-        payable_micros = usage_rollup_hourly.payable_micros + excluded.payable_micros,
-        latency_ms_total = usage_rollup_hourly.latency_ms_total + excluded.latency_ms_total,
-        upstream_bytes = usage_rollup_hourly.upstream_bytes + excluded.upstream_bytes,
-        downstream_bytes = usage_rollup_hourly.downstream_bytes + excluded.downstream_bytes;
-END;
 -- trigger trg_call_logs_call_rollup
 -- UNPENTSEPTIUM_V1(WO-155 D3/T2):调用事实行(consumption/own)→ **调用度量轨**;
 -- 主键无 record_type(类型不入统计键),record_type 仅作方向筛选的非键列。
@@ -3693,63 +3477,6 @@ BEGIN
         upstream_bytes = usage_call_rollup_hourly.upstream_bytes + excluded.upstream_bytes,
         downstream_bytes = usage_call_rollup_hourly.downstream_bytes + excluded.downstream_bytes;
 END;
--- trigger trg_call_logs_call_rollup_finalize
-CREATE TRIGGER trg_call_logs_call_rollup_finalize AFTER UPDATE ON call_logs
-WHEN OLD.status IS NULL AND NEW.status IS NOT NULL
-     AND NEW.record_type = 'consumption'
-BEGIN
-    INSERT INTO usage_call_rollup_hourly (hour_ts, user_id, api_key_id, virtual_model_id,
-        channel_id, physical_model_id, credential_id, status, credential_ownership, calls, prompt_tokens,
-        completion_tokens, total_tokens, cached_tokens, cost_micros,
-        client_error_calls, protection_rejected_calls, billing_error_calls,
-        payable_micros, latency_ms_total, upstream_bytes, downstream_bytes)
-    VALUES (NEW.created_at / 3600 * 3600, COALESCE(NEW.user_id, ''),
-        COALESCE(NEW.api_key_id, 0), COALESCE(NEW.virtual_model_id, 0),
-        COALESCE(NEW.channel_id, 0), COALESCE(NEW.physical_model_id, 0),
-        COALESCE(NEW.credential_id, 0), NEW.status, NEW.credential_ownership, 1,
-        NEW.prompt_tokens, NEW.completion_tokens, NEW.total_tokens,
-        NEW.cached_tokens, NEW.quote_micros,
-        CASE WHEN NEW.status = 0 AND NEW.error_source IN ('client','offer','routing','driver') THEN 1 ELSE 0 END,
-        CASE WHEN NEW.status = 0 AND NEW.error_source = 'platform'
-                  AND NEW.error_code IN ('rate_limit_exceeded', 'quota_exceeded',
-                      'concurrency_limit_exceeded', 'provider_capacity_exhausted',
-                      'provider_credential_cooling') THEN 1 ELSE 0 END,
-        CASE WHEN NEW.status = 0 AND NEW.error_code = 'upstream_billing'
-             THEN 1 ELSE 0 END,
-        COALESCE(NEW.list_micros, 0), COALESCE(NEW.latency_ms, 0),
-        NEW.upstream_bytes, NEW.downstream_bytes)
-    ON CONFLICT(hour_ts, user_id, api_key_id, virtual_model_id, channel_id,
-        physical_model_id, credential_id, status) DO UPDATE SET
-        credential_ownership = excluded.credential_ownership,
-        calls = usage_call_rollup_hourly.calls + 1,
-        prompt_tokens = usage_call_rollup_hourly.prompt_tokens + excluded.prompt_tokens,
-        completion_tokens = usage_call_rollup_hourly.completion_tokens + excluded.completion_tokens,
-        total_tokens = usage_call_rollup_hourly.total_tokens + excluded.total_tokens,
-        cached_tokens = usage_call_rollup_hourly.cached_tokens + excluded.cached_tokens,
-        cost_micros = usage_call_rollup_hourly.cost_micros + excluded.cost_micros,
-        client_error_calls = usage_call_rollup_hourly.client_error_calls + excluded.client_error_calls,
-        protection_rejected_calls = usage_call_rollup_hourly.protection_rejected_calls
-            + excluded.protection_rejected_calls,
-        billing_error_calls = usage_call_rollup_hourly.billing_error_calls + excluded.billing_error_calls,
-        payable_micros = usage_call_rollup_hourly.payable_micros + excluded.payable_micros,
-        latency_ms_total = usage_call_rollup_hourly.latency_ms_total + excluded.latency_ms_total,
-        upstream_bytes = usage_call_rollup_hourly.upstream_bytes + excluded.upstream_bytes,
-        downstream_bytes = usage_call_rollup_hourly.downstream_bytes + excluded.downstream_bytes;
-END;
--- trigger trg_call_logs_settlement_projection_guard
--- CALL_LEDGER_DECOUPLE_V1: settlement status/reference/payer are a read-model
--- projection written once by the async settlement worker. They may only move
--- while the row is still `unsettled`; after projection they are immutable.
-CREATE TRIGGER trg_call_logs_settlement_projection_guard BEFORE UPDATE ON call_logs
-WHEN OLD.status IS NOT NULL AND OLD.settlement_status <> 'unsettled' AND (
-    NEW.settlement_status IS NOT OLD.settlement_status
-    OR NEW.settlement_ref IS NOT OLD.settlement_ref
-    OR NEW.payer_kind IS NOT OLD.payer_kind
-    OR NEW.payee_kind IS NOT OLD.payee_kind
-)
-BEGIN
-    SELECT RAISE(ABORT, 'settlement projection is write-once after unsettled');
-END;
 -- trigger trg_call_logs_terminal_frozen
 CREATE TRIGGER trg_call_logs_terminal_frozen BEFORE UPDATE ON call_logs
 WHEN OLD.status IS NOT NULL AND (
@@ -3788,30 +3515,6 @@ WHEN OLD.status IS NOT NULL AND (
 )
 BEGIN
     SELECT RAISE(ABORT, 'terminal call facts are immutable');
-END;
--- trigger trg_ledger_entries_no_delete
-CREATE TRIGGER trg_ledger_entries_no_delete
-BEFORE DELETE ON ledger_entries
-BEGIN
-    SELECT RAISE(ABORT, 'ledger_entries is append-only');
-END;
--- trigger trg_ledger_entries_no_update
-CREATE TRIGGER trg_ledger_entries_no_update
-BEFORE UPDATE ON ledger_entries
-BEGIN
-    SELECT RAISE(ABORT, 'ledger_entries is append-only');
-END;
--- trigger trg_ledger_tx_no_delete
-CREATE TRIGGER trg_ledger_tx_no_delete
-BEFORE DELETE ON ledger_transactions
-BEGIN
-    SELECT RAISE(ABORT, 'ledger_transactions is append-only');
-END;
--- trigger trg_ledger_tx_no_update
-CREATE TRIGGER trg_ledger_tx_no_update
-BEFORE UPDATE ON ledger_transactions
-BEGIN
-    SELECT RAISE(ABORT, 'ledger_transactions is append-only');
 END;
 -- trigger trg_provider_credentials_submitter_immutable
 CREATE TRIGGER trg_provider_credentials_submitter_immutable

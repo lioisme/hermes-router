@@ -27,7 +27,6 @@ pub mod payment;
 pub mod price_sync;
 pub mod rates;
 // UNTRIPENTIUM_V1(133次令⑧):读面同键单飞(只读聚合 GET 并发合并)
-pub mod read_cache;
 pub mod repo_stats;
 pub mod router;
 #[cfg(test)]
@@ -107,19 +106,10 @@ impl hermes_router_platform::ports::ApiKeyCountPort for GatewayPlatformPorts {
 impl hermes_router_platform::ports::ClientRegistryPort for GatewayPlatformPorts {
     async fn reload_client_registry(&self, pool: &sqlx::SqlitePool) -> sqlx::Result<usize> {
         let n = hermes_router_usage_sqlite::client_registry::reload(pool).await?;
-        // WO-153 令①:识别维在**写入期**归一 ⇒ 规则改动须重算维表才能回溯历史
-        // (旧「读取期映射」天然即时生效)。识别规则是管理员低频动作;重算失败不
-        // 阻断规则保存(派生数据,漂移由 rollup_integrity 巡检显形)。
-        if let Err(e) = hermes_router_usage_sqlite::call_logs::rebuild_dim_rollup(pool).await {
-            tracing::error!(error = %e, "client registry changed but dim rollup rebuild failed");
-        }
         Ok(n)
     }
     async fn reload_vendor_registry(&self, pool: &sqlx::SqlitePool) -> sqlx::Result<usize> {
         let n = hermes_router_usage_sqlite::vendor_registry::reload(pool).await?;
-        if let Err(e) = hermes_router_usage_sqlite::call_logs::rebuild_dim_rollup(pool).await {
-            tracing::error!(error = %e, "vendor registry changed but dim rollup rebuild failed");
-        }
         Ok(n)
     }
 }
@@ -220,10 +210,6 @@ pub struct BusinessState {
     /// APOGEE_V1 D6.1:推理面请求体上限(启动生效档)。
     // owner: Business(推理面容量)
     pub body_limit_gateway_bytes: usize,
-    /// UNTRIPENTIUM_V1(133次令⑧):读面同键单飞枢纽(只读聚合 GET 并发合并;
-    /// 万并发同键 ≈ 单请求的内存与负载)。
-    // owner: Business(读面并发治理)
-    pub read_singleflight: std::sync::Arc<read_cache::ReadSingleFlight>,
     /// WO-164 令③:调试报文捕获有界队列(独立 writer;关闭时零开销)。
     // owner: Business(观测面)
     pub debug_capture: debug_capture::Handle,
@@ -258,7 +244,6 @@ impl axum::extract::FromRef<AppState> for BusinessState {
             reporter: app.business.reporter.clone(),
             decision_sink: app.business.decision_sink.clone(),
             body_limit_gateway_bytes: app.business.body_limit_gateway_bytes,
-            read_singleflight: app.business.read_singleflight.clone(),
             debug_capture: app.business.debug_capture.clone(),
         }
     }
@@ -399,21 +384,9 @@ impl AppState {
             master_secret_source: config.channel_secret_source.clone(),
             ..Default::default()
         };
-        // UNQUADTRIHEXIUM_V1 T1(WO-148):维护面独立连接池(单连接;对账族只读扫描
-        // 专用)—— 2026-11-24 生产事故根修:对账扫描不再与请求面共抢连接。
-        let maintenance_pool = {
-            let opts = sqlx::sqlite::SqliteConnectOptions::new()
-                .filename(&config.database_url)
-                .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
-                .busy_timeout(std::time::Duration::from_secs(30));
-            sqlx::pool::PoolOptions::<sqlx::Sqlite>::new()
-                .max_connections(1)
-                .connect_lazy_with(opts)
-        };
         Self {
             platform: PlatformState {
                 pool: pool.clone(),
-                maintenance_pool: maintenance_pool.clone(),
                 config: config.clone(),
                 boot,
                 gateway_settings: std::sync::Arc::clone(&gateway_settings),
@@ -476,7 +449,6 @@ impl AppState {
                 body_limit_gateway_bytes: db::settings::BODY_LIMIT_MB_GATEWAY_DEFAULT as usize
                     * 1024
                     * 1024,
-                read_singleflight: std::sync::Arc::new(read_cache::ReadSingleFlight::new()),
                 debug_capture,
             },
         }
@@ -527,13 +499,7 @@ impl AppState {
         let key = hermes_router_account::settings::KEY_TRUSTED_PROXY_CIDRS;
         let raw = match db::settings::get(&self.platform.pool, key).await? {
             Some(v) => v,
-            None => {
-                let seed = self.platform.config.trusted_proxies.join(",");
-                if !seed.trim().is_empty() {
-                    db::settings::set(&self.platform.pool, key, &seed).await?;
-                }
-                seed
-            }
+            None => self.platform.config.trusted_proxies.join(","),
         };
         let mut cidrs = Vec::new();
         for item in hermes_router_account::settings::split_cidr_list(&raw) {
@@ -992,12 +958,6 @@ pub fn build_app(state: AppState) -> Router {
         .nest("/api/v1", business_api_v1.merge(admin_routes))
         // PHOSPHORUS_V1(业主令):全局在飞准入闸物理退役 —— 有多少请求接待
         // 多少请求;写侧零丢失由 sink 队列 reserve 背压保证。
-        // UNTRIPENTIUM_V1(133次令⑧):读面同键单飞(只读聚合 GET;并发同键请求
-        // 合并为一次计算 —— 万并发内存/负载 ≈ 单请求;零 TTL 零陈旧,顺序请求恒重算)
-        .route_layer(axum::middleware::from_fn_with_state(
-            business.read_singleflight.clone(),
-            read_cache::read_singleflight_middleware,
-        ))
         // WO-141 令⑤:响应压缩门(覆盖 /api/v1 业务面与 /metrics;推理面不经此层)
         .route_layer(axum::middleware::from_fn(compression_gate))
         .route("/metrics", get(metrics_handler));
@@ -1021,6 +981,8 @@ pub fn build_app(state: AppState) -> Router {
             "/public/repo/stats",
             get(repo_stats::public_repo_stats_handler),
         );
+    // OGANESSON_V1 T2.3:白名单快照(平台状态随 with_state 移入,先取值)。
+    let platform_cors_origins = platform.config.cors_allowed_origins.clone();
     let platform_router = Router::new()
         .nest("/api/v1", platform_api_v1)
         .route("/health", get(health_handler))
@@ -1055,6 +1017,31 @@ pub fn build_app(state: AppState) -> Router {
         )
         .with_state(platform);
     let app = Router::new().merge(business_router).merge(platform_router);
+    // OGANESSON_V1 T2.3:跨源白名单(默认空 = 不挂 CORS,同源部署零变化;
+    // 不启 credentials —— 前端以 Authorization 头认证,不依赖跨站 cookie)。
+    let app = if platform_cors_origins.is_empty() {
+        app
+    } else {
+        use axum::http::header::{ACCEPT_LANGUAGE, AUTHORIZATION, CONTENT_TYPE};
+        let origins: Vec<axum::http::HeaderValue> = platform_cors_origins
+            .iter()
+            .filter_map(|origin| origin.parse().ok())
+            .collect();
+        app.layer(
+            tower_http::cors::CorsLayer::new()
+                .allow_origin(tower_http::cors::AllowOrigin::list(origins))
+                .allow_methods([
+                    axum::http::Method::GET,
+                    axum::http::Method::POST,
+                    axum::http::Method::PUT,
+                    axum::http::Method::PATCH,
+                    axum::http::Method::DELETE,
+                    axum::http::Method::OPTIONS,
+                ])
+                .allow_headers([AUTHORIZATION, CONTENT_TYPE, ACCEPT_LANGUAGE])
+                .max_age(std::time::Duration::from_secs(600)),
+        )
+    };
     // APOGEE_V1 D6.1:身份/管理/公开面请求体上限(settings `body_limit_mb_api`,
     // 缺省 8MB;原 axum 默认 2MB 无键 —— 备份/恢复与批量 JSON 曾受截断)。
     // 外层先插,gateway_routes 内层 `DefaultBodyLimit` 覆盖为推理面上限。
@@ -1402,7 +1389,9 @@ pub(crate) async fn ready_report(
 async fn health_handler(
     State(state): State<PlatformState>,
 ) -> (HeaderMap, axum::Json<serde_json::Value>) {
-    let webui = if !state.config.static_dir.is_empty() {
+    let webui = if !state.config.webui_enabled {
+        serde_json::json!("disabled")
+    } else if !state.config.static_dir.is_empty() {
         let static_ok = std::path::Path::new(&state.config.static_dir)
             .join("index.html")
             .exists();

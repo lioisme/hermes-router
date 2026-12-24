@@ -183,6 +183,8 @@ pub struct UsageRecord {
     pub upstream_request_id: Option<String>,
     /// 网关受理腿常量(SELENIUM_V1 D5 / V177;INGRESS_LEGS 路径,非自由文本)
     pub request_path: String,
+    /// 上游出站路径真值（None = 未出站）
+    pub upstream_path: Option<String>,
     /// 是否流式(SELENIUM_V1 D5 / V177):1/0;None = 存量行不回填,禁伪造
     pub stream: Option<i64>,
     /// 推理强度(SELENIUM_V1 D5 / V177):canonical 归一档;客户端未要求 = None
@@ -278,6 +280,16 @@ pub trait UsageSink: Send + Sync {
         elapsed_ms: i64,
     ) -> UsageResult;
     async fn finalize(&self, record: UsageRecord) -> UsageResult;
+    /// 当前请求存活期内的内存预留总额（排除本请求；过期项惰性忽略）。
+    async fn held_micros(&self, _user_id: &str, _excluding_request_id: &str, _now: i64) -> i64 {
+        0
+    }
+    /// 记录本请求的内存预留；随请求守卫/终态释放，无数据库行、无后台回收。
+    async fn place_hold(&self, _request_id: &str, _micros: i64, _expires_at: i64) {}
+    /// 断连收站（异步路径）：在泵任务内直接收口，不依赖 Drop 内磁盘 I/O。
+    async fn finalize_disconnect(&self, _request_id: &str, _usage: DeliveredUsage) -> UsageResult {
+        Ok(())
+    }
     /// 客户端断连的已交付用量收站（流式 Drop 径）。`estimated = true` 表示
     /// prompt/completion 由请求体/已透传字节估算；实际 usage 槽有值时为 false。
     /// 尽力而为的同步入队；保证级终态 = `begin()` 预留许可的裸 Cancel 兜底。
@@ -383,12 +395,11 @@ pub struct DecisionEvent {
 /// 决策链写入口;采样率由适配器消费。
 /// 实现必须异步批量且失败不反压调用路径(观测面不得拖慢数据面)。
 #[async_trait]
+#[async_trait::async_trait]
 pub trait DecisionSink: Send + Sync {
-    /// 记录一条决策事件(同步入队,UNTRIBIUM_V1 F5:入队即返回,禁 per-event
-    /// spawn —— 旧形态每事件一个 tokio task,高频下纯分配 churn 喂碎片)。
-    fn record(&self, event: DecisionEvent);
+    /// 记录一条决策事件（请求内直接落库，无后台缓冲/协程）。
+    async fn record(&self, event: DecisionEvent);
 
-    /// 冲刷积压(测试与运维)。
     async fn flush(&self);
 }
 

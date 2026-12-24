@@ -10,7 +10,7 @@
 use crate::state::{
     ensure_auth_rate, ensure_email_enabled, err, issue_tokens, locale_of, IamResult, IamState,
 };
-use crate::verification::spawn_send_code;
+use crate::verification::send_code;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -63,16 +63,19 @@ pub(crate) async fn request_code(
                 .is_some_and(|e| e.eq_ignore_ascii_case(&email));
             if user.is_active == 1 && user.email_verified == 1 && verified_email {
                 match verification::issue(&iam.pool, &user.id, CodePurpose::Login, &email).await {
-                    Ok(code) => spawn_send_code(
-                        &iam.pool,
-                        &iam.mailer,
-                        &iam.master_key.read().clone(),
-                        &email,
-                        &code,
-                        CodePurpose::Login,
-                        locale_of(&headers),
-                        &user.id,
-                    ),
+                    Ok(code) => {
+                        send_code(
+                            &iam.pool,
+                            &iam.mailer,
+                            &crate::state::master_key_of(&iam),
+                            &email,
+                            &code,
+                            CodePurpose::Login,
+                            locale_of(&headers),
+                            &user.id,
+                        )
+                        .await
+                    }
                     Err(e) => {
                         // 限频/日限:仍恒 202(不向第三方泄露账号态与限频细节)。
                         tracing::info!(error = %e, "email otp issue suppressed");

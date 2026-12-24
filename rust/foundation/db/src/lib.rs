@@ -22,6 +22,9 @@ pub use hermes_core_data::{
     TimeStamp, MAX_PAGE_DEPTH,
 };
 
+/// SQLite pool alias for host repositories.
+pub type Pool = sqlx::Pool<sqlx::Sqlite>;
+
 use sqlx::sqlite::{Sqlite, SqliteArguments, SqliteRow};
 use sqlx::{Acquire, Column, FromRow, Row};
 

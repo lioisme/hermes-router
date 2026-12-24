@@ -40,6 +40,9 @@ pub fn test_config(db_path: &str) -> Config {
         // HARMONY_V1 D7:集成测试默认不发 redirect_uri(GitHub 兜底语义);
         // redirect_uri 行为用例自行构造 Config 覆盖
         public_base_url: None,
+        console_base_url: None,
+        cors_allowed_origins: Vec::new(),
+        webui_enabled: true,
     }
 }
 

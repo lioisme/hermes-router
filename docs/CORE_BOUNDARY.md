@@ -107,8 +107,9 @@ the internal dependency graph and forbidden external crates.
   to `.github/hermes-core-revision` and `.github/hermes-driver-revision`.
 - CI checks out both sibling repositories at those revisions before building the
   host.
-- Version tracks are independent: core and public driver are `0.1.0`, host is
-  `0.0.3`.
+- Version tracks are independent: core and public driver are `0.1.0`; the host
+  version is `[workspace.package].version` in the root `Cargo.toml` (do not
+  restate it here; `scripts/release/bump_version.mjs --check` owns it).
 
 ## Failure modes
 

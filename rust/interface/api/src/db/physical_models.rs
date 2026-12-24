@@ -393,6 +393,10 @@ pub async fn delete_cascade_tx(
             .execute(&mut **tx)
             .await?
             .rows_affected();
+    // 失去路由腿的平台模型序键重编号(OGANESSON_V1 T3.1:`ordered` 的序保持连续)。
+    for (vm_id, _) in &targets {
+        super::virtual_models::renumber_positions(&mut **tx, *vm_id).await?;
+    }
     let deleted = sqlx::query("DELETE FROM physical_models WHERE id = ?")
         .bind(id)
         .execute(&mut **tx)

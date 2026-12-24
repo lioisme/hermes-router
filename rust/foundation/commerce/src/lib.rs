@@ -25,7 +25,6 @@ pub mod redeem_code;
 pub mod redeem_escrow;
 // CALL_LEDGER_DECOUPLE_V1: durable settlement intent queue (generic; no
 // call_logs/model symbols cross this boundary).
-pub mod settlement;
 // BISMUTH_V1:充值单聚合(支付意图/结算单点/入站尝试台账;§7.2)
 pub mod topup;
 pub mod wallet;

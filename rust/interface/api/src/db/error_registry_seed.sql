@@ -11,8 +11,10 @@ VALUES
     ('request_timeout', 504, NULL, 'platform', NULL, 0, 0, 1, 'status_code', 1, '2026-11-10T00:00:00Z'),
     ('call_lifecycle_failed', 500, NULL, 'platform', NULL, 0, 0, 1, 'status_code', 1, '2026-11-10T00:00:00Z'),
     ('upstream_stream_incomplete', NULL, NULL, 'upstream', NULL, 0, 0, 1, 'stream', 10, '2026-11-10T00:00:00Z'),
-    ('provider_capacity_exhausted', 503, NULL, 'platform', NULL, 0, 1, 1, 'ctor', 1, '2026-11-09T00:00:00Z'),
-    ('provider_credential_cooling', 503, NULL, 'platform', NULL, 0, 1, 1, 'ctor', 1, '2026-11-09T00:00:00Z'),
+    ('invalid_credential_weight', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-12-21T00:00:00Z'),
+    ('invalid_route_order', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-12-21T00:00:00Z'),
+    ('provider_capacity_exhausted', 429, NULL, 'platform', NULL, 0, 1, 1, 'ctor', 1, '2026-11-09T00:00:00Z'),
+    ('provider_credential_cooling', 429, NULL, 'platform', NULL, 0, 1, 1, 'ctor', 1, '2026-11-09T00:00:00Z'),
     ('analytics_disabled', 403, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('proxy_not_supported', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-11-03T00:00:00Z'),
     ('proxy_url_invalid', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-11-03T00:00:00Z'),
@@ -43,10 +45,12 @@ VALUES
     ('credential_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('credential_validation_failed', 422, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('cycle_not_offered', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
-    ('db_busy', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-10-28T00:00:00Z'),
+    ('db_busy', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-10-28T00:00:00Z'),
     ('db_constraint', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-10-28T00:00:00Z'),
-    ('db_unavailable', 500, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-10-28T00:00:00Z'),
+    ('db_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-10-28T00:00:00Z'),
     ('driver_build_request', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
+    ('proxy_misconfigured', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-12-21T00:00:00Z'),
+    ('proxy_unsupported', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-12-21T00:00:00Z'),
     ('driver_unavailable', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 3, '2026-10-28T00:00:00Z'),
     ('driver_unsupported', 502, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('email_disabled', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
@@ -224,13 +228,12 @@ VALUES
     ('route_duplicate', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 2, '2026-10-28T00:00:00Z'),
     ('route_target_ambiguous', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('route_target_missing', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
-    ('routing_policy_conflict', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('secret_rotation_failed', 409, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('secret_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor+status_code', 9, '2026-10-28T00:00:00Z'),
     ('theme_not_found', 404, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'status_code', 1, '2026-10-28T00:00:00Z'),
     ('too_many_ingress_lines', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
     ('topup_disabled', 403, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
-    ('upstream_catalog_unavailable', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic+field+status_code', 8, '2026-10-28T00:00:00Z'),
+    ('upstream_catalog_unavailable', NULL, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 1, '2026-10-28T00:00:00Z'),
     ('upstream_envelope_unrecognized', NULL, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 1, '2026-10-28T00:00:00Z'),
     ('upstream_error', NULL, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 2, '2026-10-28T00:00:00Z'),
     ('upstream_billing', 503, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-11-12T00:00:00Z'),
@@ -307,7 +310,6 @@ VALUES
     ('gift_kind_unsupported', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('marketing_not_found', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('invalid_config', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
-    ('invalid_condition', 400, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('redeem_expired', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     -- T3(MIGRATION_LEDGER_V1 附带):营销外键引用冲突 = 业务可达 409,非 500。
     ('marketing_ref_conflict', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-14T00:00:00Z')
@@ -357,6 +359,9 @@ INSERT INTO _tmp_error_registry_guard (ok)
 --   video_not_found / video_route_unavailable)⇒ 289→293。
 -- RHENIUM_V1: +upstream_stream_too_large(流内记录超界,502 语义)⇒ 293→294。
 -- MAGNESIUM_V1 D5: +invalid_analytics_days(用户分析窗口闭集外;400)⇒ 294→295。
+-- OGANESSON_V1 T4.1: +proxy_misconfigured(代理 fail-closed 稳定码)⇒ 295→296。
+-- OGANESSON_V1 T3.1: -routing_policy_conflict(注册表退役;模型/渠道行上的策略列替代)
+--   +invalid_route_order / +invalid_credential_weight(策略与调度写入口校验码)⇒ 294→295。
 -- v25(营销 T3): +reward_total_limit_reached / +reward_per_user_limit_reached
 --   (任务/投放全局与单用户终身上限;409)⇒ 295→297。
 -- 2026-12-12: +channel_credential_requires_instance / +upstream_oauth_sms_password_required
@@ -364,5 +369,5 @@ INSERT INTO _tmp_error_registry_guard (ok)
 -- 2026-12-13 promotion/session: gift/task/activity/code codes replace the retired
 -- reward item/gate/task/drop and redeem-admin codes ⇒ 298→294。
 -- 2026-12-14 T3(MIGRATION_LEDGER_V1): +marketing_ref_conflict(营销外键引用冲突;409)⇒ 294→295。
-SELECT (SELECT COUNT(*) FROM error_registry) = 295;
+SELECT (SELECT COUNT(*) FROM error_registry) = 297;
 DROP TABLE _tmp_error_registry_guard;

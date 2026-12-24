@@ -141,12 +141,11 @@ their `max_uses` value is preserved.
 | `subscription` | Not implemented; fails closed |
 
 A balance credit writes one `wallet_transactions` row with `kind='redeem'` and
-`ref_id = gift:<issue_id>`, plus the matching double-entry legs in the same
-transaction. That reference is the idempotency anchor: calling it twice returns
-the same reference and never credits twice. The escrow account therefore carries
-exactly the unredeemed amount of active balance batches: a credit consumes
-escrow, a release returns it. Token cards are non-cash: they never enter the
-wallet or the escrow, and their consumption is recorded in `quota_card_usage`.
+`ref_id = gift:<issue_id>` in the same transaction as the claim and issue. A
+unique index on that reference is the idempotency anchor: calling it twice
+returns the same reference and never credits twice. Token cards are non-cash:
+they never enter the wallet, and their consumption is recorded in
+`quota_card_usage`.
 
 ## Claim and redemption order
 

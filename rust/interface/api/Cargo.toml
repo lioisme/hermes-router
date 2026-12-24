@@ -19,7 +19,6 @@ hermes-router-marketing-drivers.workspace = true
 hermes-router-account.workspace = true
 hermes-router-commerce.workspace = true
 # PLUTONIUM_V1 D1:复式账本（唯一写钱入口）
-hermes-router-ledger.workspace = true
 hermes-router-oauth.workspace = true
 hermes-core-data.workspace = true
 hermes-router-db.workspace = true
@@ -74,6 +73,15 @@ base64.workspace = true
 # MIGRATION_LEDGER_V1(令⑫):迁移账本指纹/校验和(SHA-256 hex)
 sha2.workspace = true
 hex.workspace = true
+
+# OGANESSON_V1 T4:VLESS 回环 SOCKS5 桥(TLS/REALITY/WS)
+rustls.workspace = true
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
+ring.workspace = true
+curve25519-dalek.workspace = true
+aws-lc-rs.workspace = true
+tokio-tungstenite.workspace = true
 
 [dev-dependencies]
 hermes-router-driver-bundle.workspace = true

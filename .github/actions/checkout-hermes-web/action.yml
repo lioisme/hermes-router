@@ -1,0 +1,31 @@
+name: Checkout paired Hermes Web
+description: Fetch the immutable web console source beside the host checkout
+inputs:
+  token:
+    description: Token with read access to the paired repository
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Read web revision
+      id: revision
+      working-directory: hermes-router
+      shell: bash
+      run: |
+        revision="$(tr -d '\r\n' < .github/hermes-web-revision)"
+        [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { printf 'Invalid Hermes Web revision\n' >&2; exit 1; }
+        test ! -e ../hermes-web
+        printf 'sha=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+    - uses: actions/checkout@v4
+      with:
+        repository: lioisme/hermes-web
+        ref: ${{ steps.revision.outputs.sha }}
+        token: ${{ inputs.token }}
+        path: hermes-web
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Verify sibling source
+      shell: bash
+      env:
+        WEB_REVISION: ${{ steps.revision.outputs.sha }}
+      run: test "$(git -C hermes-web rev-parse HEAD)" = "$WEB_REVISION"

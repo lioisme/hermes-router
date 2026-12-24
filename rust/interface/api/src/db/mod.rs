@@ -24,7 +24,6 @@ pub mod ingress_lines; // CHROMA_V1 D4:对外线路实体化(逐线启停;旧 sy
 pub mod physical_models;
 pub mod upstream_flows;
 // AURUM_V2 D3：平台账户财务面仓储（账本投影 + 结算批次）
-pub mod accounting;
 pub mod route_targets;
 pub mod routing_policies;
 // DATA_RETENTION_V1:可配置 TTL 释放(营销/安全审计等短生命周期数据)

@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-23
+
+- The console supports account-password credential material (username/email plus password) for drivers that declare `account_password`: the user and admin credential forms submit the JSON material with `account_key`.
+- The 35→36 migration now enforces uniqueness of `wallet_transactions.ref_id`
+  only for new `gift:{issue_id}` redeem anchors. Historical redeem rows used
+  the shared gift-code id as their anchor (multiple users can redeem the same
+  code), so those append-only rows are preserved and no longer block upgrades.
+- Provider egress proxies now accept standard VLESS links: in-process loopback
+  SOCKS5 bridge, `security=none|tls`, `type=tcp|raw|ws`, REALITY (X25519
+  hybrid X25519MLKEM768 ephemeral key, HKDF AuthKey, HMAC-signed temporary
+  certificate) and
+  `flow=xtls-rprx-vision` with Vision padding plus the TLS 1.3 splice (`Direct`)
+  switch. Unsupported flows, security/transport combinations and `pqv` fail
+  closed with `proxy_unsupported`; malformed links fail with
+  `proxy_misconfigured`. Proxy URLs stay sealed in
+  `provider_instances.proxy_url_cipher`.
+- Provider egress proxies are sealed into `provider_instances.proxy_url_cipher`
+  (AAD bound to the instance row) with a masked `proxy_url_hint`; `config` no
+  longer stores `proxy_url` and `migrate` seals legacy values during 37→38
+  (schema 37 → 38).
+- Routing policies are now columns of the rows that use them: platform models
+  carry `routing_policy` (`ordered` | `weighted`) and providers carry
+  `credential_policy` (`rotate` | `ordered` | `weighted`). The mixed
+  `routing_policies` registry and its binding endpoints are retired; legacy kinds
+  fold onto the nearest surviving policy during the one-time upgrade. Routes gain
+  an explicit `position`, credentials gain `priority`/`weight`/`position`, and
+  `migrate` upgrades 35→36→37 in one transaction (schema 36 → 37).
 - GitHub binding tokens now persist the complete token snapshot (access,
   refresh, expiry, granted scope and provider account). Expired access tokens
   are refreshed transparently; a 401 or decryption failure no longer deletes the

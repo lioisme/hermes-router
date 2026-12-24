@@ -51,10 +51,11 @@ pub struct VirtualModelRow {
     /// ── 15D D02(074 列):按次单价(micro-USD / call;0 = 免费按次)──
     #[sqlx(default)]
     pub price_per_request_micros: i64,
-    /// ── PRASEODYMIUM_V1 D1(072 列):路由策略注册表行(ADR-P1)──
-    /// NULL = 缺省 `priority_weight`(UNQUADPENTIUM_V1 令⑪:旧列退役)
+    /// ── OGANESSON_V1 T3.1:路由策略(策略是使用方的属性)──
+    /// `ordered`(缺省,按分流位置依次)| `weighted`(priority 分层 + 权重);
+    /// 词表单源 = `hermes_core_routing::policy::ROUTE_POLICY_KINDS`。
     #[sqlx(default)]
-    pub routing_policy_id: Option<i64>,
+    pub routing_policy: String,
     /// PLUTONIUM_V1 D4：上下文窗口（备注，不参与路由/校验/计费）。
     #[sqlx(default)]
     pub context_window: Option<i64>,
@@ -169,7 +170,7 @@ pub fn normalize_tier_name(name: &str, tier: &str) -> String {
 /// 显式列面(CURIUM D8 / CU-20):`SELECT *` 退役 —— 新列必须显式入列
 /// (列表面即漂移守卫;原「drift-guard 注释 + sqlx(default) 兜底」双保险
 /// 收敛为单一看得见的列面)。
-const VIRTUAL_MODEL_COLS: &str = "id, name, description, routing_policy_id, is_active, created_at, input_price, output_price, cache_price, model_tier, price_sync_locked, pricing_mode, price_per_request_micros, context_window, max_output_tokens, cache_write_price, price_source, price_source_ref, price_synced_at, publisher_user_id, sale_multiplier_ppm, purchase_multiplier_ppm, price_version_id, input_modalities, output_modalities, tags, vendor_key, metadata_sync_locked, metadata_synced_at";
+const VIRTUAL_MODEL_COLS: &str = "id, name, description, routing_policy, is_active, created_at, input_price, output_price, cache_price, model_tier, price_sync_locked, pricing_mode, price_per_request_micros, context_window, max_output_tokens, cache_write_price, price_source, price_source_ref, price_synced_at, publisher_user_id, sale_multiplier_ppm, purchase_multiplier_ppm, price_version_id, input_modalities, output_modalities, tags, vendor_key, metadata_sync_locked, metadata_synced_at";
 
 pub async fn list(pool: &sqlx::SqlitePool) -> Result<Vec<VirtualModelRow>, sqlx::Error> {
     sqlx::query_as(&format!(
@@ -259,7 +260,7 @@ pub async fn insert_with_publisher(
         "INSERT INTO virtual_models (name, description, \
          input_price, output_price, cache_price, cache_write_price, \
          model_tier, price_sync_locked, pricing_mode, \
-         price_per_request_micros, routing_policy_id, \
+         price_per_request_micros, routing_policy, \
          context_window, max_output_tokens, is_active, publisher_user_id, created_at) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
          RETURNING *",
@@ -274,7 +275,7 @@ pub async fn insert_with_publisher(
     .bind(0i64)
     .bind("per_token")
     .bind(0i64)
-    .bind(Option::<i64>::None)
+    .bind("ordered")
     .bind(Option::<i64>::None)
     .bind(Option::<i64>::None)
     .bind(i64::from(spec.is_active))
@@ -443,15 +444,14 @@ pub async fn set_marketplace_meta(
     Ok(())
 }
 
-/// PRASEODYMIUM_V1 D1:绑定/解绑路由策略行(ADR-P1)。
-/// `None` = 解绑(跟随旧列,绞杀者回滚位)。
+/// OGANESSON_V1 T3.1:路由策略落列(两值闭集;DB CHECK 兜底,写入口校验在 API 层)。
 pub async fn set_routing_policy(
     pool: &sqlx::SqlitePool,
     id: i64,
-    policy_id: Option<i64>,
+    kind: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE virtual_models SET routing_policy_id = ? WHERE id = ?")
-        .bind(policy_id)
+    sqlx::query("UPDATE virtual_models SET routing_policy = ? WHERE id = ?")
+        .bind(kind)
         .bind(id)
         .execute(pool)
         .await?;
@@ -558,6 +558,8 @@ pub struct RouteRow {
     pub physical_model_id: i64,
     pub weight: i64,
     pub priority: i64,
+    /// `ordered` 策略的序键(每个平台模型内从 0 起连续;创建即末位)。
+    pub position: i64,
     pub is_active: i64,
 }
 
@@ -567,7 +569,7 @@ pub async fn list_routes(
 ) -> Result<Vec<RouteRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT * FROM virtual_model_routes WHERE virtual_model_id = ? \
-         ORDER BY priority ASC, weight DESC",
+         ORDER BY position ASC, id ASC",
     )
     .bind(virtual_model_id)
     .fetch_all(pool)
@@ -584,24 +586,108 @@ pub async fn create_route(
     is_active: bool,
 ) -> Result<RouteRow, sqlx::Error> {
     sqlx::query_as::<_, RouteRow>(
-        "INSERT INTO virtual_model_routes (virtual_model_id, physical_model_id, weight, priority, is_active) \
-         VALUES (?, ?, ?, ?, ?) RETURNING *",
+        "INSERT INTO virtual_model_routes \
+            (virtual_model_id, physical_model_id, weight, priority, position, is_active) \
+         VALUES (?, ?, ?, ?, \
+            (SELECT COALESCE(MAX(position), -1) + 1 FROM virtual_model_routes \
+             WHERE virtual_model_id = ?), ?) \
+         RETURNING *",
     )
     .bind(virtual_model_id)
     .bind(physical_model_id)
     .bind(weight)
     .bind(priority)
+    .bind(virtual_model_id)
     .bind(i64::from(is_active))
     .fetch_one(exec)
     .await
 }
 
+/// OGANESSON_V1 T3.1:按给定 id 序重排 `ordered` 的尝试顺序(position = 下标)。
+/// `ordered` 必须恰好是该平台模型现存的全部路由(含停用位)—— 多、少、混入他模型
+/// 的 id 一律 `InvalidOrder`,不写库。
+pub async fn reorder_routes(
+    pool: &hermes_router_db::Pool,
+    virtual_model_id: i64,
+    ordered: &[i64],
+) -> Result<(), ReorderError> {
+    if ordered
+        .iter()
+        .collect::<std::collections::HashSet<_>>()
+        .len()
+        != ordered.len()
+    {
+        return Err(ReorderError::InvalidOrder);
+    }
+    let mut tx = pool
+        .begin_with("BEGIN IMMEDIATE")
+        .await
+        .map_err(ReorderError::Db)?;
+    let mut existing: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM virtual_model_routes WHERE virtual_model_id = ?")
+            .bind(virtual_model_id)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(ReorderError::Db)?;
+    existing.sort_unstable();
+    let mut given = ordered.to_vec();
+    given.sort_unstable();
+    if given != existing {
+        return Err(ReorderError::InvalidOrder);
+    }
+    for (position, id) in ordered.iter().enumerate() {
+        sqlx::query("UPDATE virtual_model_routes SET position = ? WHERE id = ?")
+            .bind(position as i64)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(ReorderError::Db)?;
+    }
+    tx.commit().await.map_err(ReorderError::Db)
+}
+
+#[derive(Debug)]
+pub enum ReorderError {
+    InvalidOrder,
+    Db(sqlx::Error),
+}
+
 pub async fn delete_route(pool: &sqlx::SqlitePool, id: i64) -> Result<u64, sqlx::Error> {
-    Ok(sqlx::query("DELETE FROM virtual_model_routes WHERE id = ?")
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row: Option<i64> =
+        sqlx::query_scalar("SELECT virtual_model_id FROM virtual_model_routes WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let n = sqlx::query("DELETE FROM virtual_model_routes WHERE id = ?")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?
-        .rows_affected())
+        .rows_affected();
+    if let Some(vm_id) = row {
+        renumber_positions(&mut *tx, vm_id).await?;
+    }
+    tx.commit().await?;
+    Ok(n)
+}
+
+/// 删除路由后把该平台模型的路由按现存顺序重新编号为 0..n(序键保持连续、无空洞;
+/// 现存顺序不变,只补空洞)。
+pub(crate) async fn renumber_positions(
+    exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
+    virtual_model_id: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE virtual_model_routes SET position = (\
+            SELECT COUNT(*) FROM virtual_model_routes earlier \
+            WHERE earlier.virtual_model_id = virtual_model_routes.virtual_model_id \
+              AND (earlier.position, earlier.id) < (virtual_model_routes.position, virtual_model_routes.id)) \
+         WHERE virtual_model_id = ?",
+    )
+    .bind(virtual_model_id)
+    .execute(exec)
+    .await
+    .map(|_| ())
 }
 
 /// 批量:本平台模型下现存的路由 id 集(缺项由呈现层逐项报 not found)。
@@ -624,7 +710,7 @@ pub async fn existing_route_ids(
     Ok(q.fetch_all(pool).await?.into_iter().collect())
 }
 
-/// 批量路由启停/删除(集合语句;作用域钉在 vm_id)。
+/// 批量路由启停/删除(集合语句;作用域钉在 vm_id)。删除后序键重编号保持连续。
 pub async fn batch_apply_routes(
     pool: &sqlx::SqlitePool,
     vm_id: i64,
@@ -651,7 +737,12 @@ pub async fn batch_apply_routes(
     for id in ids {
         q = q.bind(id);
     }
-    q.execute(pool).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    q.execute(&mut *tx).await?;
+    if op == "delete" {
+        renumber_positions(&mut *tx, vm_id).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 

@@ -409,6 +409,7 @@ fn harden_log(
         upstream_request_id: None,
         // SELENIUM_V1 D5(054):请求三伴随(夹具取中性值)
         request_path: String::new(),
+        upstream_path: None,
         stream: Some(0),
         reasoning_effort: None,
         upstream_detail: None,

@@ -22,6 +22,9 @@ pub fn test_config(db_path: &str) -> Config {
         db_busy_timeout_ms: 5000,
         // UNTRIBIUM_V1 F6:测试缺省不限(准入语义由 untribium_admission 专项覆盖)
         public_base_url: None,
+        console_base_url: None,
+        cors_allowed_origins: Vec::new(),
+        webui_enabled: true,
     }
 }
 

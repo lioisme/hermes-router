@@ -67,7 +67,7 @@ pub(crate) struct PasswordResetConfirmRequest {
 /// 品牌/TTL 的读取纪律原样保留(预置不可读 ⇒ 不投递 + error 留痕)。
 /// `mailer` 形参保留 = 装配面不散改(投递消费方为 outbox worker)。
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn spawn_send_code(
+pub(crate) async fn send_code(
     pool: &sqlx::SqlitePool,
     mailer: &Arc<dyn Mailer>,
     master_key: &str,
@@ -77,71 +77,41 @@ pub(crate) fn spawn_send_code(
     locale: Locale,
     user_id: &str,
 ) {
-    let _ = mailer;
-    let user_id = user_id.to_string();
-    let to = to.to_string();
-    let code = code.to_string();
-    let master_key = master_key.to_string();
-    // OBSIDIAN_V1 D5:品牌名只有「预置行/管理员值」一个来源。预置不可读
-    // ⇒ 不入队(主题无品牌可用),error 级留痕:配置故障不得被一个
-    // 硬编码品牌名掩盖,也不得发出主题错误的邮件。
-    let pool = pool.clone();
-    let enqueue = async move {
-        let brand = match settings::brand_name(&pool).await {
-            Ok(brand) => brand,
-            Err(e) => {
-                tracing::error!(
-                    error = %e,
-                    user_id = %user_id,
-                    purpose = purpose.as_str(),
-                    "brand_name preset unreadable; verification code mail skipped"
-                );
-                return;
-            }
-        };
-        // PALLADIUM_V1 D7(不变量 V76「TTL 不说谎」):正文里的「N 分钟内有效」
-        // 必须等于本次签发生效的 TTL。与品牌同一失败策略:配置不可读 ⇒ 不入队。
-        let ttl_secs = match settings::verification_policy(&pool).await {
-            Ok(policy) => policy.ttl_secs,
-            Err(e) => {
-                tracing::error!(
-                    error = %e,
-                    user_id = %user_id,
-                    purpose = purpose.as_str(),
-                    "verification policy unreadable; verification code mail skipped"
-                );
-                return;
-            }
-        };
-        // RUTHENIUM_V1 D4/V90:品牌色与 brand/ttl 同点冻结。读取失败走出厂色
-        // (化妆位,「空 = 未设置」即合法终态;不发一封因配色缺省而迟到的邮件)。
-        let brand_color = settings::brand_color(&pool).await.unwrap_or_default();
-        let payload = hermes_router_account::mail_outbox::CodeMailPayload {
-            to,
-            code,
-            purpose: purpose.as_str().to_string(),
-            locale: locale.as_code().to_string(),
-            brand,
-            ttl_secs,
-            brand_color,
-        };
-        if let Err(e) = hermes_router_account::mail_outbox::enqueue_code(
-            &pool,
-            &master_key,
-            &payload,
-            hermes_core_primitives::time::now_epoch(),
-        )
-        .await
-        {
-            tracing::error!(
-                error = %e,
-                user_id = %user_id,
-                purpose = purpose.as_str(),
-                "verification code mail enqueue failed"
-            );
+    let brand = match settings::brand_name(pool).await {
+        Ok(brand) => brand,
+        Err(e) => {
+            tracing::error!(error = %e, user_id, purpose = purpose.as_str(), "brand_name preset unreadable; verification code mail skipped");
+            return;
         }
     };
-    tokio::spawn(enqueue);
+    let ttl_secs = match settings::verification_policy(pool).await {
+        Ok(policy) => policy.ttl_secs,
+        Err(e) => {
+            tracing::error!(error = %e, user_id, purpose = purpose.as_str(), "verification policy unreadable; verification code mail skipped");
+            return;
+        }
+    };
+    let brand_color = settings::brand_color(pool).await.unwrap_or_default();
+    let payload = hermes_router_account::mail_outbox::CodeMailPayload {
+        to: to.to_string(),
+        code: code.to_string(),
+        purpose: purpose.as_str().to_string(),
+        locale: locale.as_code().to_string(),
+        brand,
+        ttl_secs,
+        brand_color,
+    };
+    if let Err(e) = hermes_router_account::mail_outbox::send_code_now(
+        pool,
+        mailer.as_ref(),
+        master_key,
+        &payload,
+        hermes_core_primitives::time::now_epoch(),
+    )
+    .await
+    {
+        tracing::error!(error = %e, user_id, purpose = purpose.as_str(), "verification code mail send failed");
+    }
 }
 
 /// 验证码消费结果 → 统一错误映射(400 稳定 code,不泄露区分)。
@@ -226,16 +196,17 @@ pub(crate) async fn resend(
             let email = user.email.clone().unwrap_or_default();
             let code =
                 verification::issue(&iam.pool, &user.id, CodePurpose::Register, &email).await?;
-            spawn_send_code(
+            send_code(
                 &iam.pool,
                 &iam.mailer,
-                &iam.master_key.read().clone(),
+                &crate::state::master_key_of(&iam),
                 &email,
                 &code,
                 CodePurpose::Register,
                 locale_of(&headers),
                 &user.id,
-            );
+            )
+            .await;
         }
     }
     // 一律 202:不泄露账号存在性/验证状态
@@ -284,16 +255,17 @@ pub(crate) async fn email_change(
     ensure_email_enabled(&iam).await?;
     let code =
         verification::issue(&iam.pool, &user.id, CodePurpose::RebindEmail, &new_email).await?;
-    spawn_send_code(
+    send_code(
         &iam.pool,
         &iam.mailer,
-        &iam.master_key.read().clone(),
+        &crate::state::master_key_of(&iam),
         &new_email,
         &code,
         CodePurpose::RebindEmail,
         locale_of(&headers),
         &user.id,
-    );
+    )
+    .await;
     let ua = headers
         .get("user-agent")
         .and_then(|v| v.to_str().ok())
@@ -397,16 +369,17 @@ pub(crate) async fn password_reset(
                     .await
                 {
                     Ok(code) => {
-                        spawn_send_code(
+                        send_code(
                             &iam.pool,
                             &iam.mailer,
-                            &iam.master_key.read().clone(),
+                            &crate::state::master_key_of(&iam),
                             email,
                             &code,
                             CodePurpose::PasswordReset,
                             locale_of(&headers),
                             &user.id,
-                        );
+                        )
+                        .await;
                         let ua = headers
                             .get("user-agent")
                             .and_then(|v| v.to_str().ok())

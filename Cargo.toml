@@ -16,7 +16,6 @@ members = [
     "rust/foundation/commerce",
     # T4(数据库抽象):宿主 SQLite 适配层(原 hermes-core-data 的 SQL 助手)
     "rust/foundation/db",
-    "rust/foundation/ledger",
     "rust/foundation/invite",
     # WO-162(令①③):奖励域 —— 任务/奖励项/领取/额度卡(非资金服务权益)
     "rust/foundation/reward",
@@ -37,7 +36,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.0.5"
+version = "0.0.4"
 edition = "2021"
 license = "AGPL-3.0-only"
 repository = "https://github.com/lioisme/hermes-router"
@@ -70,34 +69,33 @@ hermes-core-protocol-openai-responses = { version = "0.1.0", path = "../hermes-c
 hermes-core-protocol-anthropic-messages = { version = "0.1.0", path = "../hermes-core/rust/drivers/protocols/anthropic-messages" }
 hermes-core-protocol-gemini = { version = "0.1.0", path = "../hermes-core/rust/drivers/protocols/gemini" }
 hermes-core-driver-support = { version = "0.1.0", path = "../hermes-core/rust/drivers/support" }
-hermes-router-account = { version = "0.0.5", path = "rust/foundation/account" }
-hermes-router-identity-types = { version = "0.0.5", path = "rust/foundation/identity-types" }
-hermes-router-commerce = { version = "0.0.5", path = "rust/foundation/commerce" }
+hermes-router-account = { version = "0.0.4", path = "rust/foundation/account" }
+hermes-router-identity-types = { version = "0.0.4", path = "rust/foundation/identity-types" }
+hermes-router-commerce = { version = "0.0.4", path = "rust/foundation/commerce" }
 # T4:宿主数据库适配层(中立类型 re-export + SQLite SQL 助手)
-hermes-router-db = { version = "0.0.5", path = "rust/foundation/db" }
-hermes-router-ledger = { version = "0.0.5", path = "rust/foundation/ledger" }
-hermes-router-invite = { version = "0.0.5", path = "rust/foundation/invite" }
-hermes-router-reward = { version = "0.0.5", path = "rust/foundation/reward" }
+hermes-router-db = { version = "0.0.4", path = "rust/foundation/db" }
+hermes-router-invite = { version = "0.0.4", path = "rust/foundation/invite" }
+hermes-router-reward = { version = "0.0.4", path = "rust/foundation/reward" }
 # WO-165(令②⑥):营销条件驱动(trait/manifest/inventory;事实由宿主注入)
-hermes-router-marketing-drivers = { version = "0.0.5", path = "rust/drivers/marketing" }
-hermes-router-oauth = { version = "0.0.5", path = "rust/foundation/oauth" }
-hermes-router-mailer = { version = "0.0.5", path = "rust/foundation/mailer" }
-hermes-router-usage-sqlite = { version = "0.0.5", path = "rust/core/usage-sqlite" }
+hermes-router-marketing-drivers = { version = "0.0.4", path = "rust/drivers/marketing" }
+hermes-router-oauth = { version = "0.0.4", path = "rust/foundation/oauth" }
+hermes-router-mailer = { version = "0.0.4", path = "rust/foundation/mailer" }
+hermes-router-usage-sqlite = { version = "0.0.4", path = "rust/core/usage-sqlite" }
 # 标准驱动集:本仓 5 家(接线单源 = rust/drivers/bundle);其余厂商驱动住公开 hermes-driver 仓
-hermes-router-driver-bundle = { version = "0.0.5", path = "rust/drivers/bundle" }
+hermes-router-driver-bundle = { version = "0.0.4", path = "rust/drivers/bundle" }
 hermes-driver-bundle = { version = "0.1.0", path = "../hermes-driver/drivers/bundle" }
-hermes-router-driver-anthropic = { version = "0.0.5", path = "rust/drivers/vendors/anthropic" }
-hermes-router-driver-custom = { version = "0.0.5", path = "rust/drivers/vendors/custom" }
-hermes-router-driver-deepseek = { version = "0.0.5", path = "rust/drivers/vendors/deepseek" }
-hermes-router-driver-gemini = { version = "0.0.5", path = "rust/drivers/vendors/gemini" }
-hermes-router-driver-openai = { version = "0.0.5", path = "rust/drivers/vendors/openai" }
-hermes-router-gateway = { version = "0.0.5", path = "rust/interface/api" }
-hermes-router-iam = { version = "0.0.5", path = "rust/interface/iam" }
-hermes-router-http-auth = { version = "0.0.5", path = "rust/interface/http-auth" }
-hermes-router-platform = { version = "0.0.5", path = "rust/interface/platform" }
-hermes-router-platform-core = { version = "0.0.5", path = "rust/interface/platform-core" }
-hermes-router = { version = "0.0.5", path = "rust/interface/server" }
-hermes-router-bootstrap = { version = "0.0.5", path = "rust/assembly/bootstrap" }
+hermes-router-driver-anthropic = { version = "0.0.4", path = "rust/drivers/vendors/anthropic" }
+hermes-router-driver-custom = { version = "0.0.4", path = "rust/drivers/vendors/custom" }
+hermes-router-driver-deepseek = { version = "0.0.4", path = "rust/drivers/vendors/deepseek" }
+hermes-router-driver-gemini = { version = "0.0.4", path = "rust/drivers/vendors/gemini" }
+hermes-router-driver-openai = { version = "0.0.4", path = "rust/drivers/vendors/openai" }
+hermes-router-gateway = { version = "0.0.4", path = "rust/interface/api" }
+hermes-router-iam = { version = "0.0.4", path = "rust/interface/iam" }
+hermes-router-http-auth = { version = "0.0.4", path = "rust/interface/http-auth" }
+hermes-router-platform = { version = "0.0.4", path = "rust/interface/platform" }
+hermes-router-platform-core = { version = "0.0.4", path = "rust/interface/platform-core" }
+hermes-router = { version = "0.0.4", path = "rust/interface/server" }
+hermes-router-bootstrap = { version = "0.0.4", path = "rust/assembly/bootstrap" }
 
 # ── 异步运行时与 Web ────────────────────────────────────────────────────
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
@@ -109,7 +107,7 @@ tower = { version = "0.5", features = ["util"] }
 # WO-141 令⑤改判:GZIP/Brotli 无损压缩升为业主明令 —— 增补 compression-br,
 # 压缩门覆盖 API JSON 面 + 静态腿(运行时开关 settings `response_compression_enabled`,
 # 默认启用;推理/SSE 流式端点不进压缩门)。
-tower-http = { version = "0.6", features = ["trace", "fs", "compression-gzip", "compression-br", "request-id"] }
+tower-http = { version = "0.6", features = ["trace", "fs", "compression-gzip", "compression-br", "request-id", "cors"] }
 http-body-util = "0.1"
 futures = "0.3"
 async-trait = "0.1"
@@ -124,9 +122,9 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "derive"] }
 
 # ── 出站 HTTP 与 TLS(rustls 内嵌根,T1 单源)───────────────────────────
-# MAGPIE_ZCODE:模型同步源载荷 ≈6.7MB;显式启用 gzip/brotli 解压(feature 缺省时
+# 模型同步源载荷 ≈6.7MB;显式启用 gzip/brotli 解压(feature 缺省时
 # 上游协商压缩会报 `error decoding response body`;真实 models.dev 验证发现)。
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "brotli"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip", "brotli", "socks"] }
 url = "2"
 # STACK_V1 S1.2:percent-encoding 单源(路径段模板编码;authorize/scope 由 oauth2 承担)
 percent-encoding = "2"
@@ -202,8 +200,16 @@ tempfile = "3"
 
 # WO-156 D8:自签 TLS 握手测试(dev-only)
 rcgen = "0.13"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "aws_lc_rs", "std", "tls12"] }
 tokio-rustls = "0.26"
+# OGANESSON_V1 T4:VLESS 回环 SOCKS5 桥(RAW/WS/TLS/REALITY)
+webpki-roots = "1"
+ring = "0.17"
+# OGANESSON_V1 T4.4:REALITY X25519(同一临时私钥两次 ECDH)
+curve25519-dalek = { version = "5", default-features = false }
+# OGANESSON_V1 T4.4:X25519MLKEM768(REALITY 26.x 要求客户端携带混合后量子 key_share)
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc"] }
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
 [profile.release]
 lto = true
 codegen-units = 1

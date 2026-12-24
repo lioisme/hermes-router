@@ -39,6 +39,9 @@ async fn preset_pool() -> (SqlitePool, tempfile::TempDir) {
         db_max_connections: 1,
         db_busy_timeout_ms: 5000,
         public_base_url: None,
+        console_base_url: None,
+        cors_allowed_origins: Vec::new(),
+        webui_enabled: true,
     };
     let pool = db_init::init_pool(&cfg).await.unwrap();
     db_init::init_fresh_database(&cfg).await.unwrap();
@@ -103,10 +106,6 @@ fn code_defined_keys() -> BTreeSet<&'static str> {
     // UNTRIHEXIUM_V1 令②:充/提入口两键改判「缺行 = 停用」+ 164 播种 'false'
     out.insert(gw::KEY_TOPUP_ENABLED);
     out.insert(gw::KEY_WITHDRAW_ENABLED);
-    // UNTRIHEXIUM_V1 令⑪(改判 POLONIUM 72次令⑥):冻结启停键回归(164 播种
-    // 'true';TTL 键走 GATEWAY_NUMERIC_BOUNDS 自动登记);估算上界仍住
-    // `router::invoker` 代码常量(`WALLET_GATE_*`),另两退役键不复活
-    // (`obsidian_retired_wallet_hold_keys_are_gone` 收窄为二键)。
     out.insert(gw::KEY_WALLET_HOLD_ENABLED);
     out
 }
@@ -252,14 +251,7 @@ async fn obsidian_every_setting_key_is_preset_in_db() {
     }
 }
 
-/// POLONIUM_V1 D8e(第七十二次业主令⑥;ADR-PO-06)→ UNTRIHEXIUM_V1 令⑪改判:
-/// 预扣四键中**仅二键**仍退役(`_default_completion_tokens` / `_prompt_bound_tokens`,
-/// 估算上界住 invoker 代码常量);启停二键(`wallet_hold_enabled` / `_ttl_secs`)
-/// 已随令⑪复活(164 播种,代码侧重定义)。
-///
-/// 退役二键既无读取器也无写入器 ⇒ 残留行 = 死键。判据与 RHODIUM 退役键同法:
-/// 代码侧键集合已不含二键(① 臂覆盖),数据侧由迁移 2014 的 DELETE 清算 ——
-/// 此处直接查库断言零行。
+/// 预扣估算两键已退役；冻结启停/TTL 由请求内内存预留承载。
 #[tokio::test]
 async fn obsidian_retired_wallet_hold_keys_are_gone() {
     let (pool, _dir) = preset_pool().await;
@@ -295,7 +287,6 @@ async fn obsidian_all_readers_succeed_on_preset_db() {
     // UNTRIHEXIUM_V1 令②:充/提出厂 = 停用(164 播种 'false';业主明令默认停用)
     assert!(!gw::topup_enabled(&pool).await.unwrap());
     assert!(!gw::withdraw_enabled(&pool).await.unwrap());
-    // UNTRIHEXIUM_V1 令⑪:冻结出厂 = 启用 + TTL 900s(业主明令「默认启用」)
     assert!(gw::wallet_hold_enabled(&pool).await.unwrap());
     assert_eq!(gw::wallet_hold_ttl_secs(&pool).await.unwrap(), 900);
     assert!(!acct::brand_name(&pool).await.unwrap().is_empty());

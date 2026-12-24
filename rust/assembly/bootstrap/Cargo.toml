@@ -16,7 +16,6 @@ hermes-router-gateway.workspace = true
 hermes-router-usage-sqlite.workspace = true
 hermes-core-primitives.workspace = true
 hermes-router-account.workspace = true
-hermes-router-ledger.workspace = true
 hermes-router-commerce.workspace = true
 hermes-core-drivers.workspace = true
 # 厂商驱动注册入口 —— 本仓 5 家(openai/anthropic/gemini/deepseek/custom)

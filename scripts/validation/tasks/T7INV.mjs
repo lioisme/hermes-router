@@ -18,19 +18,24 @@ async function chain(admin, mockBase, S, name, anchor = 'mock-chat', path = '', 
   });
   ok(ir.status === 201, `instance inv-${name}: ${ir.status} ${ir.text?.slice(0, 150)}`);
   const pi = ir.json.provider_instance;
-  const ch = { id: pi.channel_id, instance_id: pi.id };
+  // LAWRENCIUM_V1 D1:实例 DTO 不再下发 channel_id;按 slug 反查镜像渠道。
+  const list = await admin('GET', '/api/v1/admin/channels?page_size=200');
+  const slug = `inv-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const chRow = (list.json.channels ?? []).find((c) => c.slug === slug);
+  ok(chRow, `channel mirror inv-${name}`);
+  const ch = { id: chRow.id, instance_id: pi.id };
   const kr = await admin('POST', `/api/v1/admin/channels/${ch.id}/credentials`, {
     json: { api_key: 'k', label: 't7inv' },
   });
-  ok(kr.status === 201, `credential inv-${name}`);
+  ok(kr.status === 201, `credential inv-${name}: ${kr.status} ${kr.text?.slice(0, 150)}`);
   const pr = await admin('POST', '/api/v1/admin/physical-models', { json: { channel_id: ch.id, vendor_model_id: anchor } });
   ok(pr.status === 201, `pm inv-${name}`);
   const pm = pr.json.physical_model ?? pr.json;
   const vr = await admin('POST', '/api/v1/admin/virtual-models', { json: { name: `inv-${name}`, input_price: 10, output_price: 30, cache_price: cachePrice } });
   ok(vr.status === 201, `vm inv-${name}: ${vr.text?.slice(0, 150)}`);
   const vm = vr.json.virtual_model ?? vr.json;
-  const rr = await admin('POST', `/api/v1/admin/virtual-models/${vm.id}/routes`, { json: { physical_model_id: pm.id } });
-  ok(rr.status === 201, `route inv-${name}`);
+  const rr = await admin('POST', `/api/v1/admin/virtual-models/${vm.id}/routes`, { json: { physical_model_uid: pm.id } });
+  ok(rr.status === 201, `route inv-${name}: ${rr.status} ${rr.text?.slice(0, 150)}`);
   return { ch, pm, vm };
 }
 
@@ -93,7 +98,7 @@ export async function run(ctx) {
   });
 
   // ── V3 计价单点(逐微回算) ───────────────────────────────────────────────
-  await t.case('INV-V3', '计价单点:任意行 cost×1e6 与本地公式回算逐微相等', async () => {
+  await t.case('INV-V3', '计价单点:任意行 quote×1e6 与本地公式回算逐微相等', async () => {
     const n0 = await total();
     status200(await chat('inv-cache'), 'cache invoke');
     await settle(n0);
@@ -101,9 +106,11 @@ export async function run(ctx) {
     const hit = rows.find((r) => r.virtual_model_name === 'inv-cache');
     ok(hit, '目标行存在');
     // 渠道 /p500-c100:prompt=500 cached=100 completion=30;三价 10/30/5(USD/1M)
+    // 契约出参 = `quote`(折后应结额 USD;`list` 原价同值倍率 1)
     const expect = ((500 - 100) * 10 + 30 * 30 + 100 * 5) * 1.0 / 1e6;
-    ok(Math.abs(hit.cost * 1e6 - Math.round(expect * 1e6)) <= 1, `逐微: ${hit.cost} vs ${expect}`);
-    for (const r of rows) ok(Number.isFinite(r.cost) && r.cost >= 0, '金额非负有限');
+    ok(Number.isFinite(hit.quote), `quote 缺失: ${JSON.stringify({ list: hit.list, quote: hit.quote })}`);
+    ok(Math.abs(hit.quote * 1e6 - Math.round(expect * 1e6)) <= 1, `逐微: ${hit.quote} vs ${expect}`);
+    for (const r of rows) ok(Number.isFinite(r.quote) && r.quote >= 0, '金额非负有限');
     void vmCache;
   });
 

@@ -11,11 +11,14 @@
 
 use std::path::{Path, PathBuf};
 
+use axum::body::Body;
 use axum::extract::Query;
 use axum::middleware::Next;
 use axum::routing::{get, post};
 use axum::Router;
+use futures::StreamExt;
 use serde::Deserialize;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use tokio::sync::Mutex;
 
@@ -196,7 +199,6 @@ pub async fn apply_pending_restore(db_path: &str) -> Result<Option<String>, Stri
 /// 上传上限(512MB;DB 体量级别充裕,防滥用兜底)
 const RESTORE_MAX_BYTES: usize = 512 * 1024 * 1024;
 
-use axum::body::Body;
 use axum::extract::{Json, State};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -306,25 +308,48 @@ pub async fn backup_handler(
 pub async fn restore_handler(
     State(app): State<PlatformState>,
     _admin: AdminContext,
-    body: axum::body::Bytes,
+    body: Body,
 ) -> Result<axum::Json<serde_json::Value>, GatewayError> {
     let _guard = IO_LOCK.lock().await;
-    if body.is_empty() || body.len() > RESTORE_MAX_BYTES {
-        return Err(restore_error(
-            "restore_invalid_db: empty or oversized upload (limit 512MB)".into(),
-        ));
+    let db_path = app.config.database_url.trim().to_string();
+    let tmp = format!("{db_path}.restore.tmp");
+    let pending = pending_restore_path(&db_path);
+    let mut file = tokio::fs::File::create(&tmp)
+        .await
+        .map_err(|e| GatewayError::bad_gateway(&format!("restore staging failed: {e}")))?;
+    let mut total = 0usize;
+    let mut stream = body.into_data_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk =
+            chunk.map_err(|e| GatewayError::bad_request(&format!("restore upload failed: {e}")))?;
+        total += chunk.len();
+        if total > RESTORE_MAX_BYTES {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(restore_error(
+                "restore_invalid_db: oversized upload (limit 512MB)".into(),
+            ));
+        }
+        file.write_all(&chunk)
+            .await
+            .map_err(|e| GatewayError::bad_gateway(&format!("restore staging failed: {e}")))?;
     }
-    if !body.starts_with(b"SQLite format 3\0") {
+    file.flush().await.ok();
+    drop(file);
+    if total == 0 {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(restore_error("restore_invalid_db: empty upload".into()));
+    }
+    let mut head = [0u8; 16];
+    let mut probe = tokio::fs::File::open(&tmp)
+        .await
+        .map_err(|e| GatewayError::bad_gateway(&format!("restore staging failed: {e}")))?;
+    let n = probe.read(&mut head).await.unwrap_or(0);
+    if n < 16 || &head != b"SQLite format 3\0" {
+        let _ = tokio::fs::remove_file(&tmp).await;
         return Err(restore_error(
             "restore_invalid_db: not a sqlite database file".into(),
         ));
     }
-    let db_path = app.config.database_url.trim().to_string();
-    let tmp = format!("{db_path}.restore.tmp");
-    let pending = pending_restore_path(&db_path);
-    tokio::fs::write(&tmp, &body)
-        .await
-        .map_err(|e| GatewayError::bad_gateway(&format!("restore staging failed: {e}")))?;
     let validated =
         validate_candidate_db(Path::new(&tmp), app.deployment.schema_generation()).await;
     if let Err((status, message)) = validated {
@@ -342,8 +367,8 @@ pub async fn restore_handler(
         )));
     }
     Ok(axum::Json(json!({
-        "status": "pending_restart",
-        "note": "restore staged; restart the service to apply",
+        "status": "pending_offline_restore",
+        "note": "restore staged; stop the service and run `hermes-router restore`",
     })))
 }
 

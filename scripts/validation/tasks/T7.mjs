@@ -215,7 +215,7 @@ export async function run(ctx) {
     status(sum, 200, '并发后 summary 可读');
   });
 
-  await t.case('BKP-03', '上传合法快照 → pending_restart(暂存;重启接管)', async () => {
+  await t.case('BKP-03', '上传合法快照 → pending_offline_restore(暂存;停服恢复)', async () => {
     const r = await fetch(base + '/api/v1/admin/restore', {
       method: 'POST',
       headers: { authorization: `Bearer ${S.admin}`, 'content-type': 'application/octet-stream' },
@@ -223,7 +223,7 @@ export async function run(ctx) {
     });
     const body = await r.json().catch(() => ({}));
     eq(r.status, 200, `restore: ${r.status} ${JSON.stringify(body).slice(0, 200)}`);
-    eq(body.status, 'pending_restart', 'pending_restart');
+    eq(body.status, 'pending_offline_restore', 'pending_offline_restore');
   });
 
   await t.case('BKP-04', '垃圾字节 / 非 SQLite → 400 restore_invalid_db', async () => {

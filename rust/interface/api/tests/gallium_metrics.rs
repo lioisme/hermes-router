@@ -373,8 +373,8 @@ async fn gallium_failure_row_carries_attempt_duration() {
         Some(chat_body(false)),
     )
     .await;
-    // UNBITRIUM_V1 D4(业主令⑥):上游 5xx → 网关自有 503。
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    // OGANESSON_V1 T3.4:上游 5xx → 网关自有 502。
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
     state2.business.reporter.flush().await.unwrap();
     let row: (Option<i64>, Option<i64>, Option<String>, Option<i64>) = sqlx::query_as(
         "SELECT latency_ms, duration_ms, upstream_request_id, channel_id FROM call_logs \
@@ -587,8 +587,8 @@ async fn gallium_summary_carries_responsibility_fields() {
         Some(chat_body(false)),
     )
     .await;
-    // UNBITRIUM_V1 D4(业主令⑥):上游 5xx → 网关自有 503。
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    // OGANESSON_V1 T3.4:上游 5xx → 网关自有 502。
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
     // 恢复第一腿(Ok)→ 成功行
     sqlx::query("UPDATE physical_models SET is_active = 1 WHERE id = ?1")
         .bind(seed.physical_model_ids[0])
@@ -755,7 +755,7 @@ async fn gallium_sources_endpoint_triage() {
     .unwrap();
 
     // WO-153 令①:分诊面走识别维预聚合 ⇒ 直插夹具先重建(与生产同源)。
-    hermes_router_usage_sqlite::call_logs::rebuild_rollup(&pool)
+    hermes_router_usage_sqlite::call_logs::rebuild_dim_rollup(&pool)
         .await
         .unwrap();
     let (status, body) = req(&state, "GET", "/api/v1/admin/usage/sources", &admin, None).await;

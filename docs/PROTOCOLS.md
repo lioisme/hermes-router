@@ -14,7 +14,7 @@ host selects an ingress/egress pair per request.
 
 The table names are the wire contract: they appear in API payloads, driver
 manifests and database values and must not be localised or renamed there. The
-console never renders a wire name directly; `webui/src/lib/domain/protocolLabels.ts`
+console never renders a wire name directly; `hermes-web/src/lib/domain/protocolLabels.ts`
 maps every wire name in `GATEWAY_WIRES` to its five-language display name
 (`OpenAI Chat Completions`, `OpenAI Responses`, `Anthropic Messages`,
 `Google Gemini`, `OpenAI Images`, `OpenAI Speech`, `OpenAI Videos`).
