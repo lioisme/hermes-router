@@ -7,6 +7,7 @@ pub mod announcements;
 // UNQUADUNIUM_V1 令⑮:协议面余额查询(OpenAI/Gemini/Anthropic 命名空间)
 pub mod balance;
 pub mod catalog;
+pub(crate) mod events;
 pub mod gateway;
 pub mod ingress_lines;
 pub mod keys;

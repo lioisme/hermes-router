@@ -734,6 +734,9 @@ async fn try_insert_once(
         );
     }
     tx.commit().await?;
+    if inserted {
+        hermes_router_db::changes::calls(pool, &log.user_id);
+    }
     // J-10(NEODYMIUM_V1):TPM 记账由装配层注入的 TokenAccounting
     // 承载(reporter 层),账本模块零限流感知
     Ok(())
@@ -755,12 +758,17 @@ pub async fn insert_batch(
         return Ok(());
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut changed = Vec::new();
     for log in batch {
-        insert_row(&mut tx, log, existence).await?;
+        if insert_row(&mut tx, log, existence).await? {
+            changed.push(&log.user_id);
+        }
     }
     crate::call_matches::insert_matches_tx(&mut tx, matches).await?;
     tx.commit().await?;
-    // J-10:TPM 记账在 reporter 层经注入的 TokenAccounting 承载
+    for user in changed {
+        hermes_router_db::changes::calls(pool, user);
+    }
     Ok(())
 }
 

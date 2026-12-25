@@ -232,6 +232,7 @@ async fn request_withdrawal(
         .await?;
     }
     tx.commit().await?;
+    hermes_router_db::changes::wallet(&app.pool, &auth.user_id);
     tracing::info!(user_id = %auth.user_id, "withdrawal requested");
     Ok((axum::http::StatusCode::CREATED, Json(payload)).into_response())
 }

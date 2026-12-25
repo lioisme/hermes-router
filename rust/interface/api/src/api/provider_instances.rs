@@ -824,6 +824,8 @@ struct CreateInstanceRequest {
     /// WO-156 D9:custom 策略值
     #[serde(default)]
     user_agent: Option<String>,
+    #[serde(default)]
+    credential_policy: Option<String>,
 }
 
 async fn create_instance(
@@ -839,6 +841,11 @@ async fn create_instance(
     }
     let manifest = driver_manifest(&app, body.driver_name.trim())?;
     let tls_verify = resolve_tls_verify(manifest, body.tls_verify)?;
+    let credential_policy = body
+        .credential_policy
+        .as_deref()
+        .map(super::admin::credential_policy_kind)
+        .transpose()?;
     let (ua_strategy, user_agent) = resolve_ua_strategy(
         manifest,
         body.user_agent_strategy.as_deref(),
@@ -935,6 +942,7 @@ async fn create_instance(
             tls_verify,
             user_agent_strategy: &ua_strategy,
             user_agent: &user_agent,
+            credential_policy,
         },
         &seed_model_ids,
     )
@@ -1134,14 +1142,7 @@ async fn update_instance(
         None => None,
     };
     if let Some(policy) = body.credential_policy.as_deref() {
-        let kind = hermes_core_routing::ATTEMPT_POLICY_KINDS
-            .iter()
-            .map(|k| k.as_str())
-            .find(|k| *k == policy)
-            .ok_or_else(|| {
-                GatewayError::bad_request(&format!("unknown credential_policy '{policy}'"))
-                    .with_code("invalid_policy_kind")
-            })?;
+        let kind = super::admin::credential_policy_kind(policy)?;
         channels::set_credential_policy(&app.pool, current.channel_id, kind).await?;
     }
     let tls_verify = match body.tls_verify {

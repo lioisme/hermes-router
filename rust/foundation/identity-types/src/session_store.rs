@@ -5,6 +5,7 @@
 //! in-process auth cache drops the entry immediately. Expired rows are pruned
 //! by maintenance; revoked rows are kept briefly for audit.
 
+use hermes_router_db::changes::{self, Scope};
 use sqlx::SqlitePool;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -57,15 +58,18 @@ pub async fn create(
     .bind(expires_at)
     .execute(pool)
     .await?;
-    sqlx::query(
+    let evicted = sqlx::query_scalar::<_, String>(
         "DELETE FROM user_sessions WHERE id IN (\
             SELECT id FROM user_sessions WHERE user_id = ? \
-            ORDER BY last_seen_at DESC, id DESC LIMIT -1 OFFSET ?)",
+            ORDER BY last_seen_at DESC, id DESC LIMIT -1 OFFSET ?) RETURNING id",
     )
     .bind(user_id)
     .bind(MAX_SESSIONS_PER_USER)
-    .execute(pool)
+    .fetch_all(pool)
     .await?;
+    for id in evicted {
+        changes::notify(pool, Scope::SessionRevoked(id));
+    }
     Ok(())
 }
 
@@ -134,6 +138,7 @@ pub async fn revoke(
     .rows_affected();
     if updated > 0 {
         hermes_core_primitives::auth_epoch::bump();
+        changes::notify(pool, Scope::SessionRevoked(sid.to_owned()));
     }
     Ok(updated > 0)
 }
@@ -158,6 +163,7 @@ pub async fn revoke_owned(
     .rows_affected();
     if updated > 0 {
         hermes_core_primitives::auth_epoch::bump();
+        changes::notify(pool, Scope::SessionRevoked(sid.to_owned()));
     }
     Ok(updated > 0)
 }
@@ -179,6 +185,7 @@ pub async fn revoke_all(
     .await?
     .rows_affected();
     hermes_core_primitives::auth_epoch::bump();
+    changes::notify(pool, Scope::AccountRevoked(user_id.to_owned()));
     Ok(updated)
 }
 
@@ -195,6 +202,7 @@ pub async fn delete_owned(
         .rows_affected();
     if deleted > 0 {
         hermes_core_primitives::auth_epoch::bump();
+        changes::notify(pool, Scope::SessionRevoked(sid.to_owned()));
     }
     Ok(deleted > 0)
 }

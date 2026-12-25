@@ -58,18 +58,20 @@
   ModelScope、Moonshot、MOSS、NVIDIA NIM、Ollama、OpenCode、OpenRouter、
   SenseNova、Xiaomi、Z.AI），单个二进制仍服务全部提供商。
 - **模型与路由** —— 平台模型路由到跨厂商的上游模型，支持两种路由策略
-  （`ordered`、`weighted`）；提供商选择凭据策略（`rotate`、`ordered`、`weighted`），
+  （`ordered`、`weighted`）；提供商选择凭证策略（`rotate`、`ordered`、`weighted`），
   并按优先级、权重与位置调度。
-- **提供商出网代理** —— 实例级 HTTP/SOCKS5 出网，或由进程内回环 SOCKS5 桥承载
-  的 `vless://` 链接（支持 REALITY 与 Vision）；静态密封保存，仅返回掩码提示。
+- **提供商出网代理** —— HTTP(S)、SOCKS5/SOCKS5H 或 `vless://`（TCP 目标，RAW/TCP 或 WebSocket）。
+  REALITY 需 `sni` 和 `pbk`，不支持 `pqv`；Vision 仅支持 RAW/TCP 上的 TLS 1.3 或 REALITY。
+  代理地址加密保存，列表仅显示掩码提示。
+- **容量饱和** —— 只短暂标记繁忙，不计入提供商错误率，也不触发整个提供商的熔断。
 - **请求内故障转移** —— 失败尝试在责任分类允许时于同一请求内顺延到下一候选；
-  已分类失败写入有界进程内冷却态（重启清除、管理员可重置）；持久可用性由凭据的
+  已分类失败写入有界进程内冷却态（重启清除、管理员可重置）；持久可用性由凭证的
   启用开关控制。
 - **按用户 API 密钥** —— `sk-…` 密钥支持启停/删除、自助 reveal 与可配置数量上限。
 - **用量与计费分析** —— 调用日志、汇总、按日与时间序列报表，时区感知，
   按密钥归因，缓存 token 计量。
 - **钱包经济** —— micro-USD 余额、支付提供商充值、兑换码、提现、邀请与活动。
-- **无状态认证** —— JWT access + refresh token 每次请求都对着数据库校验，
+- **可撤销会话** —— JWT access + refresh token 每次请求都对着数据库校验，
   不设跨请求缓存；会话是可吊销的行记录，强制下线递增 `token_version`
   （吊销全部会话）。
 - **Web 控制台** —— Vue 3 + shadcn-vue，亮/暗主题，五种语言，内嵌于二进制。
@@ -84,7 +86,7 @@ docker volume create hermes-router-data
 # 一次性建库（服务本身从不自动迁移）：
 docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
-  -p 2017:2017 -v hermes-router-data:/data \
+  -p 127.0.0.1:2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
@@ -99,11 +101,13 @@ Linux 为静态 musl 二进制。
 
 ```bash
 tar xzf hermes-router-server-linux-amd64.tar.gz
-./hermes-router --port 2017
+cd hermes-router-server-linux-amd64
+./hermes-router migrate
+./hermes-router --bind 127.0.0.1 --port 2017
 ```
 
 Android 压缩包附带 `libc++_shared.so`，运行时使用
-`LD_LIBRARY_PATH=. ./hermes-router --port 2017`。
+`LD_LIBRARY_PATH=. ./hermes-router migrate && LD_LIBRARY_PATH=. ./hermes-router --port 2017`。
 
 ### Magisk 模块（Android）
 
@@ -137,14 +141,16 @@ cargo build --release -p hermes-router-server
 
 ```bash
 ./hermes-router migrate --db hermes-router.db   # 一次性建库
-./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
+./hermes-router --db hermes-router.db --bind 127.0.0.1  # http://127.0.0.1:2017
 ```
+
+`/health` 只检查存活；接收流量前要求 `/ready` 成功且 JSON 为 `ready: true`。推理走 `/v1`、`/v1beta`，账户与管理走 `/api/v1`、`/api/v1/admin`。
 
 服务运行时从不创建或迁移数据库；请先运行一次 `migrate`（schema 升级后也需运行）。
 在浏览器中注册第一个账户 —— 首个注册用户即管理员。端口、密钥、会话均有可用
 默认值；需要覆盖时再看 `.env.example`。
 
-然后打开控制台，创建**提供商**（驱动 + Base URL + 密钥）、**上游模型**、
+然后打开控制台，创建**提供商**（驱动 + Base URL + 凭证）、**上游模型**、
 带定价的**平台模型**，并为账户充值（钱包调整或兑换码）。
 为调用方创建 `sk-…` 密钥后调用：
 
@@ -162,9 +168,17 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 
 服务器读取的每个键都在 [`.env.example`](.env.example) 中有说明。
 优先级：命令行参数 > 环境变量 > 配置文件 > 默认值。
-独立二进制支持 `--db`、`--config`、`--bind`、`--port`、`--public-base-url`
+独立二进制支持 `--db`、`--config`、`--bind`、`--port`、`--public-base-url`、`--console-base-url`
 与 `--trusted-proxy`；`hermes-router migrate` 对存量库执行一次性 schema 迁移。
 完整参考见 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)。
+
+内嵌 `hermes-web` 时不设 `VITE_API_BASE_URL`，默认同源；0.0.4 分离构建时填一个网关 origin。
+`HERMES_ROUTER_CORS_ALLOWED_ORIGINS` 用逗号列出精确的控制台来源（预检缓存 600 秒）；
+`HERMES_ROUTER_CONSOLE_BASE_URL` 用于 OAuth 和支付回跳，不开启 CORS。
+
+**仅开发版：** 可按顺序用逗号列出同一部署的可信网关 origin，先匿名探测 `/ready`。
+用户不能改址，故障时只可重试安全读取，不重放写请求。开发版另有 JWT 鉴权的 SSE 列表通知、
+路由治理六个标签页，以及公开 `/models` 页的手动卡片与表格切换。
 
 ## 项目家族
 

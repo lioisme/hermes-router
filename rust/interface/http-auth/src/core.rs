@@ -175,10 +175,20 @@ pub fn now_epoch() -> TimeStamp {
 
 /// JWT access 鉴权单实现(V6):验签 → 用户存在 → 停用 → `ver` 即时登出。
 pub async fn authenticate(auth: &HttpAuth, token: &str) -> Result<Arc<UserRow>, ResolveError> {
+    Ok(authenticate_bound(auth, token, |_, _| ()).await?.0)
+}
+
+/// Attach revocation listeners after signature verification, before reading either row.
+pub async fn authenticate_bound<T>(
+    auth: &HttpAuth,
+    token: &str,
+    bind: impl FnOnce(&str, &str) -> T,
+) -> Result<(Arc<UserRow>, i64, T), ResolveError> {
     let claims = auth
         .jwt
         .verify_access(token)
         .map_err(|_| err(AuthFailure::BadJwt, msg_invalid_api_key(token)))?;
+    let binding = bind(&claims.sub, &claims.sid);
     // RECTIFY_V3 P6:sub 即派生 UUIDv7 文本;旧整数 sub 令牌查无此行 →
     // 统一「用户不存在」401(零兼容,强制重登)。
     // CURIUM D6(CU-14):用户行缓存读(纪元整代失效 = 停用/吊销即时;30s TTL 兜底)
@@ -207,7 +217,7 @@ pub async fn authenticate(auth: &HttpAuth, token: &str) -> Result<Arc<UserRow>, 
     if session.user_id != user.id || session.revoked_at.is_some() || session.expires_at <= now {
         return Err(err(AuthFailure::Revoked, "session revoked"));
     }
-    Ok(user)
+    Ok((user, claims.exp.min(session.expires_at), binding))
 }
 
 /// 全管线鉴权:`allow_api_key` 决定是否接受密钥凭证;两路径共享

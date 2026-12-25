@@ -54,6 +54,46 @@ async fn setup() -> (AppState, String, String) {
 }
 
 #[tokio::test]
+async fn instance_create_policy_persists_and_rejects_unknown_before_insert() {
+    let (state, token, _) = setup().await;
+    let path = "/api/v1/admin/provider-instances";
+    let base = json!({
+        "display_name": "Policy",
+        "driver_name": "openrouter",
+        "endpoints": [{ "base_url": "https://openrouter.example/v1" }],
+        "config": {}
+    });
+    for invalid in ["bogus", "", " weighted "] {
+        let mut request = base.clone();
+        request["credential_policy"] = json!(invalid);
+        let (status, body) = call(&state, "POST", path, &token, Some(request)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["code"], "invalid_policy_kind");
+    }
+    assert!(provider_instances::list(&state.platform.pool)
+        .await
+        .unwrap()
+        .is_empty());
+
+    for policy in [None, Some("rotate"), Some("ordered"), Some("weighted")] {
+        let mut request = base.clone();
+        let expected = policy.unwrap_or("rotate");
+        request["id"] = json!(format!("policy-{}", policy.unwrap_or("default")));
+        if let Some(kind) = policy {
+            request["credential_policy"] = json!(kind);
+        }
+        let (status, body) = call(&state, "POST", path, &token, Some(request)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let instance = &body["provider_instance"];
+        assert_eq!(instance["credential_policy"], expected);
+        let uid = instance["id"].as_str().unwrap();
+        let (status, body) = call(&state, "GET", &format!("{path}/{uid}"), &token, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["provider_instance"]["credential_policy"], expected);
+    }
+}
+
+#[tokio::test]
 async fn instance_policy_and_credential_scheduling_roundtrip() {
     let (state, token, admin_id) = setup().await;
     let (status, body) = call(
@@ -103,6 +143,33 @@ async fn instance_policy_and_credential_scheduling_roundtrip() {
         .await
         .unwrap()
         .unwrap();
+    use hermes_router_db::changes::{subscribe, Scope, Topic};
+    let pool = &state.platform.pool;
+    let mut mine = subscribe(pool, Scope::User(Topic::Credentials, admin_id.clone()));
+    let other = subscribe(pool, Scope::User(Topic::Credentials, "other".into()));
+    let mut filtered = build_app(state.clone())
+        .oneshot(
+            Request::get(format!(
+                "/api/v1/admin/events/credentials?instance_uid={uid}"
+            ))
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap()
+        .into_body();
+    let ready = filtered
+        .frame()
+        .await
+        .unwrap()
+        .unwrap()
+        .into_data()
+        .unwrap();
+    assert_eq!(ready, "event: ready\ndata: {}\n\n");
+    hermes_router_db::changes::credentials(pool, "other-instance", instance.id + 1);
+    use futures::FutureExt;
+    assert!(filtered.frame().now_or_never().is_none());
     let master = state.platform.config.channel_secret.clone();
     let row = provider_credentials::create(
         &state.platform.pool,
@@ -125,6 +192,17 @@ async fn instance_policy_and_credential_scheduling_roundtrip() {
     )
     .await
     .unwrap();
+    assert!(mine.pending());
+    mine.changed().await;
+    let changed = tokio::time::timeout(std::time::Duration::from_secs(2), filtered.frame())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .into_data()
+        .unwrap();
+    assert_eq!(changed, "event: change\ndata: {}\n\n");
+    let credential_id = row.id;
     let cred_uid = row.credential_uid;
     let (status, body) = call(
         &state,
@@ -150,6 +228,8 @@ async fn instance_policy_and_credential_scheduling_roundtrip() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(mine.pending());
+    mine.changed().await;
     let c = &body["provider_credential"];
     assert_eq!(c["priority"], 5);
     assert_eq!(c["weight"], 7);
@@ -185,4 +265,24 @@ async fn instance_policy_and_credential_scheduling_roundtrip() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["error"]["code"], "invalid_credential_weight");
+    assert!(!mine.pending());
+    assert_eq!(
+        provider_credentials::batch_set_active_mine(pool, &[credential_id], &admin_id, false)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(mine.pending());
+    mine.changed().await;
+    assert_eq!(
+        provider_credentials::batch_set_active_admin(pool, &[credential_id], true)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(mine.pending());
+    mine.changed().await;
+    assert!(provider_instances::delete(pool, instance.id).await.unwrap());
+    assert!(mine.pending());
+    assert!(!other.pending());
 }

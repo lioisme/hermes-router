@@ -69,9 +69,11 @@ Rust binary** with the console embedded.
   providers with two routing policies (`ordered`, `weighted`); providers choose
   a credential policy (`rotate`, `ordered`, `weighted`) with priority, weight
   and position scheduling.
-- **Provider egress proxy** — per-instance HTTP/SOCKS5 egress, or a `vless://`
-  link terminated by an in-process loopback SOCKS5 bridge (REALITY and Vision
-  supported); sealed at rest and shown only as a masked hint.
+- **Provider egress** — HTTP(S), SOCKS5/SOCKS5H or `vless://` (TCP destinations,
+  RAW/TCP or WebSocket). REALITY needs `sni` and `pbk`; no `pqv`. Vision requires
+  RAW/TCP with TLS 1.3 or REALITY. Proxy URLs are sealed; lists show a masked hint.
+- **Capacity** — a temporary busy marker, not a channel error-rate failure or a
+  channel-wide circuit break.
 - **Request-scoped failover** — a failed attempt advances to the next candidate
   within the same request when the failure responsibility allows; classified
   failures feed bounded process-local cooldown state (cleared on restart and
@@ -83,7 +85,7 @@ Rust binary** with the console embedded.
   reports, timezone-aware, per-key attribution, cached-token accounting.
 - **Wallet economy** — micro-USD balance, top-ups through payment providers,
   gift codes, withdrawals, invites and activities.
-- **Stateless auth** — JWT access + refresh tokens validated against the database
+- **Revocable sessions** — JWT access + refresh tokens validated against the database
   on every request without a cross-request cache; sessions are revocable rows and
   force-logout bumps `token_version` (all sessions revoked).
 - **Web console** — Vue 3 + shadcn-vue, light/dark, five locales, embedded in the
@@ -99,7 +101,7 @@ docker volume create hermes-router-data
 # One-time database creation (the server never auto-migrates):
 docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
-  -p 2017:2017 -v hermes-router-data:/data \
+  -p 127.0.0.1:2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
@@ -117,11 +119,13 @@ static musl binaries.
 
 ```bash
 tar xzf hermes-router-server-linux-amd64.tar.gz
-./hermes-router --port 2017
+cd hermes-router-server-linux-amd64
+./hermes-router migrate
+./hermes-router --bind 127.0.0.1 --port 2017
 ```
 
 Android archives ship `libc++_shared.so`; run
-`LD_LIBRARY_PATH=. ./hermes-router --port 2017` there.
+`LD_LIBRARY_PATH=. ./hermes-router migrate && LD_LIBRARY_PATH=. ./hermes-router --port 2017` there.
 
 ### Magisk module (Android)
 
@@ -158,8 +162,10 @@ cargo build --release -p hermes-router-server
 
 ```bash
 ./hermes-router migrate --db hermes-router.db   # one-time database creation
-./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
+./hermes-router --db hermes-router.db --bind 127.0.0.1  # http://127.0.0.1:2017
 ```
+
+Use `/health` for liveness. Before accepting traffic, require HTTP success and JSON `ready: true` from `/ready`. Inference uses `/v1` and `/v1beta`; account and admin APIs use `/api/v1` and `/api/v1/admin`.
 
 The server never creates or migrates the database at runtime; run `migrate`
 once (and after schema upgrades). Register the first account in the browser —
@@ -167,7 +173,7 @@ the first registered user becomes the administrator. Everything else (ports,
 keys, sessions) has a working default; see `.env.example` only when you need to
 override something.
 
-Then open the console and create a **provider** (driver + base URL + key), an
+Then open the console and create a **provider** (driver + base URL + credential), an
 **upstream model**, a **platform model** with pricing, and credit the account
 (wallet adjustment or a gift code). Create an `sk-…` key for the caller, then
 call:
@@ -187,9 +193,20 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 Every key the server reads is documented in [`.env.example`](.env.example).
 Precedence: CLI arguments > environment variables > config file > defaults.
 The standalone binary accepts `--db`, `--config`, `--bind`, `--port`,
-`--public-base-url` and `--trusted-proxy`; `hermes-router migrate` performs the
+`--public-base-url`, `--console-base-url` and `--trusted-proxy`; `hermes-router migrate` performs the
 one-shot schema migration for existing databases. See
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the full reference.
+
+Leave `VITE_API_BASE_URL` unset when embedding `hermes-web`. For a separate
+0.0.4 build set one gateway origin. `HERMES_ROUTER_CORS_ALLOWED_ORIGINS` accepts
+comma-separated exact console origins (600 s preflight); `HERMES_ROUTER_CONSOLE_BASE_URL`
+controls OAuth and payment returns, not CORS.
+
+**Development only:** ordered, comma-separated trusted origins of the same
+deployment are probed anonymously via `/ready`. Users cannot change the address;
+only safe reads may retry on failure, never writes. The development console adds
+JWT-protected SSE list notifications, six routing governance tabs and a manual
+card/table switch on `/models`.
 
 ## Project family
 

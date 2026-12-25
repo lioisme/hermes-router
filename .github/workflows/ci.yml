@@ -121,12 +121,17 @@ jobs:
 
       - name: sync web dist into the embed dir
         working-directory: hermes-router
-        run: node scripts/webui_sync.mjs --from ../hermes-web/dist
+        run: |
+          node scripts/webui_sync.mjs --from ../hermes-web/dist
+          for file in index.html seo-manifest.json home.snapshot.html about.snapshot.html; do
+            test -s "webui/dist/$file" || { echo "::error::missing or empty webui/dist/$file"; exit 1; }
+          done
 
       - uses: actions/upload-artifact@v4
         with:
           name: webui-dist
           path: hermes-router/webui/dist
+          if-no-files-found: error
           retention-days: 1
 
   # 提交身份门禁:新增提交的作者与提交者必须同时是业主本人。本地钩子可被
@@ -144,15 +149,26 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           zero=0000000000000000000000000000000000000000
-          if [ -n "$PR_BASE" ]; then range="$PR_BASE..HEAD"
-          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then range="$BEFORE..HEAD"
-          else range="origin/main..HEAD"; fi
+          # PR 查真实头提交；平台生成的临时合并提交不算作者提交。
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then range="${PR_BASE:?}..${PR_HEAD:?}"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "$zero" ]; then range="$BEFORE..$GITHUB_SHA"
+          elif git merge-base --is-ancestor "$GITHUB_SHA" origin/main 2>/dev/null; then range="$GITHUB_SHA^!"
+          else range="origin/main..$GITHUB_SHA"; fi
           want='lioisme <lioisme@users.noreply.github.com>'
-          bad=$(git log "$range" --format='%an <%ae>|%cn <%ce>' \
-            | awk -F'|' -v w="$want" '$1 != w || $2 != w' | sort -u)
+          bad=""
+          while IFS=$'\t' read -r sha ids; do
+            author="${ids%%|*}"
+            committer="${ids#*|}"
+            if [ "$author" = "$want" ] && [ "$committer" = "$want" ]; then continue; fi
+            # GitHub 网页/API 的 PR 合并提交：committer 为 GitHub，author 为业主本人，且是合并提交。
+            parents=$(git rev-list --parents -n 1 "$sha" | awk '{print NF}')
+            if [ "$committer" = "GitHub <noreply@github.com>" ] && [ "${parents:-0}" -ge 3 ] && [ "${author%% <*}" = "lioisme" ]; then continue; fi
+            bad="${bad}${bad:+$'\n'}${sha} ${author}|${committer}"
+          done < <(git log "$range" --format='%H%x09%an <%ae>|%cn <%ce>')
           if [ -n "$bad" ]; then
             echo "::error::commits not authored and committed by the owner in $range:"
             echo "$bad"
@@ -665,6 +681,8 @@ jobs:
         env:
           CI_ADMIN_PASSWORD: Sm0ke-${{ github.run_id }}
         run: |
+          ready=$(curl -fsS --max-time 7 http://127.0.0.1:2017/ready)
+          jq -e '.ready == true and .db == "ok"' <<< "$ready"
           # 1) /health contract: status=ok + version + embedded webui
           curl -sf http://127.0.0.1:2017/health | grep -q '"status":"ok"' || exit 1
           curl -sf http://127.0.0.1:2017/health | grep -q '"version":"' || exit 1
@@ -690,11 +708,10 @@ jobs:
 
   # 发行矩阵的编译检查提前到合并之前:8 个发行目标逐个 cargo check(含测试目标)。
   # 否则"main 全绿"只在宿主机成立,某个目标编不过要等到打 tag 的 Release 才暴露。
-  # 工具链装法与 release.yml 的 build job 同源;PR 不跑(dev/main push 与 nightly 覆盖)。
+  # 工具链装法与 release.yml 的 build job 同源，PR 也必须通过全部目标。
   targets:
     name: Cross-target check (${{ matrix.target }})
     needs: webui
-    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -837,17 +854,20 @@ jobs:
           mkdir -p db logs
           sudo chown -R 10001:10001 db logs
           docker compose up -d --build
+          trap 'docker compose down' EXIT
           for i in $(seq 1 30); do
-            curl -sf http://127.0.0.1:2017/ready && break || sleep 2
+            ready=$(curl -fsS --max-time 7 http://127.0.0.1:2017/ready) &&
+              jq -e '.ready == true and .db == "ok"' <<< "$ready" && break
+            if [ "$i" -eq 30 ]; then
+              docker compose logs --no-color || true
+              exit 1
+            fi
+            sleep 2
           done
-          if ! curl -sf http://127.0.0.1:2017/ready >/dev/null; then
-            docker compose logs --no-color || true
-          fi
           curl -sf http://127.0.0.1:2017/health | grep -q '"status":"ok"' || exit 1
           curl -sf http://127.0.0.1:2017/health | grep -q '"webui":"embedded"' || exit 1
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:2017/)" = "200" ] || exit 1
           echo COMPOSE_OK
-          docker compose down
 
   # Fan-in check for branch protection: every job above must be successful.
   # A skipped job (e.g. due to a failed upstream) also fails the gate.
@@ -863,14 +883,11 @@ jobs:
       - name: Require every CI job to succeed
         env:
           NEEDS: ${{ toJSON(needs) }}
-          EVENT: ${{ github.event_name }}
         run: |
           node -e '
           const needs = JSON.parse(process.env.NEEDS);
-          // targets 刻意不在 PR 上跑;PR 事件下它的 skipped 不算失败。
-          const skippedOk = process.env.EVENT === "pull_request" ? ["targets"] : [];
           const bad = Object.entries(needs)
-            .filter(([id, job]) => job.result !== "success" && !(job.result === "skipped" && skippedOk.includes(id)))
+            .filter(([, job]) => job.result !== "success")
             .map(([id, job]) => `${id}=${job.result}`);
           if (bad.length > 0) {
             console.error(`::error::CI gate failed: ${bad.join(", ")}`);

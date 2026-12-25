@@ -362,23 +362,24 @@ async fn current_price_book(
 
 async fn write_once(pool: &SqlitePool, write: Write) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    write_tx(&mut tx, write).await?;
-    tx.commit().await
-}
-
-async fn write_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    write: Write,
-) -> Result<(), sqlx::Error> {
-    match write {
-        Write::Finalize(record) => finalize_tx(tx, *record).await,
+    let Write::Finalize(record) = write;
+    let (logs, wallet_written) = finalize_tx(&mut tx, *record).await?;
+    tx.commit().await?;
+    for (user, inserted) in logs {
+        if inserted {
+            hermes_router_db::changes::calls(pool, &user);
+        }
+        if wallet_written && !user.is_empty() {
+            hermes_router_db::changes::wallet(pool, &user);
+        }
     }
+    Ok(())
 }
 
 async fn finalize_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     mut record: UsageRecord,
-) -> Result<(), sqlx::Error> {
+) -> Result<(Vec<(String, bool)>, bool), sqlx::Error> {
     if let Some(task) = record.video_task.take() {
         crate::db::video_tasks::insert_tx(tx, &task).await?;
     }
@@ -423,6 +424,7 @@ async fn finalize_tx(
         },
         |p| p.quote_micros,
     );
+    let mut wallet_written = false;
     if own {
         record.settlement_status = "zero_value";
         record.payer_kind = "none";
@@ -446,6 +448,7 @@ async fn finalize_tx(
             created_at: record.created_at,
         };
         let projection = crate::usage::settlement::settle_charge_tx(&mut *tx, &intent).await?;
+        wallet_written = projection.ledger_written;
         record.settlement_status = projection.status;
         record.payer_kind = projection.payer_kind;
         record.payee_kind = projection.payee_kind;
@@ -460,16 +463,18 @@ async fn finalize_tx(
         });
     }
     let (logs, matches) = map_record(record);
-    for log in &logs {
-        hermes_router_usage_sqlite::call_logs::insert_row(
+    let mut changed = Vec::with_capacity(logs.len());
+    for log in logs {
+        let inserted = hermes_router_usage_sqlite::call_logs::insert_row(
             tx,
-            log,
+            &log,
             &crate::usage::SqliteAttributionExistence,
         )
         .await?;
+        changed.push((log.user_id, inserted));
     }
     hermes_router_usage_sqlite::call_matches::insert_matches_tx(tx, &matches).await?;
-    Ok(())
+    Ok((changed, wallet_written))
 }
 
 fn map_record(record: UsageRecord) -> (Vec<CallLog>, Vec<CallMatchRow>) {
@@ -709,6 +714,7 @@ fn map_record(record: UsageRecord) -> (Vec<CallLog>, Vec<CallMatchRow>) {
 #[cfg(test)]
 mod direct_tests {
     use super::*;
+    use hermes_router_db::changes::{subscribe, Scope, Topic};
 
     fn record(id: &str, user_id: &str) -> UsageRecord {
         UsageRecord {
@@ -884,8 +890,16 @@ mod direct_tests {
             estimated,
         ] {
             let id = rec.request_id.clone();
+            let calls = subscribe(&pool, Scope::User(Topic::Calls, user.clone()));
+            let wallet = subscribe(&pool, Scope::User(Topic::Wallet, user.clone()));
             let result = write_once(&pool, Write::Finalize(Box::new(rec))).await;
             assert_eq!(result.is_ok(), id != "rejected");
+            assert_eq!(calls.pending(), id != "rejected", "{id}");
+            assert_eq!(
+                wallet.pending(),
+                matches!(id.as_str(), "before" | "after"),
+                "{id}"
+            );
         }
         assert_eq!(
             hermes_router_commerce::wallet::balance(&pool, &user)
@@ -923,9 +937,12 @@ mod direct_tests {
         write_once(&pool, Write::Finalize(Box::new(record("dup", &user))))
             .await
             .unwrap();
+        let calls = subscribe(&pool, Scope::Admin(Topic::Calls));
+        let wallet = subscribe(&pool, Scope::Admin(Topic::Wallet));
         write_once(&pool, Write::Finalize(Box::new(record("dup", &user))))
             .await
             .unwrap();
+        assert!(!calls.pending() && !wallet.pending());
         assert_eq!(
             hermes_router_commerce::wallet::balance(&pool, &user)
                 .await

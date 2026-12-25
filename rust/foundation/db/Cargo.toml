@@ -9,6 +9,7 @@ authors.workspace = true
 [dependencies]
 sqlx.workspace = true
 hermes-core-data.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread"] }
