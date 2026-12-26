@@ -416,6 +416,10 @@ async fn batch_one_user(
                 .map_err(|e| e.to_string())?;
             tx.commit().await.map_err(|e| e.to_string())?;
             hermes_core_primitives::auth_epoch::bump();
+            hermes_router_db::changes::notify(
+                pool,
+                hermes_router_db::changes::Scope::AccountRevoked(id.to_owned()),
+            );
         }
         BatchOp::Enable => {
             users::set_active(pool, id, true)
@@ -575,6 +579,10 @@ async fn delete_user(
     app.rollup_tombstone.unbind_user_tx(&mut tx, &id).await?;
     tx.commit().await?;
     hermes_core_primitives::auth_epoch::bump();
+    hermes_router_db::changes::notify(
+        &app.pool,
+        hermes_router_db::changes::Scope::AccountRevoked(id.clone()),
+    );
     if !deleted {
         return Err(GatewayError::admin_not_found());
     }

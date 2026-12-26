@@ -892,7 +892,7 @@ async fn refresh_credential_row(
         None => None,
     };
     let hint = hermes_router_platform::crypto::channel_secret::key_hint(&tokens.access_token);
-    channel_credentials::apply_oauth_tokens(
+    let updated = channel_credentials::apply_oauth_tokens(
         &app.pool,
         cc.channel_id,
         cc.id,
@@ -903,6 +903,13 @@ async fn refresh_credential_row(
     )
     .await?;
     // S06(G7-T3,附录 I F4):出参 = 专业 ID 轨(同 complete 腿)。
+    if updated.is_some() {
+        hermes_router_db::changes::credentials(
+            &app.pool,
+            &view.submitter_user_id,
+            view.instance_id,
+        );
+    }
     Ok(json!({ "refreshed": true, "credential_id": view.credential_uid }))
 }
 

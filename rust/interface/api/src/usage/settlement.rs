@@ -29,6 +29,7 @@ pub(crate) struct ProducerIntent {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Projection {
     pub status: &'static str,
+    pub ledger_written: bool,
     pub payer_kind: &'static str,
     pub payee_kind: &'static str,
 }
@@ -42,6 +43,7 @@ pub(crate) async fn settle_charge_tx(
     if !p.billable {
         return Ok(Projection {
             status: "zero_value",
+            ledger_written: false,
             payer_kind: "user",
             payee_kind: "platform",
         });
@@ -148,6 +150,7 @@ pub(crate) async fn settle_charge_tx(
         wallet::settlement_status(final_payer, payee, p.sale_quote_micros, out.unbilled_micros);
     Ok(Projection {
         status,
+        ledger_written: out.ledger_written,
         payer_kind: if final_payer == Payer::Platform {
             "platform"
         } else {

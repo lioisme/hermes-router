@@ -8,6 +8,7 @@
 //! credential_events / config_versions。治理件不移植。
 
 use hermes_core_data::TimeStamp;
+use hermes_router_db::changes;
 use serde::Serialize;
 use sqlx::FromRow;
 
@@ -55,6 +56,10 @@ pub struct ProviderCredentialRow {
 }
 
 impl ProviderCredentialRow {
+    pub(crate) fn changed(&self, pool: &hermes_router_db::Pool) {
+        changes::credentials(pool, &self.submitter_user_id, self.instance_id);
+    }
+
     pub fn is_active(&self) -> bool {
         self.is_active != 0
     }
@@ -179,6 +184,7 @@ pub async fn create(
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let out = create_tx(&mut tx, spec).await?;
     tx.commit().await?;
+    out.changed(pool);
     Ok(out)
 }
 
@@ -617,6 +623,9 @@ pub async fn update_mine(
         .fetch_optional(&mut *tx)
         .await?;
     tx.commit().await?;
+    if let Some(updated) = &out {
+        updated.changed(pool);
+    }
     Ok(out)
 }
 
@@ -635,12 +644,17 @@ pub async fn set_visibility_admin_by_uid(
     else {
         return Ok(None);
     };
-    sqlx::query("UPDATE provider_credentials SET visibility = ?, updated_at = ? WHERE id = ?")
-        .bind(visibility)
-        .bind(crate::db::now_epoch())
-        .bind(row.id)
-        .execute(pool)
-        .await?;
+    let result =
+        sqlx::query("UPDATE provider_credentials SET visibility = ?, updated_at = ? WHERE id = ?")
+            .bind(visibility)
+            .bind(crate::db::now_epoch())
+            .bind(row.id)
+            .execute(pool)
+            .await?;
+    if result.rows_affected() == 0 {
+        return Ok(None);
+    }
+    row.changed(pool);
     sqlx::query_as::<_, ProviderCredentialRow>(&format!("{ROW_SELECT} WHERE pc.id = ?"))
         .bind(row.id)
         .fetch_optional(pool)
@@ -694,6 +708,9 @@ pub async fn set_active_admin(
         .fetch_optional(&mut *tx)
         .await?;
     tx.commit().await?;
+    if let Some(updated) = &out {
+        updated.changed(pool);
+    }
     Ok(out)
 }
 
@@ -707,15 +724,15 @@ pub async fn admin_rotate(
     new_secret: Option<&str>,
     master_secret: &str,
 ) -> Result<Option<ProviderCredentialRow>, sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let Some(view) =
         sqlx::query_as::<_, ProviderCredentialRow>(&format!("{ROW_SELECT} WHERE pc.id = ?"))
             .bind(id)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await?
     else {
         return Ok(None);
     };
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(secret) = new_secret {
         let cipher = hermes_router_platform::crypto::credential_secret::encrypt(
             master_secret,
@@ -749,6 +766,7 @@ pub async fn admin_rotate(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    view.changed(pool);
     sqlx::query_as::<_, ProviderCredentialRow>(&format!("{ROW_SELECT} WHERE pc.id = ?"))
         .bind(id)
         .fetch_optional(pool)
@@ -756,12 +774,13 @@ pub async fn admin_rotate(
 }
 
 pub async fn mark_validated(pool: &sqlx::SqlitePool, id: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE provider_credentials SET validated_at = ?, updated_at = ? WHERE id = ?")
+    let rows = sqlx::query_as("UPDATE provider_credentials SET validated_at = ?, updated_at = ? WHERE id = ? RETURNING submitter_user_id, instance_id")
         .bind(crate::db::now_epoch())
         .bind(crate::db::now_epoch())
         .bind(id)
-        .execute(pool)
+        .fetch_all(pool)
         .await?;
+    notify_owners(pool, rows);
     Ok(())
 }
 
@@ -772,14 +791,15 @@ pub async fn mark_validated_by_channel(
     channel_credential_id: i64,
 ) -> Result<(), sqlx::Error> {
     let now = crate::db::now_epoch();
-    sqlx::query(
-        "UPDATE provider_credentials SET validated_at = ?, updated_at = ? WHERE channel_credential_id = ?",
+    let rows = sqlx::query_as(
+        "UPDATE provider_credentials SET validated_at = ?, updated_at = ? WHERE channel_credential_id = ? RETURNING submitter_user_id, instance_id",
     )
     .bind(now)
     .bind(now)
     .bind(channel_credential_id)
-    .execute(pool)
+    .fetch_all(pool)
     .await?;
+    notify_owners(pool, rows);
     Ok(())
 }
 
@@ -788,17 +808,17 @@ pub async fn delete_mine(
     id: i64,
     submitter_user_id: &str,
 ) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let Some(row) = sqlx::query_as::<_, ProviderCredentialRow>(&format!(
         "{ROW_SELECT} WHERE pc.id = ? AND pc.submitter_user_id = ?"
     ))
     .bind(id)
     .bind(submitter_user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?
     else {
         return Ok(false);
     };
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     crate::db::channel_credentials::preserve_deleted_identity_tx(
         &mut tx,
         &[row.channel_credential_id],
@@ -810,7 +830,36 @@ pub async fn delete_mine(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    row.changed(pool);
     Ok(true)
+}
+
+pub(crate) fn notify_owners(pool: &hermes_router_db::Pool, owners: Vec<(String, i64)>) {
+    for (user, instance) in owners {
+        changes::credentials(pool, &user, instance);
+    }
+}
+
+// Capture the audience before deletion; the ownership row cascades with the credential.
+pub(crate) async fn channel_owners<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    channel: i64,
+    ids: Option<&[i64]>,
+) -> sqlx::Result<Vec<(String, i64)>> {
+    let mut query = sqlx::QueryBuilder::new(
+        "SELECT DISTINCT pc.submitter_user_id, pc.instance_id FROM provider_credentials pc \
+         JOIN provider_instances pi ON pi.id = pc.instance_id WHERE pi.channel_id = ",
+    );
+    query.push_bind(channel);
+    if let Some(ids) = ids {
+        query.push(" AND pc.channel_credential_id IN (");
+        let mut values = query.separated(", ");
+        for id in ids {
+            values.push_bind(*id);
+        }
+        values.push_unseparated(")");
+    }
+    query.build_query_as().fetch_all(executor).await
 }
 
 /// FERMIUM_V1 D6(业主令⑦):用户凭证批量启停 —— set-based 单语句(`IN`
@@ -851,16 +900,20 @@ pub async fn batch_set_active_mine(
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!(
-        "UPDATE channel_credentials SET is_active = ? WHERE id IN (SELECT channel_credential_id FROM provider_credentials WHERE submitter_user_id = ? AND id IN ({placeholders}))"
+        "UPDATE channel_credentials SET is_active = ? WHERE id IN (SELECT channel_credential_id FROM provider_credentials WHERE submitter_user_id = ? AND id IN ({placeholders})) \
+         RETURNING (SELECT submitter_user_id FROM provider_credentials WHERE channel_credential_id = channel_credentials.id), \
+                   (SELECT instance_id FROM provider_credentials WHERE channel_credential_id = channel_credentials.id)"
     );
-    let mut q = sqlx::query(&sql)
+    let mut q = sqlx::query_as(&sql)
         .bind(if is_active { 1i64 } else { 0i64 })
         .bind(submitter_user_id);
     for id in ids {
         q = q.bind(id);
     }
-    let r = q.execute(pool).await?;
-    Ok(r.rows_affected())
+    let owners = q.fetch_all(pool).await?;
+    let count = owners.len() as u64;
+    notify_owners(pool, owners);
+    Ok(count)
 }
 
 /// FERMIUM_V1 D6(业主令⑦):用户凭证批量删除 —— 与单条 `delete_mine` 同语义
@@ -878,14 +931,16 @@ pub async fn batch_delete_mine(
         .collect::<Vec<_>>()
         .join(", ");
     let sel_sql = format!(
-        "SELECT channel_credential_id FROM provider_credentials \
+        "SELECT channel_credential_id, submitter_user_id, instance_id FROM provider_credentials \
          WHERE submitter_user_id = ? AND id IN ({placeholders})"
     );
-    let mut sel = sqlx::query_scalar::<_, i64>(&sel_sql).bind(submitter_user_id);
+    let mut sel = sqlx::query_as::<_, (i64, String, i64)>(&sel_sql).bind(submitter_user_id);
     for id in ids {
         sel = sel.bind(id);
     }
-    let cc_ids: Vec<i64> = sel.fetch_all(pool).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let rows = sel.fetch_all(&mut *tx).await?;
+    let cc_ids: Vec<i64> = rows.iter().map(|row| row.0).collect();
     if cc_ids.is_empty() {
         return Ok(0);
     }
@@ -897,11 +952,13 @@ pub async fn batch_delete_mine(
     for cc_id in &cc_ids {
         del = del.bind(cc_id);
     }
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     crate::db::channel_credentials::preserve_deleted_identity_tx(&mut tx, &cc_ids).await?;
     let n = del.execute(&mut *tx).await?.rows_affected();
     tx.commit().await?;
-    Ok(n as u64)
+    for (_, user, instance) in rows {
+        changes::credentials(pool, &user, instance);
+    }
+    Ok(n)
 }
 
 /// WO-118 令④(业主令文):管理端凭证批量启停 —— `batch_set_active_mine` 的
@@ -918,14 +975,18 @@ pub async fn batch_set_active_admin(
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!(
-        "UPDATE channel_credentials SET is_active = ? WHERE id IN (SELECT channel_credential_id FROM provider_credentials WHERE id IN ({placeholders}))"
+        "UPDATE channel_credentials SET is_active = ? WHERE id IN (SELECT channel_credential_id FROM provider_credentials WHERE id IN ({placeholders})) \
+         RETURNING (SELECT submitter_user_id FROM provider_credentials WHERE channel_credential_id = channel_credentials.id), \
+                   (SELECT instance_id FROM provider_credentials WHERE channel_credential_id = channel_credentials.id)"
     );
-    let mut q = sqlx::query(&sql).bind(if is_active { 1i64 } else { 0i64 });
+    let mut q = sqlx::query_as(&sql).bind(if is_active { 1i64 } else { 0i64 });
     for id in ids {
         q = q.bind(id);
     }
-    let r = q.execute(pool).await?;
-    Ok(r.rows_affected())
+    let owners = q.fetch_all(pool).await?;
+    let count = owners.len() as u64;
+    notify_owners(pool, owners);
+    Ok(count)
 }
 
 /// WO-118 令④:管理端凭证批量删除 —— `batch_delete_mine` 的 admin 全域形态:
@@ -938,13 +999,15 @@ pub async fn batch_delete_admin(pool: &sqlx::SqlitePool, ids: &[i64]) -> Result<
         .collect::<Vec<_>>()
         .join(", ");
     let sel_sql = format!(
-        "SELECT channel_credential_id FROM provider_credentials WHERE id IN ({placeholders})"
+        "SELECT channel_credential_id, submitter_user_id, instance_id FROM provider_credentials WHERE id IN ({placeholders})"
     );
-    let mut sel = sqlx::query_scalar::<_, i64>(&sel_sql);
+    let mut sel = sqlx::query_as::<_, (i64, String, i64)>(&sel_sql);
     for id in ids {
         sel = sel.bind(id);
     }
-    let cc_ids: Vec<i64> = sel.fetch_all(pool).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let rows = sel.fetch_all(&mut *tx).await?;
+    let cc_ids: Vec<i64> = rows.iter().map(|row| row.0).collect();
     if cc_ids.is_empty() {
         return Ok(0);
     }
@@ -956,11 +1019,13 @@ pub async fn batch_delete_admin(pool: &sqlx::SqlitePool, ids: &[i64]) -> Result<
     for cc_id in &cc_ids {
         del = del.bind(cc_id);
     }
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     crate::db::channel_credentials::preserve_deleted_identity_tx(&mut tx, &cc_ids).await?;
     let n = del.execute(&mut *tx).await?.rows_affected();
     tx.commit().await?;
-    Ok(n as u64)
+    for (_, user, instance) in rows {
+        changes::credentials(pool, &user, instance);
+    }
+    Ok(n)
 }
 
 /// 密文行(仅 reveal/调用期可达;调用方必须已做 owner/admin 校验)。

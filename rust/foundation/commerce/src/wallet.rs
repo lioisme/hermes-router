@@ -232,6 +232,7 @@ pub async fn adjust(
         return Ok(None);
     }
     tx.commit().await?;
+    hermes_router_db::changes::wallet(pool, user_id);
     Ok(out)
 }
 
@@ -586,6 +587,12 @@ pub async fn settle_usage(
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let outcome = settle_usage_tx(&mut tx, req).await?;
     tx.commit().await?;
+    if outcome.ledger_written {
+        hermes_router_db::changes::wallet(pool, req.user_id);
+        if let (Payee::Producer, Some(producer)) = (req.payee, req.producer_user_id) {
+            hermes_router_db::changes::wallet(pool, producer);
+        }
+    }
     Ok(outcome)
 }
 

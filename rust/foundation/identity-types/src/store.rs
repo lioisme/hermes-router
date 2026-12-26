@@ -5,6 +5,7 @@
 //! 经 [`hermes_core_data::TimeStamp`] 派生 RFC3339 出参,API 契约零变化。
 
 use hermes_core_data::TimeStamp;
+use hermes_router_db::changes::{self, Scope};
 use serde::Serialize;
 use sqlx::{FromRow, SqlitePool};
 
@@ -231,6 +232,7 @@ pub async fn bump_token_version(pool: &SqlitePool, id: &str) -> Result<(), sqlx:
         .await?;
     // CURIUM D6(CU-14):鉴权纪元推高 —— 关节缓存的用户行整代失效(即时登出语义保持)
     hermes_core_primitives::auth_epoch::bump();
+    changes::notify(pool, Scope::AccountRevoked(id.to_owned()));
     Ok(())
 }
 
@@ -244,6 +246,9 @@ pub async fn set_active(pool: &SqlitePool, id: &str, is_active: bool) -> Result<
         .await?;
     // CURIUM D6(CU-14):鉴权纪元推高(停用/启用即时生效)
     hermes_core_primitives::auth_epoch::bump();
+    if !is_active {
+        changes::notify(pool, Scope::AccountRevoked(id.to_owned()));
+    }
     Ok(())
 }
 
@@ -260,6 +265,7 @@ pub async fn delete_user(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::Erro
     tx.commit().await?;
     // CURIUM D6(CU-14):鉴权纪元推高(删户后缓存行即时失效)
     hermes_core_primitives::auth_epoch::bump();
+    changes::notify(pool, Scope::AccountRevoked(id.to_owned()));
     Ok(deleted)
 }
 

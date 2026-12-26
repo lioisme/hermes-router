@@ -62,9 +62,10 @@ AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니
 - **모델과 라우팅** — 플랫폼 모델을 프로바이더 전반의 업스트림 모델로 라우팅하며,
   라우팅 정책은 `ordered`와 `weighted` 두 가지입니다. 프로바이더는 자격 증명 정책
   (`rotate`, `ordered`, `weighted`)을 선택하고 우선순위·가중치·위치로 스케줄합니다.
-- **프로바이더 egress 프록시** — 인스턴스 단위 HTTP/SOCKS5 egress 또는 프로세스 내
-  루프백 SOCKS5 브리지가 종단하는 `vless://` 링크(REALITY와 Vision 지원);
-  저장 시 봉인되고 마스킹된 힌트만 반환합니다.
+- **공급자 송신 프록시** — HTTP(S), SOCKS5/SOCKS5H 또는 `vless://`(TCP 대상, RAW/TCP 또는 WebSocket).
+  REALITY는 `sni`와 `pbk`가 필요하며 `pqv`는 지원하지 않습니다. Vision은 RAW/TCP의 TLS 1.3 또는 REALITY만 지원합니다.
+  URL은 암호화해 저장하고 목록에서는 마스킹합니다.
+- **용량 포화** — 일시적인 사용 중 표시만 남기며 채널 오류율 집계나 채널 전체 차단에 반영되지 않습니다.
 - **요청 단위 페일오버** — 실패한 시도는 책임 분류가 허용할 때 같은 요청 안에서 다음
   후보로 넘어갑니다. 분류된 실패는 유한한 프로세스 내 쿨다운 상태에 반영되며
   (재시작 시 초기화, 관리자가 재설정 가능), 지속적 가용성은 자격 증명 활성 스위치로
@@ -74,7 +75,7 @@ AI 프로바이더마다 API, 할당량, 과금 모델이 호환되지 않습니
 - **사용량 및 과금 분석** — 호출 로그, 요약, 일별·시계열 보고서, 시간대 인식,
   키별 귀속, 캐시 토큰 계량.
 - **지갑 경제** — micro-USD 잔액, 결제 프로바이더 충전, 기프트 코드, 출금, 초대, 보상 활동.
-- **무상태 인증** — JWT access + refresh 토큰은 요청마다 데이터베이스로 검증하며
+- **취소 가능한 세션** — JWT access + refresh 토큰은 요청마다 데이터베이스로 검증하며
   요청 간 캐시가 없습니다. 세션은 폐기 가능한 행이며 강제 로그아웃은
   `token_version`을 올려 모든 세션을 무효화합니다.
 - **웹 콘솔** — Vue 3 + shadcn-vue, 라이트/다크, 5개 언어, 바이너리에 내장.
@@ -89,7 +90,7 @@ docker volume create hermes-router-data
 # 최초 데이터베이스 생성(서버는 런타임에 자동 마이그레이션하지 않습니다):
 docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
-  -p 2017:2017 -v hermes-router-data:/data \
+  -p 127.0.0.1:2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
@@ -105,11 +106,13 @@ docker run -d --name hermes-router \
 
 ```bash
 tar xzf hermes-router-server-linux-amd64.tar.gz
-./hermes-router --port 2017
+cd hermes-router-server-linux-amd64
+./hermes-router migrate
+./hermes-router --bind 127.0.0.1 --port 2017
 ```
 
 Android 아카이브에는 `libc++_shared.so`가 포함됩니다.
-`LD_LIBRARY_PATH=. ./hermes-router --port 2017`로 실행하세요.
+`LD_LIBRARY_PATH=. ./hermes-router migrate && LD_LIBRARY_PATH=. ./hermes-router --port 2017`로 실행하세요.
 
 ### Magisk 모듈(Android)
 
@@ -146,8 +149,10 @@ cargo build --release -p hermes-router-server
 
 ```bash
 ./hermes-router migrate --db hermes-router.db   # 최초 데이터베이스 생성
-./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
+./hermes-router --db hermes-router.db --bind 127.0.0.1  # http://127.0.0.1:2017
 ```
+
+`/health`는 생존 확인용입니다. 트래픽을 받기 전에 `/ready` 성공과 JSON의 `ready: true`를 확인하세요. 추론은 `/v1`, `/v1beta`, 계정과 관리는 `/api/v1`, `/api/v1/admin`을 사용합니다.
 
 서버는 런타임에 데이터베이스를 생성하거나 마이그레이션하지 않습니다. 먼저 한 번
 `migrate`를 실행하세요(스키마 업그레이드 후에도 동일). 브라우저에서 첫 계정을
@@ -172,10 +177,18 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 
 서버가 읽는 모든 키는 [`.env.example`](.env.example)에 설명되어 있습니다.
 우선순위: 명령줄 인자 > 환경 변수 > 설정 파일 > 기본값.
-독립 바이너리는 `--db`, `--config`, `--bind`, `--port`, `--public-base-url`,
+독립 바이너리는 `--db`, `--config`, `--bind`, `--port`, `--public-base-url`, `--console-base-url`,
 `--trusted-proxy`를 지원합니다. `hermes-router migrate`는 기존 데이터베이스를 위한
 일회성 schema 마이그레이션입니다. 전체 참조는
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md)를 보세요.
+
+내장 `hermes-web`은 `VITE_API_BASE_URL`을 비워 동일 출처를 사용합니다. 0.0.4 분리 빌드는 게이트웨이 출처 하나를 설정합니다.
+`HERMES_ROUTER_CORS_ALLOWED_ORIGINS`는 콘솔 출처를 쉼표로 구분해 정확히 일치시킵니다(사전 요청 캐시 600초).
+`HERMES_ROUTER_CONSOLE_BASE_URL`은 OAuth 및 결제 후 복귀 주소이며 CORS를 활성화하지 않습니다.
+
+**개발 버전 전용:** 동일 배포의 신뢰할 수 있는 출처를 쉼표로 구분해 나열하고 순서대로 익명 `/ready` 검사를 합니다.
+사용자는 주소를 바꿀 수 없으며 장애 시 안전한 읽기만 재시도하고 쓰기는 다시 보내지 않습니다.
+JWT 인증 SSE 목록 알림, 라우팅 관리 탭 6개, 공개 `/models`의 수동 카드·표 전환도 개발 버전 기능입니다.
 
 ## 프로젝트 패밀리
 

@@ -89,6 +89,7 @@ catalog routes also accept API keys.
 | Catalog | `GET /catalog/models`, `GET /catalog/tags` (public when `models_public`) |
 | Legal | `GET /public/legal/{kind}` (404 when not configured) |
 | Identity extras | `GET /auth/me`, `GET /auth/me/auth-events` |
+| List events | `GET /events/{calls,wallet,credentials}` (authenticated SSE invalidation stream) |
 
 ## Identity API (`/api/v1/auth`)
 
@@ -135,6 +136,7 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Reserved names | `/reserved-groups`, `/reserved-names` |
 | Provider instances | `/provider-instances` and credential/OAuth administration; `GET /provider-drivers` returns the runtime driver catalog plus `unlinked_drivers` (instance rows whose driver is not linked in this binary); writes accept `config.proxy_url` (sealed, see CONFIGURATION), `credential_policy` (`rotate` | `ordered` | `weighted`) and `GET /provider-instances/{id}/proxy-url/reveal` returns the plaintext with an audit event |
 | Announcements | `/announcements` CRUD |
+| List events | `GET /admin/events/{calls,wallet,credentials}` (SSE invalidation stream; `credentials` accepts `instance_uid`) |
 
 ### Deletion and ownership semantics
 
@@ -150,6 +152,19 @@ Credentials belong to a provider instance. `provider_credentials.instance_id`
 must own the channel of `channel_credentials.channel_id`; the database trigger
 rejects mismatches. Deleting a user retires that user's private credentials and
 leaves public credentials in place with a null submitter.
+
+## List events (SSE)
+
+The user and admin API each expose `calls`, `wallet` and `credentials` list
+streams. They require a user JWT (admin streams also require an admin role)
+and accept an optional `instance_uid` only on the admin credentials stream.
+The stream emits `event: ready` once after subscribing, followed by
+`event: change` invalidations with an empty JSON object; data is never sent on
+the stream and clients re-read their current filtered page. Heartbeat comments
+keep idle connections alive. A revoked session, expired token, account change
+or server shutdown closes the stream. Streams are passive notifications: no
+event history or replay is retained. The admin credential instance filter
+rejects unknown instance ids.
 
 ## Public surface
 

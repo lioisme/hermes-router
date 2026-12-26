@@ -1108,6 +1108,9 @@ async fn claim_activity(
         }));
     }
     tx.commit().await?;
+    if balance_micros.is_some_and(|amount| amount > 0) {
+        hermes_router_db::changes::wallet(&app.pool, &auth.user_id);
+    }
     Ok(Json(json!({
         "claim": {
             "claim_uid": out.claim_uid,
@@ -1285,6 +1288,9 @@ async fn redeem_code(
         .await?;
     }
     tx.commit().await?;
+    if balance_micros.is_some_and(|amount| amount > 0) {
+        hermes_router_db::changes::wallet(&app.pool, &auth.user_id);
+    }
     Ok(Json(snapshot).into_response())
 }
 

@@ -409,6 +409,7 @@ async fn admin_wallet_adjust(
         .await?;
     }
     tx.commit().await?;
+    hermes_router_db::changes::wallet(&app.pool, &tx_row.user_id);
     Ok(Json(payload).into_response())
 }
 
@@ -519,6 +520,7 @@ async fn mint_request_approve(
         "transaction": public_wallet_transaction(&tx_row),
     });
     tx.commit().await?;
+    hermes_router_db::changes::wallet(&app.pool, &tx_row.user_id);
     Ok(Json(payload).into_response())
 }
 
@@ -673,7 +675,8 @@ async fn pay_withdrawal(
         db::withdrawal::DecideOutcome::Decided(row) => {
             // URANIUM_V1 D3(Q-3 A):状态承载归流水单账本 —— 打款凭证回写 withdraw
             // 流水行说明(用户面「我的提现」板块退役后的唯一状态承载面)。
-            if row.psp_ref.as_deref().is_some_and(|v| !v.is_empty()) {
+            let annotated = row.psp_ref.as_deref().is_some_and(|v| !v.is_empty());
+            if annotated {
                 // CURIUM D5(CU-10):memo 注解走 commerce 漏斗唯一写入口(禁越域直写财务表)
                 db::wallet::annotate_withdraw_tx(
                     &mut tx,
@@ -683,6 +686,9 @@ async fn pay_withdrawal(
                 .await?;
             }
             tx.commit().await?;
+            if annotated {
+                hermes_router_db::changes::wallet(&app.pool, &row.user_id);
+            }
             let usernames =
                 users::usernames_for_ids(&app.pool, std::slice::from_ref(&row.user_id)).await?;
             Ok(Json(json!({
@@ -740,6 +746,7 @@ async fn reject_withdrawal(
             // CURIUM D5(CU-10):memo 注解走 commerce 漏斗唯一写入口(禁越域直写财务表)
             db::wallet::annotate_withdraw_tx(&mut tx, &row.withdrawal_no, reason).await?;
             tx.commit().await?;
+            hermes_router_db::changes::wallet(&app.pool, &row.user_id);
             let usernames =
                 users::usernames_for_ids(&app.pool, std::slice::from_ref(&row.user_id)).await?;
             Ok(Json(json!({

@@ -1035,6 +1035,7 @@ async fn create_channel_credential(
     row.key_cipher = cipher;
     row.key_hint = hint;
     tx.commit().await?;
+    hermes_router_db::changes::credentials(&app.pool, &admin.0.user_id, instance.id);
     tracing::info!(
         channel_id = id,
         credential_id = row.id,
@@ -1086,8 +1087,9 @@ async fn update_channel_credential(
         _ => (None, None),
     };
     let label: Option<&str> = body.label.as_deref().map(str::trim);
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let row = db::channel_credentials::update(
-        &app.pool,
+        &mut *tx,
         id,
         credential_id,
         label,
@@ -1098,6 +1100,10 @@ async fn update_channel_credential(
     )
     .await?
     .ok_or_else(GatewayError::admin_not_found)?;
+    let owners =
+        db::provider_credentials::channel_owners(&mut *tx, id, Some(&[credential_id])).await?;
+    tx.commit().await?;
+    db::provider_credentials::notify_owners(&app.pool, owners);
     Ok(Json(json!({ "credential": public_credential(&row) })))
 }
 
@@ -1216,6 +1222,7 @@ async fn batch_create_channel_credentials(
         out.push(public_credential(&row));
     }
     tx.commit().await?;
+    hermes_router_db::changes::credentials(&app.pool, &admin.0.user_id, instance.id);
     tracing::info!(
         channel_id = id,
         count = out.len(),
@@ -1251,6 +1258,7 @@ async fn batch_op_channel_credentials(
         }
     }
     let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let owners = db::provider_credentials::channel_owners(&mut *tx, id, Some(&body.ids)).await?;
     let mut out = Vec::with_capacity(body.ids.len());
     for credential_id in &body.ids {
         match body.op.as_str() {
@@ -1283,6 +1291,7 @@ async fn batch_op_channel_credentials(
         }
     }
     tx.commit().await?;
+    db::provider_credentials::notify_owners(&app.pool, owners);
     if body.op == "delete" {
         return Ok(Json(json!({ "ok": true, "deleted": body.ids.len() })));
     }
@@ -5544,7 +5553,7 @@ fn route_policy_kind(kind: &str) -> Result<&'static str, GatewayError> {
         .ok_or_else(|| policy_kind_error("routing_policy", kind))
 }
 
-fn credential_policy_kind(kind: &str) -> Result<&'static str, GatewayError> {
+pub(super) fn credential_policy_kind(kind: &str) -> Result<&'static str, GatewayError> {
     hermes_core_routing::ATTEMPT_POLICY_KINDS
         .iter()
         .map(|k| k.as_str())

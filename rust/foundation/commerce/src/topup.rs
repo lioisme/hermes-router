@@ -876,6 +876,11 @@ pub async fn settle_manual(
     )
     .await?;
     tx.commit().await?;
+    if let SettleOutcome::Settled { topup, .. } = &out {
+        if topup.credited_tx_id.is_some() {
+            hermes_router_db::changes::wallet(pool, &topup.user_id);
+        }
+    }
     Ok(out)
 }
 

@@ -228,7 +228,7 @@ pub async fn apply_oauth_tokens<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlit
     expires_at: Option<i64>,
 ) -> Result<Option<ChannelCredentialRow>, sqlx::Error> {
     // COALESCE 位:refresh 缺省 = 保留(上游常只在首次授权发 refresh_token)
-    let row = sqlx::query_as::<_, ChannelCredentialRow>(
+    let mut rows = sqlx::query_as::<_, ChannelCredentialRow>(
         "UPDATE channel_credentials \
             SET key_cipher = ?, key_hint = ?, \
                 refresh_token_cipher = COALESCE(?, refresh_token_cipher), \
@@ -241,9 +241,9 @@ pub async fn apply_oauth_tokens<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlit
     .bind(expires_at)
     .bind(id)
     .bind(channel_id)
-    .fetch_optional(executor)
+    .fetch_all(executor)
     .await?;
-    Ok(row)
+    Ok(rows.pop())
 }
 
 /// FOUNDRY_V1 D1:清理 refresh 密文为空的过期 OAuth 行前置查询(治理可见性用;
@@ -305,7 +305,7 @@ pub async fn set_scheduling(
     id: i64,
     scheduling: CredentialScheduling,
 ) -> Result<Option<ChannelCredentialRow>, sqlx::Error> {
-    sqlx::query_as(
+    let mut rows = sqlx::query_as(
         "UPDATE channel_credentials SET \
          priority = COALESCE(?, priority), \
          weight = COALESCE(?, weight), \
@@ -316,8 +316,9 @@ pub async fn set_scheduling(
     .bind(scheduling.weight)
     .bind(scheduling.position)
     .bind(id)
-    .fetch_optional(pool)
-    .await
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.pop())
 }
 
 /// OGANESSON_V1 T3.1:[`update`] 的调度字段补丁(`None` = 保留原值)。
@@ -392,9 +393,12 @@ pub async fn delete(pool: &sqlx::SqlitePool, channel_id: i64, id: i64) -> Result
     if !found {
         return Ok(0);
     }
+    let owners =
+        super::provider_credentials::channel_owners(&mut *tx, channel_id, Some(&[id])).await?;
     preserve_deleted_identity_tx(&mut tx, &[id]).await?;
     let n = delete_exec(&mut *tx, channel_id, id).await?;
     tx.commit().await?;
+    super::provider_credentials::notify_owners(pool, owners);
     Ok(n)
 }
 

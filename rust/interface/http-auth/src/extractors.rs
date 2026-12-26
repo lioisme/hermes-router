@@ -200,15 +200,14 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let app = HttpAuth::from_ref(state);
-        let (user_id, _, _user) = resolve(&app, parts, false).await?;
-        // resolve 已把用户行写入请求扩展(提取器运行在 handler 之前,
-        // 扩展必然存在)。
-        let user = parts
-            .extensions
-            .get::<ResolvedUser>()
-            .expect("ResolvedUser inserted by resolve")
-            .0
-            .clone();
+        let (user_id, _, user) = resolve(&app, parts, false).await?;
+        Self::check(&user)?;
+        Ok(AdminContext(AuthContext { user_id }))
+    }
+}
+
+impl AdminContext {
+    pub fn check(user: &UserRow) -> Result<(), ResolveError> {
         // UNQUADBIUM_V1 令④:权限闭合 —— is_admin 之外还须持有**在册管理角色**
         // (super_admin/finance_admin/finance_operator;'none' 遗留缺省不再放行:
         // 首管理员晋升即 super_admin,存量由 1019 backfill 覆盖;角色缺失 =
@@ -229,6 +228,6 @@ where
             )
             .into());
         }
-        Ok(AdminContext(AuthContext { user_id }))
+        Ok(())
     }
 }

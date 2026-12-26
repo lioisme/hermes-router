@@ -17,6 +17,8 @@
 //!
 //! 详见 `docs/private/audits/DATABASE_ABSTRACTION_V1.md`。
 
+pub mod changes;
+
 pub use hermes_core_data::{
     clamp_page_depth, Bind, Filter, Outcome, Page, PageMeta, PageQuery, PageWindow, PagedArgs,
     TimeStamp, MAX_PAGE_DEPTH,

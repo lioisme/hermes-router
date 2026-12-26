@@ -238,7 +238,7 @@ fn credential_not_found() -> GatewayError {
     )
 }
 
-fn instance_not_found() -> GatewayError {
+pub(super) fn instance_not_found() -> GatewayError {
     GatewayError::new(
         StatusCode::NOT_FOUND,
         hermes_router_platform::error::ApiError::new(
@@ -754,6 +754,7 @@ async fn submit_credential(
         .await?;
     }
     tx.commit().await?;
+    row.changed(&app.pool);
     Ok((StatusCode::CREATED, Json(payload)).into_response())
 }
 
@@ -1733,6 +1734,11 @@ async fn admin_update_credential(
         )
         .await?
         .ok_or_else(credential_not_found)?;
+        hermes_router_db::changes::credentials(
+            &app.pool,
+            &resolved.submitter_user_id,
+            resolved.instance_id,
+        );
         if row.is_none() {
             return Ok(Json(json!({
                 "provider_credential": {
@@ -1812,6 +1818,11 @@ async fn admin_reset_credential_health(
         db::now_epoch().epoch(),
     )
     .await?;
+    hermes_router_db::changes::credentials(
+        &app.pool,
+        &resolved.submitter_user_id,
+        resolved.instance_id,
+    );
     Ok(Json(json!({
         "reset": true,
         "credential_id": resolved.credential_uid,
@@ -2005,6 +2016,7 @@ async fn admin_create_platform_credential(
     )
     .await?;
     tx.commit().await?;
+    row.changed(&app.pool);
     Ok((
         StatusCode::CREATED,
         Json(json!({

@@ -68,9 +68,11 @@ incorporada.
   upstream entre fornecedores com duas políticas de encaminhamento (`ordered`,
   `weighted`); cada fornecedor escolhe uma política de credenciais (`rotate`,
   `ordered`, `weighted`) com agendamento por prioridade, peso e posição.
-- **Proxy de saída do fornecedor** — saída HTTP/SOCKS5 por instância, ou um link
-  `vless://` terminado por uma ponte SOCKS5 loopback em processo (REALITY e
-  Vision suportados); selado em repouso e mostrado apenas como dica mascarada.
+- **Proxy de saída** — HTTP(S), SOCKS5/SOCKS5H ou `vless://` (destinos TCP,
+  RAW/TCP ou WebSocket). REALITY requer `sni` e `pbk`, sem `pqv`. Vision exige
+  RAW/TCP com TLS 1.3 ou REALITY. O URL é cifrado e mascarado nas listas.
+- **Capacidade esgotada** — marca temporariamente a rota como ocupada, sem
+  entrar na taxa de erros do canal nem abrir o circuito de todo o canal.
 - **Failover por pedido** — uma tentativa falhada avança para o próximo
   candidato no mesmo pedido quando a responsabilidade da falha o permite; as
   falhas classificadas alimentam estado de cooldown local ao processo e limitado
@@ -84,7 +86,7 @@ incorporada.
 - **Economia de carteira** — saldo em micro-USD, carregamentos através de
   fornecedores de pagamento, códigos de presente, levantamentos, convites e
   atividades de recompensa.
-- **Autenticação sem estado** — tokens JWT de acesso + refresh validados contra a
+- **Sessões revogáveis** — tokens JWT de acesso + refresh validados contra a
   base de dados em cada pedido, sem cache entre pedidos; as sessões são linhas
   revogáveis e o logout forçado incrementa `token_version` (todas as sessões são
   revogadas).
@@ -101,7 +103,7 @@ docker volume create hermes-router-data
 # Criação única da base de dados (o servidor nunca migra em tempo de execução):
 docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
-  -p 2017:2017 -v hermes-router-data:/data \
+  -p 127.0.0.1:2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
@@ -119,11 +121,13 @@ binários musl estáticos.
 
 ```bash
 tar xzf hermes-router-server-linux-amd64.tar.gz
-./hermes-router --port 2017
+cd hermes-router-server-linux-amd64
+./hermes-router migrate
+./hermes-router --bind 127.0.0.1 --port 2017
 ```
 
 Os arquivos Android incluem `libc++_shared.so`; execute
-`LD_LIBRARY_PATH=. ./hermes-router --port 2017` nesses casos.
+`LD_LIBRARY_PATH=. ./hermes-router migrate && LD_LIBRARY_PATH=. ./hermes-router --port 2017` nesses casos.
 
 ### Módulo Magisk (Android)
 
@@ -161,8 +165,10 @@ cargo build --release -p hermes-router-server
 
 ```bash
 ./hermes-router migrate --db hermes-router.db   # criação única da base de dados
-./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
+./hermes-router --db hermes-router.db --bind 127.0.0.1  # http://127.0.0.1:2017
 ```
+
+Use `/health` para verificar se o processo está ativo. Antes de aceitar tráfego, exija sucesso HTTP e `ready: true` no JSON de `/ready`. A inferência usa `/v1` e `/v1beta`; a conta e a administração usam `/api/v1` e `/api/v1/admin`.
 
 O servidor nunca cria nem migra a base de dados em tempo de execução; execute
 `migrate` uma vez (e após atualizações de esquema). Registe a primeira conta no
@@ -190,10 +196,22 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 Todas as chaves lidas pelo servidor estão documentadas em
 [`.env.example`](.env.example). Precedência: argumentos CLI > variáveis de
 ambiente > ficheiro de configuração > predefinições. O binário autónomo aceita
-`--db`, `--config`, `--bind`, `--port`, `--public-base-url` e `--trusted-proxy`;
+`--db`, `--config`, `--bind`, `--port`, `--public-base-url`, `--console-base-url` e `--trusted-proxy`;
 `hermes-router migrate` executa a migração de schema única para bases de dados
 existentes. Consulte [docs/CONFIGURATION.md](docs/CONFIGURATION.md) para a
 referência completa.
+
+Na consola integrada, deixe `VITE_API_BASE_URL` por definir para usar a mesma
+origem. Na compilação separada 0.0.4 indique uma origem do gateway.
+`HERMES_ROUTER_CORS_ALLOWED_ORIGINS` aceita origens exatas da consola separadas
+por vírgulas (preflight de 600 s). `HERMES_ROUTER_CONSOLE_BASE_URL` define o
+regresso após OAuth e pagamentos, não o CORS.
+
+**Apenas em desenvolvimento:** indique por ordem, separadas por vírgulas, origens
+de confiança da mesma implementação. A consola verifica `/ready` anonimamente.
+O utilizador não pode alterar o endereço. Em caso de falha só se repetem leituras
+seguras, nunca escritas. Há também avisos SSE de listas com JWT, seis separadores
+de gestão de encaminhamento e alternância manual entre cartões e tabela em `/models`.
 
 ## Família do projeto
 

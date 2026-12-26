@@ -900,6 +900,9 @@ async fn notify(
             if let Err(e) = tx.commit().await {
                 return GatewayError::from(e).into_response();
             }
+            if row.credited_tx_id.is_some() {
+                hermes_router_db::changes::wallet(&app.pool, &row.user_id);
+            }
             // CURIUM D9(CU-22):审计写入禁静默 —— 失败必须可见(可观测面归因)
             if let Err(e) = topup::record_attempt(
                 &app.pool,

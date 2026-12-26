@@ -246,8 +246,8 @@ pub async fn create_with_ua<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
 }
 
 /// OGANESSON_V1 T3.1:凭证调度策略落列(三值闭集;DB CHECK 兜底,写入口校验在 API 层)。
-pub async fn set_credential_policy(
-    pool: &sqlx::SqlitePool,
+pub async fn set_credential_policy<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
+    executor: E,
     id: i64,
     kind: &str,
 ) -> Result<(), sqlx::Error> {
@@ -255,7 +255,7 @@ pub async fn set_credential_policy(
         .bind(kind)
         .bind(crate::db::now_epoch())
         .bind(id)
-        .execute(pool)
+        .execute(executor)
         .await?;
     Ok(())
 }
@@ -386,6 +386,7 @@ pub async fn delete_cascade(
     }
     report.affected_virtual_models.sort_by_key(|v| v.id);
     report.affected_virtual_models.dedup_by(|a, b| a.id == b.id);
+    let owners = super::provider_credentials::channel_owners(&mut *tx, id, None).await?;
     let deleted = sqlx::query("DELETE FROM channels WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -412,6 +413,7 @@ pub async fn delete_cascade(
         .await?;
     }
     tx.commit().await?;
+    super::provider_credentials::notify_owners(pool, owners);
     Ok((true, report))
 }
 

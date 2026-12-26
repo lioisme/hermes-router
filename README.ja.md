@@ -64,9 +64,10 @@ AI プロバイダーの API、クォータ、課金モデルは互換性があ�
   ルーティング。ルーティングポリシーは `ordered` と `weighted` の 2 種類で、
   プロバイダーはクレデンシャルポリシー（`rotate`、`ordered`、`weighted`）を選び、
   優先度・重み・位置でスケジュールします。
-- **プロバイダー egress プロキシ** —— インスタンス単位の HTTP/SOCKS5 egress、または
-  プロセス内ループバック SOCKS5 ブリッジが終端する `vless://` リンク（REALITY と
-  Vision に対応）。保存時は暗号化され、マスクされたヒントのみ返します。
+- **プロバイダーの送信プロキシ** —— HTTP(S)、SOCKS5/SOCKS5H、`vless://`（TCP 宛て、RAW/TCP または WebSocket）。
+  REALITY は `sni` と `pbk` が必須で `pqv` は非対応。Vision は RAW/TCP 上の TLS 1.3 または REALITY のみです。
+  URL は暗号化して保存し、一覧ではマスクします。
+- **容量不足** —— 一時的なビジー状態のみを記録し、チャネルのエラー率や全体の遮断には影響しません。
 - **リクエスト単位のフェイルオーバー** —— 失敗した試行は責任分類が許す場合に
   同じリクエスト内で次の候補へ進みます。分類済み失敗は有界なプロセス内クールダウン
   状態に反映され（再起動で消去、管理者がリセット可能）、永続的な可用性は
@@ -77,7 +78,7 @@ AI プロバイダーの API、クォータ、課金モデルは互換性があ�
   キー別帰属、キャッシュトークン計量。
 - **ウォレット経済** —— micro-USD 残高、決済プロバイダー経由のチャージ、ギフトコード、
   出金、招待、報酬アクティビティ。
-- **ステートレス認証** —— JWT access + refresh トークンはリクエストごとにデータベースで
+- **取り消し可能なセッション** —— JWT access + refresh トークンはリクエストごとにデータベースで
   検証され、リクエスト横断キャッシュはありません。セッションは失効可能な行で、
   強制ログアウトは `token_version` を進めて全セッションを無効化します。
 - **Web コンソール** —— Vue 3 + shadcn-vue、ライト/ダーク、5 言語、バイナリに組み込み。
@@ -93,7 +94,7 @@ docker volume create hermes-router-data
 # 初回のデータベース作成（サーバーは実行時に自動移行しません）:
 docker run --rm -v hermes-router-data:/data ghcr.io/lioisme/hermes-router:latest migrate
 docker run -d --name hermes-router \
-  -p 2017:2017 -v hermes-router-data:/data \
+  -p 127.0.0.1:2017:2017 -v hermes-router-data:/data \
   ghcr.io/lioisme/hermes-router:latest
 ```
 
@@ -109,11 +110,13 @@ docker run -d --name hermes-router \
 
 ```bash
 tar xzf hermes-router-server-linux-amd64.tar.gz
-./hermes-router --port 2017
+cd hermes-router-server-linux-amd64
+./hermes-router migrate
+./hermes-router --bind 127.0.0.1 --port 2017
 ```
 
 Android アーカイブには `libc++_shared.so` が同梱されます。
-`LD_LIBRARY_PATH=. ./hermes-router --port 2017` で実行してください。
+`LD_LIBRARY_PATH=. ./hermes-router migrate && LD_LIBRARY_PATH=. ./hermes-router --port 2017` で実行してください。
 
 ### Magisk モジュール（Android）
 
@@ -150,8 +153,10 @@ cargo build --release -p hermes-router-server
 
 ```bash
 ./hermes-router migrate --db hermes-router.db   # 初回のデータベース作成
-./hermes-router --db hermes-router.db           # http://127.0.0.1:2017
+./hermes-router --db hermes-router.db --bind 127.0.0.1  # http://127.0.0.1:2017
 ```
+
+`/health` は生存確認用です。配信前に `/ready` の成功と JSON の `ready: true` を確認します。推論は `/v1` と `/v1beta`、アカウント・管理は `/api/v1` と `/api/v1/admin` です。
 
 サーバーは実行時にデータベースを作成・移行しません。最初に一度 `migrate` を実行して
 ください（スキーマ更新後も同様）。ブラウザで最初のアカウントを登録してください ——
@@ -178,9 +183,18 @@ curl http://127.0.0.1:2017/v1/chat/completions \
 サーバーが読み取るすべてのキーは [`.env.example`](.env.example) に記載されています。
 優先順位: コマンドライン引数 > 環境変数 > 設定ファイル > 既定値。
 スタンドアロンバイナリは `--db`、`--config`、`--bind`、`--port`、
-`--public-base-url`、`--trusted-proxy` を受け付けます。
+`--public-base-url`、`--console-base-url`、`--trusted-proxy` を受け付けます。
 `hermes-router migrate` は既存データベース向けの一度限りの schema 移行です。
 完全なリファレンスは [docs/CONFIGURATION.md](docs/CONFIGURATION.md) を参照してください。
+
+内蔵の `hermes-web` は `VITE_API_BASE_URL` を未設定にして同一オリジンを使用します。
+0.0.4 を別配信する場合はゲートウェイのオリジンを一つ指定します。`HERMES_ROUTER_CORS_ALLOWED_ORIGINS` は
+コンソールのオリジンをカンマ区切りで完全一致させます（プリフライト 600 秒）。
+`HERMES_ROUTER_CONSOLE_BASE_URL` は OAuth・決済後の戻り先で、CORS 設定ではありません。
+
+**開発版のみ：** 同じデプロイの信頼済みオリジンをカンマ区切りで指定し、順に匿名で `/ready` を確認します。
+利用者による接続先変更は不可で、障害時には安全な読み取りのみ再試行し、書き込みは再送しません。
+JWT 認証の一覧用 SSE 通知、ルーティング管理の 6 タブ、公開 `/models` のカード・表の手動切り替えも開発版の機能です。
 
 ## プロジェクトファミリー
 

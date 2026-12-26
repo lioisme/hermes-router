@@ -960,6 +960,12 @@ pub fn build_app(state: AppState) -> Router {
         // 多少请求;写侧零丢失由 sink 队列 reserve 背压保证。
         // WO-141 令⑤:响应压缩门(覆盖 /api/v1 业务面与 /metrics;推理面不经此层)
         .route_layer(axum::middleware::from_fn(compression_gate))
+        // Register after the compression layer so list invalidations flush immediately.
+        .route("/api/v1/events/{topic}", get(api::events::listen::<false>))
+        .route(
+            "/api/v1/admin/events/{topic}",
+            get(api::events::listen::<true>),
+        )
         .route("/metrics", get(metrics_handler));
     // WO-146 C-T7:堆剖析观测面(heap_profiling feature 门控;缺省关 = 零发布影响)
     #[cfg(feature = "heap_profiling")]
@@ -1038,7 +1044,12 @@ pub fn build_app(state: AppState) -> Router {
                     axum::http::Method::DELETE,
                     axum::http::Method::OPTIONS,
                 ])
-                .allow_headers([AUTHORIZATION, CONTENT_TYPE, ACCEPT_LANGUAGE])
+                .allow_headers([
+                    AUTHORIZATION,
+                    CONTENT_TYPE,
+                    ACCEPT_LANGUAGE,
+                    axum::http::HeaderName::from_static("idempotency-key"),
+                ])
                 .max_age(std::time::Duration::from_secs(600)),
         )
     };

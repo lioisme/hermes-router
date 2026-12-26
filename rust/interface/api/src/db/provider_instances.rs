@@ -88,6 +88,7 @@ pub struct ProviderInstanceInsert<'a> {
     pub user_agent_strategy: &'a str,
     /// WO-156 D9:custom 策略值(其余策略为空串)
     pub user_agent: &'a str,
+    pub credential_policy: Option<&'a str>,
 }
 
 /// 显式列面(CURIUM D8 / CU-20):`SELECT *` 退役 —— 新列必须显式入列。
@@ -338,6 +339,12 @@ pub async fn create_with_seed(
         spec.protocols,
     )
     .await?;
+    if let Some(policy) = spec
+        .credential_policy
+        .filter(|p| *p != channel.credential_policy)
+    {
+        crate::db::channels::set_credential_policy(&mut *tx, channel.id, policy).await?;
+    }
     for (index, seed) in spec.endpoints.iter().enumerate() {
         crate::db::channel_endpoints::seed(
             &mut *tx,
@@ -641,7 +648,18 @@ pub async fn update(
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
+    let owners = if row.as_ref().is_some_and(|r| {
+        r.display_name != current.display_name
+            || r.slug != current.slug
+            || r.driver_name != current.driver_name
+            || r.config != current.config
+    }) {
+        super::provider_credentials::channel_owners(&mut *tx, current.channel_id, None).await?
+    } else {
+        Vec::new()
+    };
     tx.commit().await?;
+    super::provider_credentials::notify_owners(pool, owners);
     Ok(row)
 }
 
