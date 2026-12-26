@@ -110,15 +110,23 @@ per-request; classified failures feed bounded process-local cooldown state,
 with no persisted health table. The hold settings control request-scoped
 in-memory reservations (no database hold rows or background reclamation).
 
-### Provider security fence
+### Security fence (illegal content only, off by default)
 
-Every provider instance accepts the reserved config key `security_fence`
-(boolean, default enabled). The gateway scans requests with the
-provider-neutral fence before any upstream attempt for that model; an explicit
-`false` disables the fence for that instance (if every candidate instance
-disables it, the model skips the fence). Hits return a protocol-native template
-response without an upstream call or billing. See [DRIVERS.md](DRIVERS.md) and
-the core `FENCE.md` for scope and rule sources.
+Administrators configure the public fence in system settings:
+
+- `security_fence_enabled` — global master switch, **default `false`**;
+- `security_fence_malware` — malware-creation rule group, default `true`;
+- `security_fence_fraud_abuse` — fraud/black-gray-service rule group, default `true`;
+- `security_fence_prohibited_material` — prohibited/harmful-material group, default `true`.
+
+Group switches only take effect while the master switch is on. Every provider
+instance additionally accepts reserved `config.security_fence` (boolean,
+**default off**); a model is scanned only when at least one candidate instance
+explicitly opts in. Hits return a protocol-native refusal response (no hint
+text) without an upstream call or billing. Credentials, personal data and
+internal/confidential project handling are not part of the public fence; those
+are handled by provider-specific drivers (Pirten redaction). See
+[DRIVERS.md](DRIVERS.md) and the core `FENCE.md`.
 
 ### Provider egress proxy
 

@@ -6,7 +6,7 @@
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use hermes_core_drivers::fence::{self, FencePolicy};
+use hermes_core_drivers::fence::{self, FenceGroups, FencePolicy};
 use hermes_core_drivers::wire::UnifiedRequest;
 use hermes_core_drivers::Protocol;
 use serde_json::{json, Value};
@@ -29,11 +29,12 @@ fn canonical_envelope(model: &str, text: &str) -> Value {
     })
 }
 
-/// 请求是否应按围栏拦截并返回合成响应。
+/// 请求是否应按围栏拒绝并返回合成响应。
 ///
-/// 候选实例（平台模型当前路由中的 provider instance）任一显式启用
-/// `security_fence`（缺省启用）即检查；全部显式关闭才跳过。模型不存在/查询
-/// 失败时保守执行检查（fail-closed），不存在时由正常路由返回模型错误。
+/// 默认关闭：全局 `security_fence_enabled=false` 时直接放行（不查库、不扫描）。
+/// 开启后按管理员勾选的三个违法违规规则组扫描；平台模型的候选 provider
+/// instance 必须显式设置 `config.security_fence=true`（缺省/`false` 不启用）。
+/// 查询失败时保守扫描（fail-closed）。模型不存在时由正常路由返回模型错误。
 pub(crate) async fn gate(
     app: &BusinessState,
     model: &str,
@@ -42,6 +43,22 @@ pub(crate) async fn gate(
     ingress: Protocol,
     gemini_json_array: bool,
 ) -> Option<Response> {
+    let snapshot = app.gateway_settings.load();
+    if !snapshot.security_fence_enabled {
+        return None;
+    }
+    let policy = FencePolicy::new(
+        true,
+        FenceGroups {
+            malware_creation: snapshot.security_fence_malware,
+            fraud_abuse: snapshot.security_fence_fraud_abuse,
+            prohibited_material: snapshot.security_fence_prohibited_material,
+        },
+    );
+    if !policy.is_active() {
+        return None;
+    }
+    drop(snapshot);
     let enabled = match crate::db::provider_instances::fence_enabled_for_model(&app.pool, model)
         .await
     {
@@ -54,13 +71,12 @@ pub(crate) async fn gate(
     if !enabled {
         return None;
     }
-    let block = fence::scan_request(unified, FencePolicy::default())?;
+    let block = fence::scan_request(unified, policy)?;
     tracing::warn!(
-        category = block.category.as_str(),
+        group = block.group.as_str(),
         rule_id = block.rule_id,
-        action = block.action.as_str(),
         model,
-        "security fence blocked request before upstream"
+        "security fence refused request before upstream"
     );
     Some(render(
         ingress,

@@ -1012,8 +1012,8 @@ pub async fn list_models_all(
     }
 }
 
-/// FENCE_V1：平台模型当前路由候选中是否存在启用了安全围栏的提供商实例。
-/// 实例配置保留键 `security_fence` 缺省启用；只有全部候选显式关闭才跳过。
+/// FENCE_V2：平台模型当前路由候选中是否存在显式启用了安全围栏的提供商实例。
+/// 实例配置保留键 `security_fence` 必须为 `true`（缺省/false 均不启用）。
 pub async fn fence_enabled_for_model(
     pool: &hermes_router_platform::db::DbPool,
     model_name: &str,
@@ -1024,7 +1024,7 @@ pub async fn fence_enabled_for_model(
          JOIN virtual_model_routes r ON r.physical_model_id = pm.id \
          JOIN virtual_models vm ON vm.id = r.virtual_model_id \
          WHERE vm.name = ?1 \
-           AND COALESCE(json_extract(pi.config, '$.security_fence'), 1) != 0",
+           AND COALESCE(json_extract(pi.config, '$.security_fence'), 0) = 1",
     )
     .bind(model_name)
     .fetch_one(pool)

@@ -761,6 +761,36 @@ async fn run_startup_seeds(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx
             info!("response compression setting seeded (default on)");
         }
     }
+    // FENCE_V2:公共安全围栏四键种子(总开关默认关;三组默认开;幂等不覆盖)
+    {
+        for (key, default) in [
+            (
+                crate::db::settings::KEY_SECURITY_FENCE_ENABLED,
+                crate::db::settings::SECURITY_FENCE_ENABLED_DEFAULT,
+            ),
+            (
+                crate::db::settings::KEY_SECURITY_FENCE_MALWARE,
+                crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT,
+            ),
+            (
+                crate::db::settings::KEY_SECURITY_FENCE_FRAUD_ABUSE,
+                crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT,
+            ),
+            (
+                crate::db::settings::KEY_SECURITY_FENCE_PROHIBITED_MATERIAL,
+                crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT,
+            ),
+        ] {
+            sqlx::query(
+                "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)",
+            )
+            .bind(key)
+            .bind(if default { "true" } else { "false" })
+            .bind(hermes_core_primitives::time::now_epoch())
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
     // 邀请码必填种子(与 invite_enabled 分离;幂等,不覆盖管理员改值)
     {
         let seeded = sqlx::query(

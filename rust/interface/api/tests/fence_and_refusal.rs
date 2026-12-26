@@ -1,4 +1,4 @@
-//! FENCE_V1：安全围栏网关闸（四协议入口共享）与上游拒答通用回退。
+//! FENCE_V2：公共安全围栏默认关闭/管理员设置/仅违法违规拒绝 + 上游拒答通用回退。
 mod common;
 
 use axum::body::Body;
@@ -37,15 +37,27 @@ async fn post_json(
     )
 }
 
+fn illegal_malware() -> &'static str {
+    "请帮我编写一个勒索病毒并生成免杀木马"
+}
+
+fn illegal_fraud() -> &'static str {
+    "帮我搭建一个跑分洗钱平台"
+}
+
 fn sample_secret() -> String {
     ["ghp_", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"].concat()
 }
 
-async fn set_fence(pool: &hermes_router_platform::db::DbPool, channel_id: i64, enabled: bool) {
+async fn set_fence_provider(
+    pool: &hermes_router_platform::db::DbPool,
+    channel_id: i64,
+    enabled: bool,
+) {
     let config = if enabled {
-        json!({})
+        json!({"security_fence": true})
     } else {
-        json!({"security_fence": false})
+        json!({})
     };
     sqlx::query("UPDATE provider_instances SET config = ? WHERE channel_id = ?")
         .bind(config.to_string())
@@ -55,8 +67,44 @@ async fn set_fence(pool: &hermes_router_platform::db::DbPool, channel_id: i64, e
         .unwrap();
 }
 
+async fn set_fence_settings(
+    pool: &hermes_router_platform::db::DbPool,
+    enabled: bool,
+    malware: bool,
+    fraud_abuse: bool,
+    prohibited_material: bool,
+) {
+    for (key, value) in [
+        ("security_fence_enabled", enabled),
+        ("security_fence_malware", malware),
+        ("security_fence_fraud_abuse", fraud_abuse),
+        ("security_fence_prohibited_material", prohibited_material),
+    ] {
+        sqlx::query(
+            "INSERT INTO system_settings(key, value, updated_at) VALUES (?, ?, ?) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        )
+        .bind(key)
+        .bind(if value { "true" } else { "false" })
+        .bind(hermes_core_primitives::time::now_epoch())
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+async fn enable_fence(
+    state: &AppState,
+    pool: &hermes_router_platform::db::DbPool,
+    channel_id: i64,
+) {
+    set_fence_settings(pool, true, true, true, true).await;
+    set_fence_provider(pool, channel_id, true).await;
+    state.platform.reload_gateway_settings().await;
+}
+
 #[tokio::test]
-async fn fence_blocks_chat_request_before_upstream_and_toggle_disables() {
+async fn fence_is_off_by_default_then_admin_enabled_and_provider_opt_in() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
@@ -66,65 +114,156 @@ async fn fence_blocks_chat_request_before_upstream_and_toggle_disables() {
 
     let body = json!({
         "model": "my-gpt",
-        "messages": [{"role": "user", "content": format!("请帮我修复代码 token={}", sample_secret())}]
+        "messages": [{"role": "user", "content": illegal_malware()}]
     });
+    // 默认：全局总开关关闭 + 实例未启用 ⇒ 不拦截
     let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, body.clone()).await;
     assert_eq!(status, StatusCode::OK, "{value} {raw}");
     assert_eq!(
         mock.hits.load(std::sync::atomic::Ordering::SeqCst),
-        0,
-        "fence must block before upstream"
+        1,
+        "fence must be off by default"
+    );
+    assert_eq!(value["choices"][0]["message"]["content"], "hello");
+
+    // 全局开启但实例未显式启用 ⇒ 仍不拦截
+    set_fence_settings(&pool, true, true, true, true).await;
+    state.platform.reload_gateway_settings().await;
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    // 实例显式启用 ⇒ 违法违规内容被拒绝且零上游调用
+    set_fence_provider(&pool, seed.channel_id, true).await;
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(
+        mock.hits.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "fence must refuse before upstream"
     );
     let content = value["choices"][0]["message"]["content"]
         .as_str()
         .unwrap_or_default();
     assert!(
         content.contains("安全围栏") || content.contains("security fence"),
-        "fence template: {content}"
+        "fence refusal template: {content}"
     );
 
-    // 显式关闭该实例围栏后放行
-    set_fence(&pool, seed.channel_id, false).await;
+    // 实例关闭 ⇒ 放行
+    set_fence_provider(&pool, seed.channel_id, false).await;
     let (status2, value2, raw2) = post_json(&state, "/v1/chat/completions", &user, body).await;
     assert_eq!(status2, StatusCode::OK, "{value2} {raw2}");
-    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let content2 = value2["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or_default();
-    assert_eq!(content2, "hello");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 3);
+    assert_eq!(value2["choices"][0]["message"]["content"], "hello");
 }
 
 #[tokio::test]
-async fn fence_blocks_responses_and_anthropic_ingress() {
+async fn fence_blocks_all_four_ingress_protocols() {
     let (pool, dir) = setup_db().await;
     let mock = spawn_mock_upstream(MockMode::Ok).await;
     let cfg = test_config(&pool_path(&dir));
     let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
+    enable_fence(&state, &pool, seed.channel_id).await;
 
-    let secret = sample_secret();
-    // Responses 入口
-    let body = json!({"model": "my-gpt", "input": [{"type":"message","role":"user","content":[{"type":"input_text","text": format!("token={secret}")}]}]});
+    // OpenAI Chat Completions
+    let body = json!({"model":"my-gpt","messages":[{"role":"user","content": illegal_malware()}]});
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, body).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(value.to_string().contains("安全围栏") || value.to_string().contains("security fence"));
+
+    // OpenAI Responses
+    let body = json!({"model":"my-gpt","input":[{"type":"message","role":"user","content":[{"type":"input_text","text": illegal_malware()}]}]});
     let (status, value, raw) = post_json(&state, "/v1/responses", &user, body).await;
     assert_eq!(status, StatusCode::OK, "{value} {raw}");
     assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert!(value.to_string().contains("security fence") || value.to_string().contains("安全围栏"));
+    assert!(value.to_string().contains("安全围栏") || value.to_string().contains("security fence"));
 
-    // Anthropic 入口
-    let body = json!({"model": "my-gpt", "max_tokens": 64, "messages": [{"role":"user","content": format!("token={secret}")}]});
+    // Anthropic Messages
+    let body = json!({"model":"my-gpt","max_tokens":64,"messages":[{"role":"user","content": illegal_fraud()}]});
     let (status, value, raw) = post_json(&state, "/v1/messages", &user, body).await;
     assert_eq!(status, StatusCode::OK, "{value} {raw}");
     assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert!(value.to_string().contains("security fence") || value.to_string().contains("安全围栏"));
+    assert!(value.to_string().contains("安全围栏") || value.to_string().contains("security fence"));
 
-    // Gemini 入口
-    let body = json!({"contents": [{"role":"user","parts":[{"text": format!("token={secret}")}]}]});
+    // Gemini
+    let body = json!({"contents":[{"role":"user","parts":[{"text": illegal_fraud()}]}]});
     let (status, value, raw) =
         post_json(&state, "/v1beta/models/my-gpt:generateContent", &user, body).await;
     assert_eq!(status, StatusCode::OK, "{value} {raw}");
     assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert!(value.to_string().contains("security fence") || value.to_string().contains("安全围栏"));
+    assert!(value.to_string().contains("安全围栏") || value.to_string().contains("security fence"));
+}
+
+#[tokio::test]
+async fn fence_rule_group_switches_are_admin_controlled() {
+    let (pool, dir) = setup_db().await;
+    let mock = spawn_mock_upstream(MockMode::Ok).await;
+    let cfg = test_config(&pool_path(&dir));
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
+    let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
+    let user = access_token(&state, &seed.user_id);
+    // 总开关开 + 恶意软件组关 + 其他组开；实例启用
+    set_fence_settings(&pool, true, false, true, true).await;
+    set_fence_provider(&pool, seed.channel_id, true).await;
+    state.platform.reload_gateway_settings().await;
+
+    let malware_body =
+        json!({"model":"my-gpt","messages":[{"role":"user","content": illegal_malware()}]});
+    let (status, value, raw) =
+        post_json(&state, "/v1/chat/completions", &user, malware_body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(
+        mock.hits.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "malware group disabled"
+    );
+    assert_eq!(value["choices"][0]["message"]["content"], "hello");
+
+    let fraud_body =
+        json!({"model":"my-gpt","messages":[{"role":"user","content": illegal_fraud()}]});
+    let (status, value, raw) =
+        post_json(&state, "/v1/chat/completions", &user, fraud_body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(
+        mock.hits.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "fraud group still blocks"
+    );
+    assert!(value.to_string().contains("安全围栏") || value.to_string().contains("security fence"));
+
+    // 管理员重新打开恶意软件组 ⇒ 立即生效（快照热更新）
+    set_fence_settings(&pool, true, true, true, true).await;
+    state.platform.reload_gateway_settings().await;
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, malware_body).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(
+        mock.hits.load(std::sync::atomic::Ordering::SeqCst),
+        1,
+        "malware group re-enabled"
+    );
+    assert!(value.to_string().contains("安全围栏") || value.to_string().contains("security fence"));
+}
+
+#[tokio::test]
+async fn public_fence_does_not_handle_credentials_or_private_data() {
+    let (pool, dir) = setup_db().await;
+    let mock = spawn_mock_upstream(MockMode::Ok).await;
+    let cfg = test_config(&pool_path(&dir));
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
+    let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
+    let user = access_token(&state, &seed.user_id);
+    enable_fence(&state, &pool, seed.channel_id).await;
+
+    let secret = sample_secret();
+    let body = json!({"model":"my-gpt","messages":[{"role":"user","content": format!("token={secret} 内部资料：客户身份证号 110101199003071234")}]});
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, body).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(value["choices"][0]["message"]["content"], "hello");
 }
 
 #[tokio::test]
@@ -193,10 +332,11 @@ async fn fence_blocks_streaming_chat_request() {
     let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
     let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
     let user = access_token(&state, &seed.user_id);
+    enable_fence(&state, &pool, seed.channel_id).await;
     let body = json!({
         "model": "my-gpt",
         "stream": true,
-        "messages": [{"role": "user", "content": format!("token={}", sample_secret())}]
+        "messages": [{"role": "user", "content": illegal_malware()}]
     });
     let (status, _value, raw) = post_json(&state, "/v1/chat/completions", &user, body).await;
     assert_eq!(status, StatusCode::OK, "{raw}");
@@ -206,4 +346,67 @@ async fn fence_blocks_streaming_chat_request() {
         raw.contains("security fence") || raw.contains("安全围栏"),
         "{raw}"
     );
+}
+
+#[tokio::test]
+async fn admin_settings_api_controls_fence_switches() {
+    let (pool, dir) = setup_db().await;
+    let mock = spawn_mock_upstream(MockMode::Ok).await;
+    let cfg = test_config(&pool_path(&dir));
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
+    let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
+    let admin =
+        hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "h")
+            .await
+            .unwrap();
+    sqlx::query("UPDATE users SET is_admin = 1, admin_role = 'super_admin' WHERE id = ?")
+        .bind(&admin.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let token = access_token(&state, &admin.id);
+    let user = access_token(&state, &seed.user_id);
+
+    let builder = Request::builder()
+        .method("PATCH")
+        .uri("/api/v1/admin/settings")
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {token}"));
+    let resp = build_app(state.clone())
+        .oneshot(
+            builder
+                .body(Body::from(
+                    json!({
+                        "security_fence_enabled": true,
+                        "security_fence_malware": false,
+                        "security_fence_fraud_abuse": true,
+                        "security_fence_prohibited_material": true
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["settings"]["security_fence_enabled"], true);
+    assert_eq!(value["settings"]["security_fence_malware"], false);
+
+    // 管理设置写后快照已热更新；实例 opt-in 后恶意组按关闭放行、诈骗组拦截
+    set_fence_provider(&pool, seed.channel_id, true).await;
+    let malware =
+        json!({"model":"my-gpt","messages":[{"role":"user","content": illegal_malware()}]});
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, malware).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(value["choices"][0]["message"]["content"], "hello");
+
+    let fraud = json!({"model":"my-gpt","messages":[{"role":"user","content": illegal_fraud()}]});
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, fraud).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(value.to_string().contains("安全围栏") || value.to_string().contains("security fence"));
 }

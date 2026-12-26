@@ -189,6 +189,11 @@ async fn settings_payload(app: &PlatformState) -> Result<Value, GatewayError> {
             "protocol_conversion_enabled": db::settings::protocol_conversion_enabled(&app.pool).await?,
             // WO-141 令⑤:响应压缩开关回读(进程内缓存值 = 运行行为真值)
             "response_compression_enabled": db::settings::response_compression_cached(),
+            // FENCE_V2:安全围栏总开关(默认关)与三组开关(管理员决定处理范围)
+            "security_fence_enabled": db::settings::security_fence_enabled(&app.pool).await?,
+            "security_fence_malware": db::settings::security_fence_malware(&app.pool).await?,
+            "security_fence_fraud_abuse": db::settings::security_fence_fraud_abuse(&app.pool).await?,
+            "security_fence_prohibited_material": db::settings::security_fence_prohibited_material(&app.pool).await?,
             // SAMARIUM_V1 D5/D6:协议注册表(编译期声明)× 逐协议启停(缺行 = 启用)
             "protocols": protocols_snapshot(app, &app.pool).await?,
             // ZIRCONIUM_V1 D2:开放调用分布分析总闸(出厂 true = 业主令②)
@@ -460,6 +465,15 @@ struct UpdateSettingsRequest {
     // WO-141 令⑤:响应压缩开关(缺省 = 保留;出厂启用)
     #[serde(default)]
     response_compression_enabled: Option<bool>,
+    // FENCE_V2:安全围栏总开关(缺省 = 保留;出厂关闭)与三个违法违规规则组
+    #[serde(default)]
+    security_fence_enabled: Option<bool>,
+    #[serde(default)]
+    security_fence_malware: Option<bool>,
+    #[serde(default)]
+    security_fence_fraud_abuse: Option<bool>,
+    #[serde(default)]
+    security_fence_prohibited_material: Option<bool>,
     // SAMARIUM_V1 D6:逐协议启停(wire 名 → bool;未注册名忽略 = 注册表收口)
     #[serde(default)]
     protocols: Option<std::collections::HashMap<String, bool>>,
@@ -1098,6 +1112,29 @@ async fn update_settings(
         )
         .await?;
         db::settings::set_response_compression_cached(v);
+    }
+    // FENCE_V2:安全围栏四键(布尔;写规范形态,下一次请求经网关快照生效)
+    for (value, key) in [
+        (
+            body.security_fence_enabled,
+            db::settings::KEY_SECURITY_FENCE_ENABLED,
+        ),
+        (
+            body.security_fence_malware,
+            db::settings::KEY_SECURITY_FENCE_MALWARE,
+        ),
+        (
+            body.security_fence_fraud_abuse,
+            db::settings::KEY_SECURITY_FENCE_FRAUD_ABUSE,
+        ),
+        (
+            body.security_fence_prohibited_material,
+            db::settings::KEY_SECURITY_FENCE_PROHIBITED_MATERIAL,
+        ),
+    ] {
+        if let Some(v) = value {
+            db::settings::set(&app.pool, key, db::settings::canonical_bool(v)).await?;
+        }
     }
     // UNBITRIUM_V1 D4(业主令⑪):200-空回复重撮合开关(布尔,写规范形态)
     if let Some(v) = body.rematch_on_empty {

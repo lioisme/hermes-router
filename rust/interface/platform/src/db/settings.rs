@@ -1144,7 +1144,7 @@ pub enum SettingKind {
 }
 
 /// 网关设置键类型化注册表(唯一声明面;87 键恰一行)。
-pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 92] = [
+pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 96] = [
     (KEY_ERROR_API_KEY_DISABLED, SettingKind::Template),
     (KEY_ERROR_MODEL_NOT_FOUND, SettingKind::Template),
     (KEY_ERROR_MODEL_NO_ROUTE, SettingKind::Template),
@@ -1233,6 +1233,11 @@ pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 92] = [
     (KEY_FOOTER_LEGAL, SettingKind::Str),
     // WO-141 令⑤:响应压缩开关(gzip/brotli;默认启用;进程内缓存热路径零 DB)
     (KEY_RESPONSE_COMPRESSION_ENABLED, SettingKind::Bool),
+    // FENCE_V2:公共安全围栏总开关(默认关)与三个违法违规规则组(默认开)
+    (KEY_SECURITY_FENCE_ENABLED, SettingKind::Bool),
+    (KEY_SECURITY_FENCE_MALWARE, SettingKind::Bool),
+    (KEY_SECURITY_FENCE_FRAUD_ABUSE, SettingKind::Bool),
+    (KEY_SECURITY_FENCE_PROHIBITED_MATERIAL, SettingKind::Bool),
     // WO-164 令③⑦:调试模式四键 + 法务四键
     (KEY_DEBUG_CAPTURE_ENABLED, SettingKind::Bool),
     (KEY_DEBUG_CAPTURE_LIMIT, SettingKind::Int),
@@ -1849,6 +1854,52 @@ pub async fn expose_upstream_model(pool: &SqlitePool) -> Result<bool, ConfigErro
     hermes_router_account::settings::bool_setting(pool, KEY_EXPOSE_UPSTREAM_MODEL).await
 }
 
+// ─── FENCE_V2(公共安全围栏:默认关闭,仅违法违规规则组)─────────────────────
+
+/// 公共安全围栏总开关。**默认关闭**;管理员显式开启后才按组执行拒绝。
+pub const KEY_SECURITY_FENCE_ENABLED: &str = "security_fence_enabled";
+pub const SECURITY_FENCE_ENABLED_DEFAULT: bool = false;
+/// 违法违规规则组开关(仅在总开关开启时生效;默认全部勾选,管理员可逐组关闭)。
+pub const KEY_SECURITY_FENCE_MALWARE: &str = "security_fence_malware";
+pub const KEY_SECURITY_FENCE_FRAUD_ABUSE: &str = "security_fence_fraud_abuse";
+pub const KEY_SECURITY_FENCE_PROHIBITED_MATERIAL: &str = "security_fence_prohibited_material";
+pub const SECURITY_FENCE_RULE_GROUP_DEFAULT: bool = true;
+
+/// 读取总开关。存量库缺行时回落出厂默认(false),不因未播种而阻断启动。
+pub async fn security_fence_enabled(pool: &crate::db::DbPool) -> Result<bool, ConfigError> {
+    match bool_setting(pool, KEY_SECURITY_FENCE_ENABLED).await {
+        Ok(v) => Ok(v),
+        Err(ConfigError::Missing(_)) => Ok(SECURITY_FENCE_ENABLED_DEFAULT),
+        Err(e) => Err(e),
+    }
+}
+
+pub async fn security_fence_malware(pool: &crate::db::DbPool) -> Result<bool, ConfigError> {
+    match bool_setting(pool, KEY_SECURITY_FENCE_MALWARE).await {
+        Ok(v) => Ok(v),
+        Err(ConfigError::Missing(_)) => Ok(SECURITY_FENCE_RULE_GROUP_DEFAULT),
+        Err(e) => Err(e),
+    }
+}
+
+pub async fn security_fence_fraud_abuse(pool: &crate::db::DbPool) -> Result<bool, ConfigError> {
+    match bool_setting(pool, KEY_SECURITY_FENCE_FRAUD_ABUSE).await {
+        Ok(v) => Ok(v),
+        Err(ConfigError::Missing(_)) => Ok(SECURITY_FENCE_RULE_GROUP_DEFAULT),
+        Err(e) => Err(e),
+    }
+}
+
+pub async fn security_fence_prohibited_material(
+    pool: &crate::db::DbPool,
+) -> Result<bool, ConfigError> {
+    match bool_setting(pool, KEY_SECURITY_FENCE_PROHIBITED_MATERIAL).await {
+        Ok(v) => Ok(v),
+        Err(ConfigError::Missing(_)) => Ok(SECURITY_FENCE_RULE_GROUP_DEFAULT),
+        Err(e) => Err(e),
+    }
+}
+
 // ─── WO-141 令⑤(响应压缩开关)──────────────────────────────────────────────
 
 /// 设置键:HTTP 响应压缩(gzip/brotli 按 Accept-Encoding 协商)启用开关。
@@ -2123,6 +2174,11 @@ pub struct GatewaySnapshot {
     pub protocol_enabled: std::collections::HashMap<&'static str, bool>,
     pub protocol_conversion_enabled: bool,
     pub expose_upstream_model: bool,
+    /// FENCE_V2:公共安全围栏总开关与三个违法违规规则组(默认关/组默认开)。
+    pub security_fence_enabled: bool,
+    pub security_fence_malware: bool,
+    pub security_fence_fraud_abuse: bool,
+    pub security_fence_prohibited_material: bool,
     pub models_public: bool,
     /// UNTRIPENTIUM_V1(133次令⑧):热路径读面设置入快照 —— analytics/rankings
     /// 每请求 2-4 次点查归零(读数走本快照;写路径热交换机理不变)。
@@ -2198,6 +2254,10 @@ impl GatewaySnapshot {
             protocol_enabled: GATEWAY_WIRES.into_iter().map(|w| (w, true)).collect(),
             protocol_conversion_enabled: true,
             expose_upstream_model: false,
+            security_fence_enabled: SECURITY_FENCE_ENABLED_DEFAULT,
+            security_fence_malware: SECURITY_FENCE_RULE_GROUP_DEFAULT,
+            security_fence_fraud_abuse: SECURITY_FENCE_RULE_GROUP_DEFAULT,
+            security_fence_prohibited_material: SECURITY_FENCE_RULE_GROUP_DEFAULT,
             models_public: MODELS_PUBLIC_DEFAULT,
             usage_analytics_public: USAGE_ANALYTICS_PUBLIC_DEFAULT,
             rankings_public: RANKINGS_PUBLIC_DEFAULT,
@@ -2278,6 +2338,12 @@ pub async fn load_gateway_snapshot(pool: &SqlitePool) -> Result<GatewaySnapshot,
         protocol_enabled: protocols,
         protocol_conversion_enabled: config_bool(protocol_conversion_enabled(pool).await)?,
         expose_upstream_model: config_bool(expose_upstream_model(pool).await)?,
+        security_fence_enabled: config_bool(security_fence_enabled(pool).await)?,
+        security_fence_malware: config_bool(security_fence_malware(pool).await)?,
+        security_fence_fraud_abuse: config_bool(security_fence_fraud_abuse(pool).await)?,
+        security_fence_prohibited_material: config_bool(
+            security_fence_prohibited_material(pool).await,
+        )?,
         models_public: config_bool(models_public(pool).await)?,
         usage_analytics_public: config_bool(usage_analytics_public(pool).await)?,
         rankings_public: config_bool(rankings_public(pool).await)?,

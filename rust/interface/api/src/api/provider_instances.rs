@@ -224,7 +224,7 @@ fn validate_config(
     // UNHEXHEXIUM_V1 W6(令②):`website` 是底座保留键(驱动 form_schema 不再声明),
     // 必须显式放行;否则移除 custom 重复字段后所有驱动写官网都会 400。
     allowed.push("website");
-    // FENCE_V1:安全围栏实例开关（全驱动保留键，布尔；缺省启用）。
+    // FENCE_V2:安全围栏实例开关（全驱动保留键，布尔；默认关闭，显式 true 才启用）。
     allowed.push("security_fence");
     if let Some(raw) = obj.get("security_fence") {
         if !raw.is_boolean() {
