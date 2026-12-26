@@ -1758,6 +1758,7 @@ pub(crate) fn fault_class_from_str(s: &str) -> Option<hermes_core_drivers::fault
         "unknown" => F::UpstreamRejected,
         "upstream_rejected" | "upstreamRejected" => F::UpstreamRejected,
         "billing" => F::Billing,
+        "model_refusal" | "modelRefusal" => F::ModelRefusal,
         _ => return None,
     })
 }
@@ -1857,6 +1858,11 @@ pub(crate) fn gateway_client_error(class: FailureClass) -> ApiError {
             hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
         )
         .with_code(ERROR_CODE_UNSUPPORTED_PARAMETER),
+        FailureClass::ModelRefusal => ApiError::new(
+            "The request was rejected by the provider's content policy.",
+            hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
+        )
+        .with_code("content_policy_violation"),
         _ => ApiError::new(
             "The upstream service returned an error.",
             hermes_router_platform::error::ERROR_TYPE_SERVER,
@@ -1937,7 +1943,11 @@ pub(crate) fn map_driver_error(
             // 判定，不再按 401/402/403/404/429 白名单二次过滤。
             let client_sig =
                 fault::client_signal(status, code.as_deref(), param.as_deref(), &message).filter(
-                    |_| class.responsibility() == hermes_core_drivers::fault::Responsibility::User,
+                    |sig| {
+                        class.responsibility() == hermes_core_drivers::fault::Responsibility::User
+                            || (class == FailureClass::ModelRefusal
+                                && *sig == fault::ClientSignal::ContentPolicy)
+                    },
                 );
             let (client_status, err) = match client_sig {
                 Some(sig) => (
@@ -2141,6 +2151,7 @@ pub(crate) fn apply_rule_class(
         "unknown" => Some("upstream_rejected"),
         "upstream_rejected" => Some("upstream_rejected"),
         "billing" => Some("billing"),
+        "model_refusal" => Some("model_refusal"),
         _ => None,
     };
     if let Some(c) = class {

@@ -1011,3 +1011,23 @@ pub async fn list_models_all(
         }
     }
 }
+
+/// FENCE_V1：平台模型当前路由候选中是否存在启用了安全围栏的提供商实例。
+/// 实例配置保留键 `security_fence` 缺省启用；只有全部候选显式关闭才跳过。
+pub async fn fence_enabled_for_model(
+    pool: &hermes_router_platform::db::DbPool,
+    model_name: &str,
+) -> Result<bool, sqlx::Error> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM provider_instances pi \
+         JOIN physical_models pm ON pm.channel_id = pi.channel_id \
+         JOIN virtual_model_routes r ON r.physical_model_id = pm.id \
+         JOIN virtual_models vm ON vm.id = r.virtual_model_id \
+         WHERE vm.name = ?1 \
+           AND COALESCE(json_extract(pi.config, '$.security_fence'), 1) != 0",
+    )
+    .bind(model_name)
+    .fetch_one(pool)
+    .await?;
+    Ok(count > 0)
+}

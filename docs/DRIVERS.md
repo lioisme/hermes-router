@@ -71,6 +71,7 @@ operations:
 | `credential_schema` | Fields that travel with each user credential |
 | `egress_proxy_allowed` | Whether a credential-level egress proxy may be used |
 | `user_agent_policy` | `Driver`, `Locked` or `Passthrough` (see User-Agent) |
+| `security_fence` (instance config) | Reserved boolean accepted for every driver. Omitted or `true`: the gateway security fence scans the request before any upstream attempt; explicit `false` disables it for that instance |
 | `transport` | Optional transport profile; `None` uses the shared clients. `custom_egress` marks self-managed transport (fingerprint TLS, local listener); it gates the driver-repo boundary check, not host behavior |
 | `client_envelope` / `response_envelope` | Envelope rewrites; `None` means none |
 
@@ -104,6 +105,17 @@ Capabilities are a separate declaration: `list_models` and `query_balance`. A
 driver without a live catalog endpoint must declare `list_models=false` and
 return `catalog_unsupported`; it must not fake a static list. A driver that does
 not implement balance must declare `query_balance=false`.
+
+## Security fence
+
+Every provider instance carries a reserved `config.security_fence` boolean
+(default enabled). Before any upstream attempt, the gateway runs the
+provider-neutral `hermes_core_drivers::fence` scanner over the request text
+(including tool results). A hit returns a protocol-native template response
+(streaming or non-streaming) for the ingress dialect, with no upstream call and
+no billing. The fence is enabled if any candidate provider instance for the
+platform model has it enabled; disabling it on every candidate skips the scan.
+Fence scope and rule sources are documented in `hermes-core/docs/FENCE.md`.
 
 ## Protocols
 

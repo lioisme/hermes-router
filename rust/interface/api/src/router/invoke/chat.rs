@@ -2212,6 +2212,27 @@ pub(crate) fn validate_success_envelope(resp: &UnifiedResponse) -> Result<(), Dr
 ///
 /// 命中 ⇒ `ParseResponse`(候选换腿;与流式 `prime_stream`「无语义输出」同判据)。
 pub(crate) fn validate_non_stream_semantics(resp: &UnifiedResponse) -> Result<(), DriverError> {
+    // FENCE_V1:上游 200 明确拒答（content_filter / message.refusal）不是空成功，
+    // 也不是正常答案；归为 ModelRefusal 让通用路由换下一条候选（不冷却）。
+    let refusal = resp.finish_reason.as_deref() == Some("content_filter")
+        || resp
+            .envelope
+            .as_ref()
+            .and_then(|env| env.pointer("/choices/0/message/refusal"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty());
+    if refusal {
+        return Err(DriverError::Upstream {
+            status: resp.upstream_status.unwrap_or(200),
+            message: "upstream model refused the request".to_string(),
+            error_type: "invalid_request_error".to_string(),
+            param: None,
+            code: Some("content_policy_violation".to_string()),
+            raw_error: resp.envelope.clone().map(Box::new),
+            request_id: resp.upstream_request_id.clone().map(Box::new),
+            retry_after: None,
+        });
+    }
     let has_tool_calls = resp
         .tool_calls
         .as_ref()

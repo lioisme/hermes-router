@@ -110,6 +110,16 @@ per-request; classified failures feed bounded process-local cooldown state,
 with no persisted health table. The hold settings control request-scoped
 in-memory reservations (no database hold rows or background reclamation).
 
+### Provider security fence
+
+Every provider instance accepts the reserved config key `security_fence`
+(boolean, default enabled). The gateway scans requests with the
+provider-neutral fence before any upstream attempt for that model; an explicit
+`false` disables the fence for that instance (if every candidate instance
+disables it, the model skips the fence). Hits return a protocol-native template
+response without an upstream call or billing. See [DRIVERS.md](DRIVERS.md) and
+the core `FENCE.md` for scope and rule sources.
+
 ### Provider egress proxy
 
 A provider instance may route its upstream traffic through an egress proxy. The

@@ -1,0 +1,278 @@
+//! 安全围栏网关闸与四协议合成响应（FENCE_V1）。
+//!
+//! 请求在任何上游调用前检查；命中直接返回协议原生模板响应（200），不进入
+//! 计费/上游尝试，不记录命中原文。拒绝与提示共用模板回复机制，文案由
+//! `hermes_core_drivers::fence` 决定。
+
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use hermes_core_drivers::fence::{self, FencePolicy};
+use hermes_core_drivers::wire::UnifiedRequest;
+use hermes_core_drivers::Protocol;
+use serde_json::{json, Value};
+
+use crate::BusinessState;
+
+/// 阈值常量：模板响应零用量，避免估算计费。
+fn canonical_envelope(model: &str, text: &str) -> Value {
+    json!({
+        "id": "hermes-fence-gateway",
+        "object": "chat.completion",
+        "created": hermes_core_primitives::time::now_epoch() as i64,
+        "model": model,
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": text},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    })
+}
+
+/// 请求是否应按围栏拦截并返回合成响应。
+///
+/// 候选实例（平台模型当前路由中的 provider instance）任一显式启用
+/// `security_fence`（缺省启用）即检查；全部显式关闭才跳过。模型不存在/查询
+/// 失败时保守执行检查（fail-closed），不存在时由正常路由返回模型错误。
+pub(crate) async fn gate(
+    app: &BusinessState,
+    model: &str,
+    unified: &UnifiedRequest,
+    streaming: bool,
+    ingress: Protocol,
+    gemini_json_array: bool,
+) -> Option<Response> {
+    let enabled = match crate::db::provider_instances::fence_enabled_for_model(&app.pool, model)
+        .await
+    {
+        Ok(enabled) => enabled,
+        Err(error) => {
+            tracing::warn!(%error, model, "security fence eligibility query failed; scanning fail-closed");
+            true
+        }
+    };
+    if !enabled {
+        return None;
+    }
+    let block = fence::scan_request(unified, FencePolicy::default())?;
+    tracing::warn!(
+        category = block.category.as_str(),
+        rule_id = block.rule_id,
+        action = block.action.as_str(),
+        model,
+        "security fence blocked request before upstream"
+    );
+    Some(render(
+        ingress,
+        model,
+        streaming,
+        gemini_json_array,
+        &block.template,
+    ))
+}
+
+/// 按入口方言生成模板响应（非流式 JSON / 流式 SSE）。
+pub(crate) fn render(
+    ingress: Protocol,
+    model: &str,
+    streaming: bool,
+    gemini_json_array: bool,
+    text: &str,
+) -> Response {
+    if streaming {
+        return render_stream(ingress, model, text);
+    }
+    let envelope = canonical_envelope(model, text);
+    let body = match ingress {
+        Protocol::OpenAiCompletions => envelope,
+        Protocol::OpenAiResponses => {
+            hermes_core_protocol_openai_responses::ingress::encode_responses_response(
+                &envelope, model,
+            )
+        }
+        Protocol::AnthropicMessages => {
+            hermes_core_protocol_anthropic_messages::ingress::encode_anthropic_response(
+                &envelope, model,
+            )
+            .unwrap_or_else(|_| json!({"error": {"type": "api_error", "message": text}}))
+        }
+        Protocol::Gemini => {
+            let body = hermes_core_protocol_gemini::encode_gemini_response(&envelope, model);
+            if gemini_json_array {
+                json!([body])
+            } else {
+                body
+            }
+        }
+    };
+    let mut resp = (StatusCode::OK, axum::Json(body)).into_response();
+    resp.headers_mut().insert(
+        "x-hermes-security-fence",
+        header::HeaderValue::from_static("blocked"),
+    );
+    resp
+}
+
+fn canonical_sse_chunks(model: &str, text: &str) -> Vec<String> {
+    let created = hermes_core_primitives::time::now_epoch() as i64;
+    let first = json!({
+        "id": "hermes-fence-gateway",
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model,
+        "choices": [{
+            "index": 0,
+            "delta": {"role": "assistant", "content": text},
+            "finish_reason": null
+        }]
+    });
+    let last = json!({
+        "id": "hermes-fence-gateway",
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model,
+        "choices": [{
+            "index": 0,
+            "delta": {},
+            "finish_reason": "stop"
+        }],
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+    });
+    vec![format!("data: {first}"), format!("data: {last}")]
+}
+
+fn sse_response(body: String) -> Response {
+    let mut resp = Response::new(axum::body::Body::from(body));
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("text/event-stream; charset=utf-8"),
+    );
+    resp.headers_mut().insert(
+        "x-hermes-security-fence",
+        header::HeaderValue::from_static("blocked"),
+    );
+    resp
+}
+
+fn render_stream(ingress: Protocol, model: &str, text: &str) -> Response {
+    let lines = canonical_sse_chunks(model, text);
+    match ingress {
+        Protocol::OpenAiCompletions => {
+            let mut body = String::new();
+            for line in &lines {
+                body.push_str(line);
+                body.push_str("\n\n");
+            }
+            body.push_str("data: [DONE]\n\n");
+            sse_response(body)
+        }
+        Protocol::OpenAiResponses => {
+            let mut tr =
+                hermes_core_protocol_openai_responses::ingress::ResponsesEgressTranslator::new(
+                    model,
+                    hermes_core_primitives::time::now_epoch() as u64,
+                );
+            let mut body = String::new();
+            for line in &lines {
+                for frame in tr.feed_line(line) {
+                    body.push_str(&frame);
+                }
+            }
+            for frame in tr.feed_line("data: [DONE]") {
+                body.push_str(&frame);
+            }
+            sse_response(body)
+        }
+        Protocol::AnthropicMessages => {
+            let mut tr =
+                hermes_core_protocol_anthropic_messages::ingress::AnthropicEgressTranslator::new(
+                    model,
+                );
+            let mut body = String::new();
+            for line in &lines {
+                for frame in tr.feed_line(line) {
+                    body.push_str(&frame);
+                }
+            }
+            for frame in tr.feed_line("data: [DONE]") {
+                body.push_str(&frame);
+            }
+            sse_response(body)
+        }
+        Protocol::Gemini => {
+            let mut tr = hermes_core_protocol_gemini::GeminiEgressTranslator::new(model);
+            let mut body = String::new();
+            for line in &lines {
+                for frame in tr.feed_line(line) {
+                    body.push_str(&frame);
+                }
+            }
+            for frame in tr.feed_line("data: [DONE]") {
+                body.push_str(&frame);
+            }
+            sse_response(body)
+        }
+    }
+}
+
+/// 供测试直接验证四协议合成响应形态。
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn body_text(resp: Response) -> String {
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        String::from_utf8_lossy(&bytes).to_string()
+    }
+
+    #[tokio::test]
+    async fn non_stream_renders_all_protocols_with_marker() {
+        for ingress in [
+            Protocol::OpenAiCompletions,
+            Protocol::OpenAiResponses,
+            Protocol::AnthropicMessages,
+            Protocol::Gemini,
+        ] {
+            let resp = render(ingress, "m", false, false, "blocked by fence");
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(
+                resp.headers()
+                    .get("x-hermes-security-fence")
+                    .and_then(|v| v.to_str().ok()),
+                Some("blocked")
+            );
+            let text = body_text(resp).await;
+            assert!(text.contains("blocked by fence"), "{ingress:?}: {text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn stream_renders_non_empty_sse_all_protocols() {
+        for ingress in [
+            Protocol::OpenAiCompletions,
+            Protocol::OpenAiResponses,
+            Protocol::AnthropicMessages,
+            Protocol::Gemini,
+        ] {
+            let resp = render(ingress, "m", true, false, "blocked by fence");
+            assert_eq!(resp.status(), StatusCode::OK);
+            assert_eq!(
+                resp.headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok()),
+                Some("text/event-stream; charset=utf-8")
+            );
+            let text = body_text(resp).await;
+            assert!(text.contains("blocked by fence"), "{ingress:?}: {text}");
+            assert!(
+                text.contains("completed")
+                    || text.contains("message_stop")
+                    || text.contains("STOP")
+                    || text.contains("[DONE]"),
+                "{ingress:?}: {text}"
+            );
+        }
+    }
+}

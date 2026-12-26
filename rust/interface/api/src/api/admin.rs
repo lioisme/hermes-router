@@ -5795,6 +5795,7 @@ fn is_valid_failure_class(s: &str) -> bool {
         // UNBITRIUM_V1 D4:闭集收口(未知退役;billing/upstream_rejected 入册)。
         F::Billing,
         F::UpstreamRejected,
+        F::ModelRefusal,
     ]
     .iter()
     .any(|c| c.as_str() == s)

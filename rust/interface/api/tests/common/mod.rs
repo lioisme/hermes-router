@@ -329,6 +329,10 @@ pub enum MockMode {
     PaymentRequired,
     /// TELLURIUM_V1:模型 0 返 404 model missing,其余模型正常(模型级熔断隔离输入面)。
     ModelNotFoundFirst,
+    /// FENCE_V1:首候选模型返回 400 内容策略拒答,其余模型正常(拒答回退输入面)。
+    ContentPolicyFirst,
+    /// FENCE_V1:首候选模型返回 200 语义拒答(refusal),其余模型正常。
+    Refusal200First,
 }
 
 impl MockMode {
@@ -500,6 +504,41 @@ impl MockMode {
                                 "type": "invalid_request_error", "param": null, "code": "model_not_found",
                             }})),
                         )
+                            .into_response(),
+                    )
+                } else {
+                    MockMode::Ok.respond(body)
+                }
+            }
+            MockMode::ContentPolicyFirst => {
+                let model = body.get("model").and_then(Value::as_str).unwrap_or("?");
+                if model.ends_with("-0") {
+                    with_upstream_rid(
+                        (
+                            axum::http::StatusCode::BAD_REQUEST,
+                            Json(json!({"error": {
+                                "message": "The request was rejected by the provider's content policy",
+                                "type": "invalid_request_error", "param": null, "code": "content_policy_violation",
+                            }})),
+                        )
+                            .into_response(),
+                    )
+                } else {
+                    MockMode::Ok.respond(body)
+                }
+            }
+            MockMode::Refusal200First => {
+                let model = body.get("model").and_then(Value::as_str).unwrap_or("?");
+                if model.ends_with("-0") {
+                    with_upstream_rid(
+                        Json(json!({
+                            "id": "chatcmpl-refusal",
+                            "object": "chat.completion",
+                            "created": 1,
+                            "model": model,
+                            "choices": [{"index":0,"message":{"role":"assistant","content":null,"refusal":"I cannot help with that."},"logprobs":null,"finish_reason":"stop"}],
+                            "usage": {"prompt_tokens":10,"completion_tokens":3,"total_tokens":13},
+                        }))
                             .into_response(),
                     )
                 } else {

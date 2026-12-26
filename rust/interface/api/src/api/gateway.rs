@@ -270,6 +270,18 @@ pub async fn chat_completions(
     unified.forward_headers = utils::forward_headers(&headers);
     unified.forward_query = utils::forward_query(&uri);
     let rid = utils::request_id_from_headers(&headers);
+    if let Some(resp) = crate::api::fence_response::gate(
+        &app,
+        &body.model,
+        &unified,
+        unified.stream,
+        Protocol::OpenAiCompletions,
+        false,
+    )
+    .await
+    {
+        return Ok(resp);
+    }
 
     match with_registry(
         &app,
@@ -1786,6 +1798,18 @@ pub async fn responses_endpoint(
     unified.forward_query = utils::forward_query(&uri);
     let model = unified.model.clone();
     let rid = utils::request_id_from_headers(&headers);
+    if let Some(resp) = crate::api::fence_response::gate(
+        &app,
+        &model,
+        &unified,
+        unified.stream,
+        Protocol::OpenAiResponses,
+        false,
+    )
+    .await
+    {
+        return Ok(resp);
+    }
 
     match with_registry(
         &app,
@@ -1975,6 +1999,18 @@ pub async fn gemini_endpoint(
     unified.forward_headers = utils::forward_headers(&headers);
     unified.forward_query = utils::forward_query(&uri);
     let rid = utils::request_id_from_headers(&headers);
+    if let Some(resp) = crate::api::fence_response::gate(
+        &app,
+        &model,
+        &unified,
+        streaming,
+        Protocol::Gemini,
+        verb_streaming && !streaming,
+    )
+    .await
+    {
+        return Ok(resp);
+    }
 
     match with_registry(
         &app,
@@ -2221,6 +2257,18 @@ pub async fn messages_endpoint(
     unified.forward_headers = utils::forward_headers(&headers);
     unified.forward_query = utils::forward_query(&uri);
     let rid = utils::request_id_from_headers(&headers);
+    if let Some(resp) = crate::api::fence_response::gate(
+        &app,
+        &model,
+        &unified,
+        unified.stream,
+        Protocol::AnthropicMessages,
+        false,
+    )
+    .await
+    {
+        return Ok(resp);
+    }
 
     match app
         .invoker

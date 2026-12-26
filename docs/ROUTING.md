@@ -44,8 +44,8 @@ single decision is the core HTTP responsibility classifier:
 
 | Responsibility | Examples | Rematch |
 |---|---|---|
-| User | Context length, max tokens, content policy, unsupported parameter/feature, unsupported reasoning effort, 413/415 | Never |
-| Upstream | 401/402/403/408/429, 5xx, transport, parse, envelope, capacity/model-unavailable signals | Allowed |
+| User | Context length, max tokens, unsupported parameter/feature, unsupported reasoning effort, 413/415 | Never |
+| Upstream | 401/402/403/408/429, 5xx, transport, parse, envelope, capacity/model-unavailable signals, model content-policy refusal (`model_refusal`) | Allowed |
 | Gateway | Driver cannot build or represent the request; admission/configuration failures | Never |
 
 A generic upstream 4xx without a recognized client signal remains upstream
@@ -116,10 +116,16 @@ historical routing memory.
 - Whether an attempt advances is decided by the semantic `FailureClass` and its
   `Responsibility`, not by a single status-code rule. Only upstream
   responsibility advances (401/402/403/408/429, 5xx, transport, parse, capacity
-  and model-unavailable signals). User responsibility (context length, max
-  tokens, content policy, unsupported parameter/feature/reasoning effort) and
-  gateway responsibility (driver build/unsupported) terminate. Unclassified
-  failures stay conservative and do not rematch.
+  and model-unavailable signals). A model content-policy refusal
+  (`model_refusal`, including a non-streaming 200 `refusal`/`content_filter`
+  response) also advances to the next candidate but does **not** cool down or
+  penalize the candidate; if every candidate refuses, the client receives the
+  gateway's `400 content_policy_violation` response. User responsibility
+  (context length, max tokens, unsupported parameter/feature/reasoning effort)
+  and gateway responsibility (driver build/unsupported) terminate. Unclassified
+  failures stay conservative and do not rematch. A streaming 200 response that
+  has already emitted its first semantic output is never retried, because the
+  stream is committed.
 - Disabled credentials are skipped. A channel whose credential rows exist but
   all are disabled fails closed with `credential_unavailable`; it is never
   treated as an anonymous channel.
