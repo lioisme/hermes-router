@@ -112,6 +112,10 @@ fn code_defined_keys() -> BTreeSet<&'static str> {
     out.insert(gw::KEY_SECURITY_FENCE_MALWARE);
     out.insert(gw::KEY_SECURITY_FENCE_FRAUD_ABUSE);
     out.insert(gw::KEY_SECURITY_FENCE_PROHIBITED_MATERIAL);
+    out.insert(gw::KEY_SECURITY_FENCE_DEFENSIVE_EXEMPT);
+    out.insert(gw::KEY_SECURITY_FENCE_RULES);
+    out.insert(gw::KEY_SECURITY_FENCE_TEMPLATE_ZH);
+    out.insert(gw::KEY_SECURITY_FENCE_TEMPLATE_EN);
     out
 }
 

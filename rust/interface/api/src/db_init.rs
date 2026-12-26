@@ -213,6 +213,8 @@ pub async fn ensure_schema_current(config: &Config) -> Result<(), sqlx::Error> {
     let mut conn =
         sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
     ensure_generation_matches(&mut conn).await?;
+    // 存量库补齐新增配置键（幂等 INSERT OR IGNORE，不覆盖管理员改值）。
+    seed_security_fence_settings(&mut conn).await?;
     conn.close().await?;
     Ok(())
 }
@@ -440,6 +442,57 @@ pub async fn migration_status(config: &Config) -> Result<String, sqlx::Error> {
 }
 
 /// 代码派生种子(每启幂等重播;原 run_migrations 尾段原样迁移)。
+/// 安全围栏默认配置幂等补齐（只插入缺失键，不覆盖管理员已有配置）。
+async fn seed_security_fence_settings(
+    conn: &mut sqlx::SqliteConnection,
+) -> Result<(), sqlx::Error> {
+    let rules = serde_json::to_string(&hermes_core_drivers::fence::default_rules())
+        .unwrap_or_else(|_| "[]".to_string());
+    let entries: [(&str, String); 8] = [
+        (
+            crate::db::settings::KEY_SECURITY_FENCE_ENABLED,
+            crate::db::settings::SECURITY_FENCE_ENABLED_DEFAULT.to_string(),
+        ),
+        (
+            crate::db::settings::KEY_SECURITY_FENCE_MALWARE,
+            crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT.to_string(),
+        ),
+        (
+            crate::db::settings::KEY_SECURITY_FENCE_FRAUD_ABUSE,
+            crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT.to_string(),
+        ),
+        (
+            crate::db::settings::KEY_SECURITY_FENCE_PROHIBITED_MATERIAL,
+            crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT.to_string(),
+        ),
+        (
+            crate::db::settings::KEY_SECURITY_FENCE_DEFENSIVE_EXEMPT,
+            crate::db::settings::SECURITY_FENCE_DEFENSIVE_EXEMPT_DEFAULT.to_string(),
+        ),
+        (crate::db::settings::KEY_SECURITY_FENCE_RULES, rules),
+        (
+            crate::db::settings::KEY_SECURITY_FENCE_TEMPLATE_ZH,
+            hermes_core_drivers::fence::DEFAULT_TEMPLATE_ZH.to_string(),
+        ),
+        (
+            crate::db::settings::KEY_SECURITY_FENCE_TEMPLATE_EN,
+            hermes_core_drivers::fence::DEFAULT_TEMPLATE_EN.to_string(),
+        ),
+    ];
+    let now = hermes_core_primitives::time::now_epoch();
+    for (key, value) in entries {
+        sqlx::query(
+            "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)",
+        )
+        .bind(key)
+        .bind(value)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
 async fn run_startup_seeds(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx::Error> {
     let conn = &mut *conn;
     // AURUM_V1 D7:内置保留名目录幂等重播(目录单源 account::reserved::BUILTIN_GROUPS,
@@ -761,36 +814,8 @@ async fn run_startup_seeds(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx
             info!("response compression setting seeded (default on)");
         }
     }
-    // FENCE_V2:公共安全围栏四键种子(总开关默认关;三组默认开;幂等不覆盖)
-    {
-        for (key, default) in [
-            (
-                crate::db::settings::KEY_SECURITY_FENCE_ENABLED,
-                crate::db::settings::SECURITY_FENCE_ENABLED_DEFAULT,
-            ),
-            (
-                crate::db::settings::KEY_SECURITY_FENCE_MALWARE,
-                crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT,
-            ),
-            (
-                crate::db::settings::KEY_SECURITY_FENCE_FRAUD_ABUSE,
-                crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT,
-            ),
-            (
-                crate::db::settings::KEY_SECURITY_FENCE_PROHIBITED_MATERIAL,
-                crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT,
-            ),
-        ] {
-            sqlx::query(
-                "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)",
-            )
-            .bind(key)
-            .bind(if default { "true" } else { "false" })
-            .bind(hermes_core_primitives::time::now_epoch())
-            .execute(&mut *conn)
-            .await?;
-        }
-    }
+    // FENCE_V2/PASSIVE:安全围栏完整默认配置种子（管理员可全部改写）。
+    seed_security_fence_settings(conn).await?;
     // 邀请码必填种子(与 invite_enabled 分离;幂等,不覆盖管理员改值)
     {
         let seeded = sqlx::query(

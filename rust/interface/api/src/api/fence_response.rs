@@ -6,12 +6,82 @@
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use hermes_core_drivers::fence::{self, FenceGroups, FencePolicy};
+use hermes_core_drivers::fence::{self, FenceGroups, FencePolicy, FenceRuleSpec, FenceRuntime};
 use hermes_core_drivers::wire::UnifiedRequest;
 use hermes_core_drivers::Protocol;
 use serde_json::{json, Value};
 
 use crate::BusinessState;
+#[derive(Default)]
+pub struct FenceRuntimeCache {
+    inner: std::sync::RwLock<Option<CachedFenceRuntime>>,
+}
+
+struct CachedFenceRuntime {
+    key: String,
+    runtime: Result<std::sync::Arc<FenceRuntime>, String>,
+}
+
+impl FenceRuntimeCache {
+    fn runtime_for(
+        &self,
+        snapshot: &hermes_router_platform::db::settings::GatewaySnapshot,
+    ) -> Result<std::sync::Arc<FenceRuntime>, String> {
+        let rules_raw = snapshot.security_fence_rules.trim();
+        let rules_json = if rules_raw.is_empty() {
+            serde_json::to_string(&fence::default_rules())
+                .map_err(|e| format!("default fence rules: {e}"))?
+        } else {
+            rules_raw.to_string()
+        };
+        let template_zh = if snapshot.security_fence_template_zh.trim().is_empty() {
+            fence::DEFAULT_TEMPLATE_ZH.to_string()
+        } else {
+            snapshot.security_fence_template_zh.trim().to_string()
+        };
+        let template_en = if snapshot.security_fence_template_en.trim().is_empty() {
+            fence::DEFAULT_TEMPLATE_EN.to_string()
+        } else {
+            snapshot.security_fence_template_en.trim().to_string()
+        };
+        let key = format!(
+            "{}\u{1f}{}\u{1f}{}\u{1f}{}",
+            rules_json, template_zh, template_en, snapshot.security_fence_defensive_exempt
+        );
+        {
+            let guard = self
+                .inner
+                .read()
+                .unwrap_or_else(|poison| poison.into_inner());
+            if let Some(cached) = guard.as_ref() {
+                if cached.key == key {
+                    return cached.runtime.clone();
+                }
+            }
+        }
+        let runtime = serde_json::from_str::<Vec<FenceRuleSpec>>(&rules_json)
+            .map_err(|e| format!("fence rules JSON invalid: {e}"))
+            .and_then(|rules| {
+                FenceRuntime::compile(
+                    &rules,
+                    &template_zh,
+                    &template_en,
+                    snapshot.security_fence_defensive_exempt,
+                )
+                .map_err(|e| e.to_string())
+            })
+            .map(std::sync::Arc::new);
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner());
+        *guard = Some(CachedFenceRuntime {
+            key,
+            runtime: runtime.clone(),
+        });
+        runtime
+    }
+}
 
 /// 阈值常量：模板响应零用量，避免估算计费。
 fn canonical_envelope(model: &str, text: &str) -> Value {
@@ -58,6 +128,24 @@ pub(crate) async fn gate(
     if !policy.is_active() {
         return None;
     }
+    let runtime = match app.fence_runtime.runtime_for(&snapshot) {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            tracing::error!(%error, model, "security fence runtime config invalid; refusing fail-closed");
+            let template = if snapshot.security_fence_template_zh.trim().is_empty() {
+                fence::DEFAULT_TEMPLATE_ZH
+            } else {
+                snapshot.security_fence_template_zh.trim()
+            };
+            return Some(render(
+                ingress,
+                model,
+                streaming,
+                gemini_json_array,
+                template,
+            ));
+        }
+    };
     drop(snapshot);
     let enabled = match crate::db::provider_instances::fence_enabled_for_model(&app.pool, model)
         .await
@@ -71,10 +159,10 @@ pub(crate) async fn gate(
     if !enabled {
         return None;
     }
-    let block = fence::scan_request(unified, policy)?;
+    let block = runtime.scan_request(unified, policy)?;
     tracing::warn!(
         group = block.group.as_str(),
-        rule_id = block.rule_id,
+        rule_id = %block.rule_id,
         model,
         "security fence refused request before upstream"
     );

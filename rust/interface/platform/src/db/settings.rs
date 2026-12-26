@@ -1144,7 +1144,7 @@ pub enum SettingKind {
 }
 
 /// 网关设置键类型化注册表(唯一声明面;87 键恰一行)。
-pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 96] = [
+pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 100] = [
     (KEY_ERROR_API_KEY_DISABLED, SettingKind::Template),
     (KEY_ERROR_MODEL_NOT_FOUND, SettingKind::Template),
     (KEY_ERROR_MODEL_NO_ROUTE, SettingKind::Template),
@@ -1238,6 +1238,10 @@ pub const GATEWAY_SETTING_KINDS: [(&str, SettingKind); 96] = [
     (KEY_SECURITY_FENCE_MALWARE, SettingKind::Bool),
     (KEY_SECURITY_FENCE_FRAUD_ABUSE, SettingKind::Bool),
     (KEY_SECURITY_FENCE_PROHIBITED_MATERIAL, SettingKind::Bool),
+    (KEY_SECURITY_FENCE_DEFENSIVE_EXEMPT, SettingKind::Bool),
+    (KEY_SECURITY_FENCE_RULES, SettingKind::Str),
+    (KEY_SECURITY_FENCE_TEMPLATE_ZH, SettingKind::Str),
+    (KEY_SECURITY_FENCE_TEMPLATE_EN, SettingKind::Str),
     // WO-164 令③⑦:调试模式四键 + 法务四键
     (KEY_DEBUG_CAPTURE_ENABLED, SettingKind::Bool),
     (KEY_DEBUG_CAPTURE_LIMIT, SettingKind::Int),
@@ -1864,6 +1868,14 @@ pub const KEY_SECURITY_FENCE_MALWARE: &str = "security_fence_malware";
 pub const KEY_SECURITY_FENCE_FRAUD_ABUSE: &str = "security_fence_fraud_abuse";
 pub const KEY_SECURITY_FENCE_PROHIBITED_MATERIAL: &str = "security_fence_prohibited_material";
 pub const SECURITY_FENCE_RULE_GROUP_DEFAULT: bool = true;
+/// 管理员可配置的规则列表（JSON 数组：id/group/pattern/enabled）。
+pub const KEY_SECURITY_FENCE_RULES: &str = "security_fence_rules";
+/// 管理员可配置的拒绝文案（中/英）。
+pub const KEY_SECURITY_FENCE_TEMPLATE_ZH: &str = "security_fence_template_zh";
+pub const KEY_SECURITY_FENCE_TEMPLATE_EN: &str = "security_fence_template_en";
+/// 是否启用防御/安全研究语境豁免（默认 true）。
+pub const KEY_SECURITY_FENCE_DEFENSIVE_EXEMPT: &str = "security_fence_defensive_exempt";
+pub const SECURITY_FENCE_DEFENSIVE_EXEMPT_DEFAULT: bool = true;
 
 /// 读取总开关。存量库缺行时回落出厂默认(false),不因未播种而阻断启动。
 pub async fn security_fence_enabled(pool: &crate::db::DbPool) -> Result<bool, ConfigError> {
@@ -1898,6 +1910,36 @@ pub async fn security_fence_prohibited_material(
         Err(ConfigError::Missing(_)) => Ok(SECURITY_FENCE_RULE_GROUP_DEFAULT),
         Err(e) => Err(e),
     }
+}
+
+pub async fn security_fence_defensive_exempt(
+    pool: &crate::db::DbPool,
+) -> Result<bool, ConfigError> {
+    match bool_setting(pool, KEY_SECURITY_FENCE_DEFENSIVE_EXEMPT).await {
+        Ok(v) => Ok(v),
+        Err(ConfigError::Missing(_)) => Ok(SECURITY_FENCE_DEFENSIVE_EXEMPT_DEFAULT),
+        Err(e) => Err(e),
+    }
+}
+
+/// 规则/文案原始值；缺行返回空串（旧库/未保存时由 API 层回落出厂默认数据）。
+async fn fence_string_setting(
+    pool: &crate::db::DbPool,
+    key: &'static str,
+) -> Result<String, ConfigError> {
+    Ok(get(pool, key).await?.unwrap_or_default())
+}
+
+pub async fn security_fence_rules(pool: &crate::db::DbPool) -> Result<String, ConfigError> {
+    fence_string_setting(pool, KEY_SECURITY_FENCE_RULES).await
+}
+
+pub async fn security_fence_template_zh(pool: &crate::db::DbPool) -> Result<String, ConfigError> {
+    fence_string_setting(pool, KEY_SECURITY_FENCE_TEMPLATE_ZH).await
+}
+
+pub async fn security_fence_template_en(pool: &crate::db::DbPool) -> Result<String, ConfigError> {
+    fence_string_setting(pool, KEY_SECURITY_FENCE_TEMPLATE_EN).await
 }
 
 // ─── WO-141 令⑤(响应压缩开关)──────────────────────────────────────────────
@@ -2179,6 +2221,10 @@ pub struct GatewaySnapshot {
     pub security_fence_malware: bool,
     pub security_fence_fraud_abuse: bool,
     pub security_fence_prohibited_material: bool,
+    pub security_fence_defensive_exempt: bool,
+    pub security_fence_rules: String,
+    pub security_fence_template_zh: String,
+    pub security_fence_template_en: String,
     pub models_public: bool,
     /// UNTRIPENTIUM_V1(133次令⑧):热路径读面设置入快照 —— analytics/rankings
     /// 每请求 2-4 次点查归零(读数走本快照;写路径热交换机理不变)。
@@ -2258,6 +2304,10 @@ impl GatewaySnapshot {
             security_fence_malware: SECURITY_FENCE_RULE_GROUP_DEFAULT,
             security_fence_fraud_abuse: SECURITY_FENCE_RULE_GROUP_DEFAULT,
             security_fence_prohibited_material: SECURITY_FENCE_RULE_GROUP_DEFAULT,
+            security_fence_defensive_exempt: SECURITY_FENCE_DEFENSIVE_EXEMPT_DEFAULT,
+            security_fence_rules: String::new(),
+            security_fence_template_zh: String::new(),
+            security_fence_template_en: String::new(),
             models_public: MODELS_PUBLIC_DEFAULT,
             usage_analytics_public: USAGE_ANALYTICS_PUBLIC_DEFAULT,
             rankings_public: RANKINGS_PUBLIC_DEFAULT,
@@ -2344,6 +2394,10 @@ pub async fn load_gateway_snapshot(pool: &SqlitePool) -> Result<GatewaySnapshot,
         security_fence_prohibited_material: config_bool(
             security_fence_prohibited_material(pool).await,
         )?,
+        security_fence_defensive_exempt: config_bool(security_fence_defensive_exempt(pool).await)?,
+        security_fence_rules: config_str(security_fence_rules(pool).await)?,
+        security_fence_template_zh: config_str(security_fence_template_zh(pool).await)?,
+        security_fence_template_en: config_str(security_fence_template_en(pool).await)?,
         models_public: config_bool(models_public(pool).await)?,
         usage_analytics_public: config_bool(usage_analytics_public(pool).await)?,
         rankings_public: config_bool(rankings_public(pool).await)?,
@@ -3518,7 +3572,10 @@ pub fn normalize_footer_links(raw: &str) -> Result<String, FooterLinksInvalid> {
 }
 
 /// 严格布尔读(缺行/非法 = `ConfigError`,不静默降级 —— 页脚是匿名面契约)。
-async fn strict_bool_setting(pool: &SqlitePool, key: &'static str) -> Result<bool, ConfigError> {
+async fn strict_bool_setting(
+    pool: &crate::db::DbPool,
+    key: &'static str,
+) -> Result<bool, ConfigError> {
     let raw = hermes_router_account::settings::get(pool, key)
         .await?
         .ok_or(ConfigError::Missing(key))?;
@@ -3541,7 +3598,7 @@ pub async fn footer_legal(pool: &SqlitePool) -> Result<String, ConfigError> {
     footer_text(pool, KEY_FOOTER_LEGAL).await
 }
 
-async fn footer_text(pool: &SqlitePool, key: &'static str) -> Result<String, ConfigError> {
+async fn footer_text(pool: &crate::db::DbPool, key: &'static str) -> Result<String, ConfigError> {
     let raw = hermes_router_account::settings::get(pool, key)
         .await?
         .ok_or(ConfigError::Missing(key))?;

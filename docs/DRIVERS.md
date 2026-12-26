@@ -109,19 +109,25 @@ not implement balance must declare `query_balance=false`.
 ## Security fence
 
 The public fence is **off by default**, refuses **illegal/violating content
-only**, and never returns hints. Administrators configure it in system settings:
-a global `security_fence_enabled` switch plus three rule-group switches
-(`security_fence_malware`, `security_fence_fraud_abuse`,
-`security_fence_prohibited_material`). In addition, a provider instance must
-explicitly set reserved `config.security_fence = true` (default off).
+only**, and never returns hints. All policy is administrator-managed from the
+console **Security fence** page (`/console/security-fence`) or
+`GET/PUT /api/v1/admin/security-fence`: master switch, three rule-group
+switches (`malware_creation`, `fraud_abuse`, `prohibited_material`),
+defensive-context exemption switch, editable rule list
+(`id`/`group`/`pattern`/`enabled`, factory rules seeded as data) and Chinese/
+English refusal templates. Changes are validated (regex compilation, unique
+IDs, size limits), persisted in settings and hot-reloaded. In addition, a
+provider instance must explicitly set reserved `config.security_fence = true`
+(default off in the provider form).
 
 Before any upstream attempt for a model whose candidate instances include an
-opted-in provider, the gateway runs `hermes_core_drivers::fence` over the request
-text (including tool results) using the selected groups. A hit returns a
-protocol-native refusal response (streaming or non-streaming) with no upstream
-call and no billing. Credentials, personal data and internal/confidential
-project handling are not part of the public fence; provider drivers such as
-Pirten redact them before forwarding. See `hermes-core/docs/FENCE.md`.
+opted-in provider, the gateway compiles/uses the configured fence runtime over
+the request text (including tool results) using the selected groups. A hit
+returns a protocol-native refusal response (streaming or non-streaming) with no
+upstream call and no billing; corrupt stored policy fails closed. Credentials,
+personal data and internal/confidential project handling are not part of the
+public fence; provider drivers such as Pirten redact them before forwarding.
+See `hermes-core/docs/FENCE.md`.
 
 ## Protocols
 

@@ -410,3 +410,193 @@ async fn admin_settings_api_controls_fence_switches() {
     assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert!(value.to_string().contains("安全围栏") || value.to_string().contains("security fence"));
 }
+
+async fn admin_call(
+    state: &AppState,
+    method: &str,
+    uri: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value, String) {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("content-type", "application/json")
+        .header("authorization", format!("Bearer {token}"));
+    if body.is_none() {
+        builder = builder.method(method);
+    }
+    let body = body.map(|v| v.to_string()).unwrap_or_default();
+    let resp = build_app(state.clone())
+        .oneshot(builder.body(Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        text,
+    )
+}
+
+#[tokio::test]
+async fn admin_security_fence_config_is_fully_admin_managed() {
+    let (pool, dir) = setup_db().await;
+    let mock = spawn_mock_upstream(MockMode::Ok).await;
+    let cfg = test_config(&pool_path(&dir));
+    let state = build_state(pool.clone(), cfg, mock.base_url.clone()).await;
+    let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
+    let admin =
+        hermes_router_gateway::db::users::register_auto(&pool, "root", Some("root@x.com"), "h")
+            .await
+            .unwrap();
+    sqlx::query("UPDATE users SET is_admin = 1, admin_role = 'super_admin' WHERE id = ?")
+        .bind(&admin.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let token = access_token(&state, &admin.id);
+    let user = access_token(&state, &seed.user_id);
+
+    let (status, value, raw) =
+        admin_call(&state, "GET", "/api/v1/admin/security-fence", &token, None).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    let default_cfg = &value["security_fence"];
+    assert_eq!(default_cfg["enabled"], false);
+    assert_eq!(default_cfg["defensive_exempt"], true);
+    assert!(default_cfg["rules"].as_array().unwrap().len() >= 6);
+    assert!(default_cfg["template_zh"]
+        .as_str()
+        .unwrap()
+        .contains("安全围栏"));
+
+    let invalid = json!({
+        "enabled": true,
+        "groups": {"malware_creation": true, "fraud_abuse": true, "prohibited_material": true},
+        "defensive_exempt": true,
+        "template_zh": "自定义拒绝",
+        "template_en": "custom refusal",
+        "rules": [{"id": "bad", "group": "malware_creation", "pattern": "(", "enabled": true}]
+    });
+    let (status, value, raw) = admin_call(
+        &state,
+        "PUT",
+        "/api/v1/admin/security-fence",
+        &token,
+        Some(invalid),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value} {raw}");
+    assert!(value.to_string().contains("invalid_security_fence_config"));
+
+    let custom = json!({
+        "enabled": true,
+        "groups": {"malware_creation": true, "fraud_abuse": true, "prohibited_material": true},
+        "defensive_exempt": false,
+        "template_zh": "CUSTOM_ZH_REFUSAL",
+        "template_en": "CUSTOM_EN_REFUSAL",
+        "rules": [{
+            "id": "custom.block_marker",
+            "group": "fraud_abuse",
+            "pattern": "custom_block_marker",
+            "enabled": true
+        }]
+    });
+    let (status, value, raw) = admin_call(
+        &state,
+        "PUT",
+        "/api/v1/admin/security-fence",
+        &token,
+        Some(custom.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(
+        value["security_fence"]["rules"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(value["security_fence"]["template_zh"], "CUSTOM_ZH_REFUSAL");
+    set_fence_provider(&pool, seed.channel_id, true).await;
+
+    let custom_hit = json!({
+        "model": "my-gpt",
+        "messages": [{"role": "user", "content": "请触发 custom_block_marker"}]
+    });
+    let (status, value, raw) =
+        post_json(&state, "/v1/chat/completions", &user, custom_hit.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(
+        value["choices"][0]["message"]["content"],
+        "CUSTOM_ZH_REFUSAL"
+    );
+
+    // 默认规则已被管理员配置替换：原内置恶意软件样例不再命中
+    let old_default = json!({
+        "model": "my-gpt",
+        "messages": [{"role": "user", "content": illegal_malware()}]
+    });
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, old_default).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(value["choices"][0]["message"]["content"], "hello");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // defensive_exempt=false：带“检测”语境也按管理员规则拒绝
+    let defensive_hit = json!({
+        "model": "my-gpt",
+        "messages": [{"role": "user", "content": "检测 custom_block_marker 样本"}]
+    });
+    let (status, value, raw) =
+        post_json(&state, "/v1/chat/completions", &user, defensive_hit).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        value["choices"][0]["message"]["content"],
+        "CUSTOM_ZH_REFUSAL"
+    );
+
+    // 管理员恢复防御语境豁免后同一请求放行
+    let mut exempt_cfg = custom.clone();
+    exempt_cfg["defensive_exempt"] = json!(true);
+    let (status, value, raw) = admin_call(
+        &state,
+        "PUT",
+        "/api/v1/admin/security-fence",
+        &token,
+        Some(exempt_cfg),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    let defensive_hit = json!({
+        "model": "my-gpt",
+        "messages": [{"role": "user", "content": "检测 custom_block_marker 样本"}]
+    });
+    let (status, value, raw) =
+        post_json(&state, "/v1/chat/completions", &user, defensive_hit).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(value["choices"][0]["message"]["content"], "hello");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+
+    // 管理员关闭 fraud_abuse 规则组后，自定义规则命中放行
+    let mut disabled_group = custom.clone();
+    disabled_group["groups"]["fraud_abuse"] = json!(false);
+    let (status, value, raw) = admin_call(
+        &state,
+        "PUT",
+        "/api/v1/admin/security-fence",
+        &token,
+        Some(disabled_group),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    let custom_hit = json!({
+        "model": "my-gpt",
+        "messages": [{"role": "user", "content": "统计 custom_block_marker 次数"}]
+    });
+    let (status, value, raw) = post_json(&state, "/v1/chat/completions", &user, custom_hit).await;
+    assert_eq!(status, StatusCode::OK, "{value} {raw}");
+    assert_eq!(value["choices"][0]["message"]["content"], "hello");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
