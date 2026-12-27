@@ -106,37 +106,22 @@ setting becomes the live source afterwards.
 
 Credential availability is the durable `enabled` switch on the credential row.
 Failure classification, failover, attempt budgets and capacity permits are
-per-request; classified failures feed bounded process-local cooldown state,
-with no persisted health table. The hold settings control request-scoped
-in-memory reservations (no database hold rows or background reclamation).
+per-request; there is no persisted or process-local cooldown/health table.
+Per-credential concurrency/RPM/TPM limits use bounded process-local windows.
+Hold settings control request-scoped in-memory reservations (no database hold
+rows or background reclamation).
 
-### Security fence (illegal content only, off by default)
+### Guardrail policies
 
-Administrators manage the complete public fence policy from the console
-**Security fence** page (`/console/security-fence`) or
-`GET/PUT /api/v1/admin/security-fence`. The policy contains:
-
-- `security_fence_enabled` — global master switch, **default `false`**;
-- three rule-group switches — `malware_creation`, `fraud_abuse`,
-  `prohibited_material` (default `true`);
-- `security_fence_defensive_exempt` — defensive/security-research context
-  exemption (default `true`);
-- `security_fence_rules` — editable rule list (`id`, `group`, `pattern`,
-  `enabled`), seeded with factory rules as data;
-- `security_fence_template_zh` / `security_fence_template_en` — editable refusal
-  templates.
-
-Writes validate rule IDs, regex patterns and template bounds, persist in
-settings and hot-reload the gateway snapshot; invalid configuration returns
-`400 invalid_security_fence_config` without changing the active policy. Group
-switches only take effect while the master switch is on. Every provider
-instance additionally accepts reserved `config.security_fence` (boolean,
-**default off**); a model is scanned only when at least one candidate instance
-explicitly opts in. Hits return a protocol-native refusal response (no hint
-text) without an upstream call or billing; invalid stored policy fails closed.
-Credentials, personal data and internal/confidential project handling are not
-part of the public fence; those are handled by provider-specific drivers (Pirten
-redaction). See [DRIVERS.md](DRIVERS.md) and the core `FENCE.md`.
+Guardrails are configured as reusable policies under
+`/api/v1/admin/guardrail-policies` and selected per provider instance with
+`guardrail_policy_ids`. There is no global switch or per-instance boolean.
+Built-in policies (`core-safety`, `strict-compliance`, `minor-protection`,
+`developer-assistant`, `monitor-only`) are seeded by migrate and are immutable;
+custom policies are validated against the pure-Rust guardrail engine. Legacy
+`security_fence*` settings and `config.security_fence` are retired and migrated
+to a `core-safety` binding where they were enabled. See
+[GUARDRAILS.md](GUARDRAILS.md).
 
 ### Provider egress proxy
 

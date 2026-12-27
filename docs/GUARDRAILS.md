@@ -44,8 +44,8 @@ for host-injected classifiers.
 
 For an inference request, the gateway resolves the policies selected by the
 provider instances reachable from the platform model and evaluates the request
-text at the `input` stage before an upstream call. A block returns a
-protocol-native refusal without charging the caller. Findings are logged as
+text at the `input` stage before an upstream call. An input block returns a
+protocol-native refusal without an upstream call or caller charge. Findings are logged as
 metadata (category, severity, action, rule id), never as evaluated text.
 Invalid stored policy fails closed. Non-streaming responses and buffered
 streaming responses are evaluated at the `output` stage before delivery; when
