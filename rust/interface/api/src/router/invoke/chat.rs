@@ -25,7 +25,7 @@ use crate::router::record::{
     UsageRecord, UsageSink, UsageStatus,
 };
 use hermes_core_drivers::wire::{StreamHandle, UnifiedRequest, UnifiedResponse, UsageSlot};
-use hermes_core_drivers::{DriverError, EgressOp, PreflightOutcome, Protocol};
+use hermes_core_drivers::{DriverError, EgressOp, Protocol};
 use hermes_core_routing::capacity::{CapacityPermit, ModelCapacityPermit};
 use hermes_core_routing::{LegHealth, RouteLeg};
 use hermes_router_platform::error::{self as openai};
@@ -387,12 +387,6 @@ impl ModelInvoker {
         // 可留悬挂的只有恢复/中断类异常 ⇒ 必须计数 + 留痕,否则「库坏了」被
         // 伪装成「上游抖了一下」(旧形态三处裸 `continue`,运维面零痕迹)。
         let mut skipped_missing_target = 0usize;
-        // PIRTEN_V2:驱动纯本地预检判定当前候选不适用（如会话未达上游门槛）。
-        // 不计尝试/不轮转计费/不写故障/不冷却，只换下一条候选。
-        let mut skipped_ineligible = 0usize;
-        // PIRTEN_V2:候选基于内容策略直接拒绝，同样无副作用换下家；全拒时保留
-        // 400 content_policy 语义，而不是 422 会话形态错误。
-        let mut skipped_refusal = 0usize;
         // CADMIUM_V1 R5(V144):候选队列 = 策略序 + **冷却让位**(见循环内)。
         // 让位的腿移到队尾而非剔除:下一条请求先试健康候选,而「全部在冷却」
         // 时第二轮照常轮到它 ⇒ fail-open,运维态不可能变成对用户的硬拒绝。
@@ -550,44 +544,6 @@ impl ModelInvoker {
                     // 落到耗尽终态(503 no_available_upstream / 客户端错如实)。
                     if attempts_consumed >= rematch_max {
                         break 'routes;
-                    }
-                    // PIRTEN_V2:容量闸/计费/出站前先做驱动纯本地预检。
-                    match driver.preflight(&attempt.credential, &physical, request, egress) {
-                        PreflightOutcome::Proceed => {}
-                        PreflightOutcome::SkipCandidate { code } => {
-                            skipped_ineligible += 1;
-                            tracing::debug!(
-                                physical_model_id = pm.id,
-                                channel_id = channel.id,
-                                reason = code,
-                                "driver preflight skipped candidate"
-                            );
-                            continue;
-                        }
-                        PreflightOutcome::RefuseCandidate { code } => {
-                            skipped_refusal += 1;
-                            tracing::debug!(
-                                physical_model_id = pm.id,
-                                channel_id = channel.id,
-                                reason = code,
-                                "driver preflight refused candidate"
-                            );
-                            continue;
-                        }
-                        PreflightOutcome::RejectClient {
-                            status,
-                            code,
-                            message,
-                        } => {
-                            let status = axum::http::StatusCode::from_u16(status)
-                                .unwrap_or(axum::http::StatusCode::BAD_REQUEST);
-                            return Err(GatewayError::new(
-                                status,
-                                openai::ApiError::new(message, openai::ERROR_TYPE_INVALID_REQUEST)
-                                    .with_code(code),
-                            )
-                            .with_no_rematch());
-                        }
                     }
                     let mut capacity_permit = match self.acquire_capacity(route.id, &attempt) {
                         Ok(permit) => permit,
@@ -1386,30 +1342,6 @@ impl ModelInvoker {
                         .await
                 } else if skipped_inactive > 0 {
                     self.err_model_inactive().await
-                } else if skipped_refusal > 0 {
-                    // 所有候选均基于安全/保密策略拒绝；与公共围栏的终止语义一致，
-                    // 但先由候选拒绝再换家，避免首个候选的策略误伤其它候选。
-                    GatewayError::new(
-                        axum::http::StatusCode::BAD_REQUEST,
-                        openai::ApiError::new(
-                            "The request was refused by the configured content policy.",
-                            openai::ERROR_TYPE_INVALID_REQUEST,
-                        )
-                        .with_code("content_policy_violation"),
-                    )
-                    .with_fault("invalidPayload")
-                } else if skipped_ineligible > 0 {
-                    // 请求本身合法但当前候选组合都不接受该会话形态（例如未达
-                    // Pirten 最低轮次/工具门槛）；422 表示语义不可处理，不伪装成故障。
-                    GatewayError::new(
-                        axum::http::StatusCode::UNPROCESSABLE_ENTITY,
-                        openai::ApiError::new(
-                            "No configured provider can accept this request in its current session state.",
-                            openai::ERROR_TYPE_INVALID_REQUEST,
-                        )
-                        .with_code("route_ineligible"),
-                    )
-                    .with_fault("invalidPayload")
                 } else {
                     // VELUM_V1 D4(VE-04):专属码而非共用 upstream_unavailable ——
                     // 这是**平台配置缺陷**(路由存在却无可用候选),与「上游坏了」
