@@ -325,6 +325,17 @@ pub async fn chat_completions(
             ))
         }
         InvokeOutcome::Stream(handle) => {
+            let handle = match crate::api::fence_response::guard_stream(
+                &app,
+                &body.model,
+                handle,
+                Protocol::OpenAiCompletions,
+            )
+            .await
+            {
+                Ok(handle) => handle,
+                Err(response) => return Ok(response),
+            };
             // 字节级透传驱动产出的 OpenAI 形态 SSE(计费 tee 已在 invoker 内绑定)
             // INDIUM_V1 D5(V214):Cache-Control 与 X-Accel-Buffering 由 `web.rs`
             // 的 security_headers 中间件**唯一**声明;`Connection: keep-alive` 是
@@ -1874,6 +1885,17 @@ pub async fn responses_endpoint(
             ))
         }
         InvokeOutcome::Stream(handle) => {
+            let handle = match crate::api::fence_response::guard_stream(
+                &app,
+                &model,
+                handle,
+                Protocol::OpenAiResponses,
+            )
+            .await
+            {
+                Ok(handle) => handle,
+                Err(response) => return Ok(response),
+            };
             // RHENIUM_V1 T1.1:入口方言直通 —— 上游字节原样转发,禁再翻译
             // (旧形态对原生 leg 也逐帧重编码,造成 id 伪造与假成功收尾)。
             if handle.passthrough == Some(Protocol::OpenAiResponses) {
@@ -2082,6 +2104,17 @@ pub async fn gemini_endpoint(
             ))
         }
         InvokeOutcome::Stream(handle) => {
+            let handle = match crate::api::fence_response::guard_stream(
+                &app,
+                &model,
+                handle,
+                Protocol::Gemini,
+            )
+            .await
+            {
+                Ok(handle) => handle,
+                Err(response) => return Ok(response),
+            };
             // RHENIUM_V1 T1.1:原生 Gemini leg 字节直通。旧形态把原生帧喂给
             // canonical 翻译器(只认 `choices`),每个内容帧都返回空 ⇒ 恒空流。
             if handle.passthrough == Some(Protocol::Gemini) {
@@ -2364,6 +2397,17 @@ pub async fn messages_endpoint(
             ))
         }
         Ok(InvokeOutcome::Stream(handle)) => {
+            let handle = match crate::api::fence_response::guard_stream(
+                &app,
+                &model,
+                handle,
+                Protocol::AnthropicMessages,
+            )
+            .await
+            {
+                Ok(handle) => handle,
+                Err(response) => return Ok(response),
+            };
             // RHENIUM_V1 T1.1:Anthropic 原生 leg 字节直通(上游 `message_stop`
             // 即终态)。旧形态逐帧重编码并额外追加非规范 `data: [DONE]`。
             if handle.passthrough == Some(Protocol::AnthropicMessages) {

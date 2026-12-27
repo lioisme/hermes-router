@@ -5,7 +5,8 @@
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use hermes_core_drivers::wire::UnifiedRequest;
+use futures::StreamExt;
+use hermes_core_drivers::wire::{StreamHandle, UnifiedRequest};
 use hermes_core_drivers::Protocol;
 use hermes_core_guardrail::{evaluate_policies, Action, CompiledPolicy, PolicySpec, Stage};
 use serde_json::json;
@@ -156,6 +157,92 @@ pub(crate) async fn output_gate(
         ));
     }
     None
+}
+
+/// 流式输出护栏：含输出策略时先缓冲上游流，评估通过再开始向下游转发；不向客户端泄漏半截内容。
+pub(crate) async fn guard_stream(
+    app: &BusinessState,
+    model: &str,
+    handle: StreamHandle,
+    ingress: Protocol,
+) -> Result<StreamHandle, Response> {
+    let rows = match crate::db::guardrail::selected_policies_for_model(&app.pool, model).await {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::error!(%error, model, "guardrail policy lookup failed; failing closed");
+            return Err(render(
+                ingress,
+                model,
+                true,
+                false,
+                "Response blocked by guardrail.",
+            ));
+        }
+    };
+    if rows.is_empty() {
+        return Ok(handle);
+    }
+    let mut compiled = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let spec: PolicySpec = match serde_json::from_str(&row.config_json) {
+            Ok(spec) => spec,
+            Err(_) => {
+                return Err(render(
+                    ingress,
+                    model,
+                    true,
+                    false,
+                    "Response blocked by guardrail.",
+                ))
+            }
+        };
+        match CompiledPolicy::compile(&spec) {
+            Ok(policy) => compiled.push(policy),
+            Err(_) => {
+                return Err(render(
+                    ingress,
+                    model,
+                    true,
+                    false,
+                    "Response blocked by guardrail.",
+                ))
+            }
+        }
+    }
+    let StreamHandle {
+        status,
+        body,
+        usage,
+        upstream_request_id,
+        first_content,
+        passthrough,
+    } = handle;
+    let mut body = body;
+    let mut items: Vec<Result<bytes::Bytes, hermes_core_drivers::wire::ApiError>> = Vec::new();
+    let mut text = String::new();
+    while let Some(item) = body.next().await {
+        if let Ok(bytes) = &item {
+            text.push_str(&String::from_utf8_lossy(bytes));
+        }
+        items.push(item);
+    }
+    if evaluate_policies(&compiled, &text, Stage::Output).action == Action::Block {
+        return Err(render(
+            ingress,
+            model,
+            true,
+            false,
+            "Response blocked by guardrail.",
+        ));
+    }
+    Ok(StreamHandle {
+        status,
+        body: Box::pin(futures::stream::iter(items)),
+        usage,
+        upstream_request_id,
+        first_content,
+        passthrough,
+    })
 }
 
 fn canonical_envelope(model: &str, text: &str) -> serde_json::Value {
