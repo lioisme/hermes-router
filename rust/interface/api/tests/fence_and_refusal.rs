@@ -48,6 +48,27 @@ async fn post_chat(state: &AppState, token: &str, text: &str) -> (StatusCode, Va
     .await
 }
 
+async fn post_chat_stream(state: &AppState, token: &str, text: &str) -> (StatusCode, String) {
+    let mut builder = Request::builder()
+        .method("POST")
+        .uri("/v1/chat/completions")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json");
+    let body = json!({
+        "model": "my-gpt",
+        "stream": true,
+        "messages": [{"role":"user","content":text}]
+    });
+    builder = builder.header("user-agent", "guardrail-test");
+    let response = build_app(state.clone())
+        .oneshot(builder.body(Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8_lossy(&bytes).to_string())
+}
+
 #[tokio::test]
 async fn builtin_policies_are_seeded_and_managed_by_admin() {
     let (pool, dir) = setup_db().await;
@@ -274,7 +295,7 @@ async fn output_stage_policy_blocks_non_streaming_response() {
                     "min_severity": "low",
                     "stages": ["output"],
                     "action": "block",
-                    "detector": {"kind": "words", "words": ["hello"]}
+                    "detector": {"kind": "words", "words": ["hello", "hi"]}
                 }]
             }
         })),
@@ -305,4 +326,9 @@ async fn output_stage_policy_blocks_non_streaming_response() {
         .unwrap_or_default();
     assert!(content.contains("blocked by guardrail"), "{body}");
     assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    let (status, raw) = post_chat_stream(&state, &user, "ordinary streaming question").await;
+    assert_eq!(status, StatusCode::OK, "{raw}");
+    assert!(raw.contains("blocked by guardrail"), "{raw}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 2);
 }

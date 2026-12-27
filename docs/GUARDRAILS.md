@@ -47,7 +47,11 @@ provider instances reachable from the platform model and evaluates the request
 text at the `input` stage before an upstream call. A block returns a
 protocol-native refusal without charging the caller. Findings are logged as
 metadata (category, severity, action, rule id), never as evaluated text.
-Invalid stored policy fails closed.
+Invalid stored policy fails closed. Non-streaming responses and buffered
+streaming responses are evaluated at the `output` stage before delivery; when
+output policies are selected, the upstream stream is buffered so no partial
+violating content reaches the caller. Tool-call arguments and tool results are
+included in the evaluated content.
 
 The current generation covers text/tool content; binary media payloads are not
 semantically inspected and are not represented as covered by rule detectors.
