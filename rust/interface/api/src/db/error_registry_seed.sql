@@ -13,6 +13,9 @@ VALUES
     ('upstream_stream_incomplete', NULL, NULL, 'upstream', NULL, 0, 0, 1, 'stream', 10, '2026-11-10T00:00:00Z'),
     ('invalid_credential_weight', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-12-21T00:00:00Z'),
     ('invalid_route_order', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-12-21T00:00:00Z'),
+    ('content_policy_violation', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'dynamic', 1, '2026-12-27T00:00:00Z'),
+    ('invalid_security_fence_config', 400, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-12-27T00:00:00Z'),
+    ('route_ineligible', 422, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'declared', 1, '2026-12-27T00:00:00Z'),
     ('provider_capacity_exhausted', 429, NULL, 'platform', NULL, 0, 1, 1, 'ctor', 1, '2026-11-09T00:00:00Z'),
     ('provider_credential_cooling', 429, NULL, 'platform', NULL, 0, 1, 1, 'ctor', 1, '2026-11-09T00:00:00Z'),
     ('analytics_disabled', 403, NULL, 'client,offer,routing,driver,upstream,platform', NULL, 1, 0, 1, 'ctor', 1, '2026-10-28T00:00:00Z'),
@@ -369,5 +372,5 @@ INSERT INTO _tmp_error_registry_guard (ok)
 -- 2026-12-13 promotion/session: gift/task/activity/code codes replace the retired
 -- reward item/gate/task/drop and redeem-admin codes ⇒ 298→294。
 -- 2026-12-14 T3(MIGRATION_LEDGER_V1): +marketing_ref_conflict(营销外键引用冲突;409)⇒ 294→295。
-SELECT (SELECT COUNT(*) FROM error_registry) = 297;
+SELECT (SELECT COUNT(*) FROM error_registry) = 300;
 DROP TABLE _tmp_error_registry_guard;
