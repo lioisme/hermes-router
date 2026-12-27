@@ -2018,6 +2018,7 @@ fn public_physical_with_uid(
         // DUBNIUM D4(令④):`id` 出参 = 专业 ID(`mdl_<uuidv7>`);int 行 id 退役于 DTO。
         "id": uid,
         "vendor_model_id": r.vendor_model_id,
+        "channel_id": r.channel_id,
         "config": r.config_json(), "is_active": r.is_active != 0,
         // NOVA_V1 D4:模型协议集 = 提供商有效集(运行时派生;调用期门禁为权威)
         "protocols": protocols,
