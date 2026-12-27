@@ -932,7 +932,6 @@ pub fn build_app(state: AppState) -> Router {
         .merge(api::ingress_lines::routes())
         // RADON_V1 D3/D5/D6/D7:平台实例/实例模型/实例凭证管理面(单一写入口)
         .merge(api::provider_instances::admin_routes())
-        .merge(api::security_fence::admin_routes())
         .merge(api::guardrail::admin_routes())
         .merge(api::provider_credentials::admin_routes())
         .merge(api::upstream_oauth::admin_routes())

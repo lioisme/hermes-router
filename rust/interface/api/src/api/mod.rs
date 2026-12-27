@@ -22,7 +22,6 @@ pub mod protocols;
 pub mod provider_credentials;
 pub mod provider_instances;
 pub mod reports;
-pub mod security_fence;
 pub mod upstream_oauth;
 // WO-162(令①③):奖励中心(任务/领取/额度卡;经济代付走 commerce 折让维度)
 pub mod promotion;

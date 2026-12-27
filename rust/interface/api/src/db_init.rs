@@ -277,6 +277,7 @@ pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Erro
     seal_legacy_proxy_urls(&mut tx, &master_secret).await?;
     rebuild_error_registry_tx(&mut tx).await?;
     seed_builtin_guardrail_policies(&mut tx).await?;
+    migrate_legacy_security_fence(&mut tx).await?;
     tx.commit().await?;
     conn.close().await?;
     info!(generation = SCHEMA_GENERATION, "database upgraded");
@@ -446,6 +447,35 @@ pub async fn migration_status(config: &Config) -> Result<String, sqlx::Error> {
 
 /// 代码派生种子(每启幂等重播;原 run_migrations 尾段原样迁移)。
 /// 安全围栏默认配置幂等补齐（只插入缺失键，不覆盖管理员已有配置）。
+/// 旧全局 Security fence 的实例布尔与规则迁移为实例绑定 core-safety 策略。
+async fn migrate_legacy_security_fence(
+    conn: &mut sqlx::SqliteConnection,
+) -> Result<(), sqlx::Error> {
+    let enabled: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM system_settings WHERE key = 'security_fence_enabled'",
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if enabled.as_deref() != Some("true") {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT OR IGNORE INTO provider_instance_guardrail_policies (provider_instance_id, policy_id) \
+         SELECT pi.id, gp.id FROM provider_instances pi \
+         JOIN guardrail_policies gp ON gp.policy_key = 'core-safety' \
+         WHERE json_valid(pi.config) AND COALESCE(json_extract(pi.config, '$.security_fence'), 0) = 1",
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE provider_instances SET config = json_remove(config, '$.security_fence') \
+         WHERE json_valid(config) AND json_extract(config, '$.security_fence') IS NOT NULL",
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// 内置护栏策略只由初始化/迁移写入（幂等，不覆盖管理员自定义副本）。
 async fn seed_builtin_guardrail_policies(
     conn: &mut sqlx::SqliteConnection,
