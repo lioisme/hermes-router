@@ -134,7 +134,7 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Payments | `/payment-drivers`, `/payment-providers` CRUD/reveal/probe, `/payment-orders` reconcile/settle-manual/cancel, `/payment-notify-attempts` |
 | Operations | `POST /backup`, `POST /restore`, `POST /rotate-secret` (initial admin), `GET /audit-events` |
 | Reserved names | `/reserved-groups`, `/reserved-names` |
-| Provider instances | `/provider-instances` and credential/OAuth administration; `GET /provider-drivers` returns the runtime driver catalog plus `unlinked_drivers` (instance rows whose driver is not linked in this binary); writes accept `config.proxy_url` (sealed, see CONFIGURATION), `config.security_fence` (boolean, default off; per-instance opt-in; see DRIVERS), `credential_policy` (`rotate` | `ordered` | `weighted`) and `GET /provider-instances/{id}/proxy-url/reveal` returns the plaintext with an audit event |
+| Provider instances | `/provider-instances` and credential/OAuth administration; `GET /provider-drivers` returns the runtime driver catalog plus `unlinked_drivers` (instance rows whose driver is not linked in this binary); writes accept `config.proxy_url` (sealed, see CONFIGURATION), `guardrail_policy_ids` (array of policy ids; see GUARDRAILS), `credential_policy` (`rotate` | `ordered` | `weighted`) and `GET /provider-instances/{id}/proxy-url/reveal` returns the plaintext with an audit event |
 | Guardrails | `/guardrail-policies` CRUD, duplicate; provider instances bind `guardrail_policy_ids` |
 | Announcements | `/announcements` CRUD |
 | List events | `GET /admin/events/{calls,wallet,credentials}` (SSE invalidation stream; `credentials` accepts `instance_uid`) |
@@ -215,8 +215,7 @@ rejects unknown instance ids.
 - **Request IDs**: every request gets an `x-request-id` response header; usage
   logs and admin decision views can be joined on it.
 - **Call state**: usage rows expose a four-state `phase`: `requesting`,
-  `queued`, `responding` or `completed`. `queued` appears only while the request
-  is actually waiting for capacity; `completed` replaces the former `null` phase,
+  `requesting`, `responding` or `completed`; there is no capacity wait queue,
   and `status` still distinguishes success from error.
 
 ## Common error codes

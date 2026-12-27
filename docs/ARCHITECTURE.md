@@ -143,8 +143,10 @@ memory only.
 - The driver registry is built once at boot from inventory registrations. The
   bundle crate only forces link-time visibility.
 - Credential enable/disable is durable configuration. Failure handling and
-  failover are per-request; classified failures feed bounded process-local
-  cooldown state, with no persisted health table.
+  failover are per-request only; no route/credential cooldown or health table
+  exists. Per-credential concurrency/RPM/TPM windows are process-local provider
+  scheduling state, and guardrail policies are compiled from database config
+  without background workers.
 - Logging uses `tracing` with optional JSON output and daily rolling files.
   `/metrics` exposes Prometheus text; loopback is allowed, remote access requires
   the configured bearer token.

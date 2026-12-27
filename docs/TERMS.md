@@ -67,7 +67,7 @@ not leak into user-facing text in a different form.
 | Identifier | Display term | Meaning |
 |---|---|---|
 | `routing_decision` | Routing decision | A recorded candidate list and selected route |
-| `inflight_state` | Call state | `requesting`, `queued`, `responding` or `completed`; `queued` only while waiting for capacity |
+| `inflight_state` | Call state | `requesting`, `responding` or `completed` |
 | `direction=called` | Call | A call made with the caller's own credential; no consumption or production leg |
 | `call_log` | Call log | One inference fact |
 | `call_match` | Match | The attribution of a call to a platform/upstream model |
@@ -117,9 +117,9 @@ present them as features:
 - Platform wallet, platform account, double-entry ledger, hold: only user
   wallets carry spendable balances; request-final wallet and statement rows are
   the single money source.
-- Quota window, per-minute rate limit settings. (A platform-model capacity
-  queue is live: it is the shared admission limit derived from instance and
-  credential concurrency, not a subscription-style model quota.)
+- Quota window and platform-model per-minute rate limits. Per-credential
+  concurrency/RPM/TPM limits belong to provider instances and are not platform
+  model quotas.
 - Routing group, user group multiplier.
 - Reward item, gate, drop and 礼品码 as domain objects: the live names are
   gift, task, activity and gift code（zh 显示名 = 兑换码）. “Redeem” survives

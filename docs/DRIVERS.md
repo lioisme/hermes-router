@@ -71,7 +71,6 @@ operations:
 | `credential_schema` | Fields that travel with each user credential |
 | `egress_proxy_allowed` | Whether a credential-level egress proxy may be used |
 | `user_agent_policy` | `Driver`, `Locked` or `Passthrough` (see User-Agent) |
-| `security_fence` (instance config) | Reserved boolean accepted for every driver. Default off; explicit `true` opts this provider instance into the gateway security fence (only when the global switch and rule groups are enabled in system settings) |
 | `transport` | Optional transport profile; `None` uses the shared clients. `custom_egress` marks self-managed transport (fingerprint TLS, local listener); it gates the driver-repo boundary check, not host behavior |
 | `client_envelope` / `response_envelope` | Envelope rewrites; `None` means none |
 
@@ -106,28 +105,13 @@ driver without a live catalog endpoint must declare `list_models=false` and
 return `catalog_unsupported`; it must not fake a static list. A driver that does
 not implement balance must declare `query_balance=false`.
 
-## Security fence
+## Guardrails
 
-The public fence is **off by default**, refuses **illegal/violating content
-only**, and never returns hints. All policy is administrator-managed from the
-console **Security fence** page (`/console/security-fence`) or
-`GET/PUT /api/v1/admin/security-fence`: master switch, three rule-group
-switches (`malware_creation`, `fraud_abuse`, `prohibited_material`),
-defensive-context exemption switch, editable rule list
-(`id`/`group`/`pattern`/`enabled`, factory rules seeded as data) and Chinese/
-English refusal templates. Changes are validated (regex compilation, unique
-IDs, size limits), persisted in settings and hot-reloaded. In addition, a
-provider instance must explicitly set reserved `config.security_fence = true`
-(default off in the provider form).
-
-Before any upstream attempt for a model whose candidate instances include an
-opted-in provider, the gateway compiles/uses the configured fence runtime over
-the request text (including tool results) using the selected groups. A hit
-returns a protocol-native refusal response (streaming or non-streaming) with no
-upstream call and no billing; corrupt stored policy fails closed. Credentials,
-personal data and internal/confidential project handling are not part of the
-public fence; provider drivers such as Pirten redact them before forwarding.
-See `hermes-core/docs/FENCE.md`.
+Drivers are stateless protocol/auth adapters and do not implement content
+policies. Gateway guardrails are reusable risk policies selected per provider
+instance; see [GUARDRAILS.md](GUARDRAILS.md). The legacy global security fence
+and the per-instance boolean are retired; existing opted-in instances migrate
+to the `core-safety` policy binding.
 
 ## Protocols
 
