@@ -60,6 +60,7 @@ hermes-core-ai-lexicon = { version = "0.1.0", path = "../hermes-core/rust/founda
 hermes-core-data = { version = "0.1.0", path = "../hermes-core/rust/foundation/data" }
 hermes-core-pricing = { version = "0.1.0", path = "../hermes-core/rust/foundation/pricing" }
 hermes-core-routing = { version = "0.1.0", path = "../hermes-core/rust/core/routing" }
+hermes-core-guardrail = { version = "0.1.0", path = "../hermes-core/rust/core/guardrail" }
 hermes-core-usage = { version = "0.1.0", path = "../hermes-core/rust/core/usage" }
 hermes-core-kit = { version = "0.1.0", path = "../hermes-core/rust/kit" }
 hermes-core-modelcatalog = { version = "0.1.0", path = "../hermes-core/rust/core/modelcatalog" }

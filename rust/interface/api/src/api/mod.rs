@@ -17,6 +17,7 @@ pub mod legal;
 pub mod params;
 pub mod platform;
 // RADON_V1 D3/D5/D7/D8：平台实例管理面 + 用户实例目录/凭证/指标
+pub mod guardrail;
 pub mod protocols;
 pub mod provider_credentials;
 pub mod provider_instances;

@@ -24,6 +24,7 @@ Internal task ledgers and audit artifacts are not part of the public tree.
 | [BILLING.md](BILLING.md) | Pricing arithmetic, wallet, request-final settlement, top-ups and statements |
 | [MARKETING.md](MARKETING.md) | Gifts, tasks, activities, gift codes, claims, fulfillment and quota cards |
 | [CREDENTIALS.md](CREDENTIALS.md) | Credential classes, encryption, lifecycle, permissions and redaction |
+| [GUARDRAILS.md](GUARDRAILS.md) | Guardrail risk categories, policies, built-in seeds and provider binding |
 | [OPERATIONS.md](OPERATIONS.md) | Deployment, migration, backup/restore, health, logs, metrics and performance |
 | [DATA.md](DATA.md) | Long-lived, count-archived and TTL-released data; archive files and retention keys |
 

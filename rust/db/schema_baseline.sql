@@ -1,4 +1,4 @@
--- Hermes Router schema baseline (generation 35).
+-- Hermes Router schema baseline (generation 39).
 -- Schema single source for brand-new installations; batch revisions edit
 -- this file directly (runtime migration system retired, UNQUADBIUM_V1 令③).
 -- Upgrading an existing database = one-time MANUAL migration, never auto:
@@ -196,7 +196,7 @@ CREATE TABLE "channel_credentials" (
     key_hint   TEXT NOT NULL DEFAULT '',
     is_active  INTEGER NOT NULL DEFAULT 1,
     created_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER))
-, kind TEXT NOT NULL DEFAULT 'apikey', oauth_provider_id TEXT, refresh_token_cipher BLOB, expires_at INTEGER, oauth_meta TEXT NOT NULL DEFAULT '{}', account_key TEXT NULL, priority INTEGER NOT NULL DEFAULT 0, weight INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0);
+, kind TEXT NOT NULL DEFAULT 'apikey', oauth_provider_id TEXT, refresh_token_cipher BLOB, expires_at INTEGER, oauth_meta TEXT NOT NULL DEFAULT '{}', account_key TEXT NULL, priority INTEGER NOT NULL DEFAULT 0, weight INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0, max_concurrency INTEGER NOT NULL DEFAULT 0 CHECK (max_concurrency >= 0), rpm INTEGER NOT NULL DEFAULT 0 CHECK (rpm >= 0), tpm INTEGER NOT NULL DEFAULT 0 CHECK (tpm >= 0));
 -- table channel_endpoints
 CREATE TABLE "channel_endpoints" (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2907,6 +2907,7 @@ CREATE TABLE gift_code_batches (
     quantity   INTEGER NOT NULL CHECK (quantity > 0),
     expires_at INTEGER,
     is_active  INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    deleted_at INTEGER,
     created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at INTEGER NOT NULL
 );
@@ -3542,3 +3543,22 @@ BEGIN
     SELECT RAISE(ABORT, 'provider_credentials.instance_id does not own the channel credential');
 END;
 COMMIT;
+
+-- table guardrail_policies（安全护栏策略：内置不可变，自定义可组合规则）
+CREATE TABLE guardrail_policies (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    policy_key  TEXT UNIQUE,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    builtin     INTEGER NOT NULL DEFAULT 0 CHECK (builtin IN (0, 1)),
+    config_json TEXT NOT NULL CHECK (json_valid(config_json)),
+    revision    INTEGER NOT NULL DEFAULT 1,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+-- table provider_instance_guardrail_policies（提供商实例选择的安全策略）
+CREATE TABLE provider_instance_guardrail_policies (
+    provider_instance_id INTEGER NOT NULL REFERENCES provider_instances(id) ON DELETE CASCADE,
+    policy_id            INTEGER NOT NULL REFERENCES guardrail_policies(id) ON DELETE RESTRICT,
+    PRIMARY KEY (provider_instance_id, policy_id)
+);

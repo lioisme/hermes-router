@@ -41,7 +41,8 @@ use crate::config::{Config, DbKind};
 /// v38(OGANESSON_V1 T4.1):实例出网代理迁加密列 —— `provider_instances`
 /// 增 `proxy_url_cipher`(AAD 绑定实例行 id)与 `proxy_url_hint`(脱敏回显);
 /// `migrate` 在 37→38 后把存量 `config.proxy_url` 密封并从 config 移除。
-pub const SCHEMA_GENERATION: i64 = 38;
+/// v39(2026-12-27):营销兑换码批次改归档软删,保留核销/发放/钱包历史。
+pub const SCHEMA_GENERATION: i64 = 39;
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
@@ -52,6 +53,7 @@ const UPGRADE_CHAIN: &[(i64, &str)] = &[
     (35, include_str!("db/upgrade_35_to_36.sql")),
     (36, include_str!("db/upgrade_36_to_37.sql")),
     (37, include_str!("db/upgrade_37_to_38.sql")),
+    (38, include_str!("db/upgrade_38_to_39.sql")),
 ];
 
 pub async fn init_pool(config: &Config) -> Result<SqlitePool, sqlx::Error> {
@@ -274,6 +276,7 @@ pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Erro
     apply_upgrade_steps(&mut tx, &steps).await?;
     seal_legacy_proxy_urls(&mut tx, &master_secret).await?;
     rebuild_error_registry_tx(&mut tx).await?;
+    seed_builtin_guardrail_policies(&mut tx).await?;
     tx.commit().await?;
     conn.close().await?;
     info!(generation = SCHEMA_GENERATION, "database upgraded");
@@ -443,6 +446,59 @@ pub async fn migration_status(config: &Config) -> Result<String, sqlx::Error> {
 
 /// 代码派生种子(每启幂等重播;原 run_migrations 尾段原样迁移)。
 /// 安全围栏默认配置幂等补齐（只插入缺失键，不覆盖管理员已有配置）。
+/// 内置护栏策略只由初始化/迁移写入（幂等，不覆盖管理员自定义副本）。
+async fn seed_builtin_guardrail_policies(
+    conn: &mut sqlx::SqliteConnection,
+) -> Result<(), sqlx::Error> {
+    let now = hermes_core_primitives::time::now_epoch();
+    let names = [
+        (
+            "core-safety",
+            "Core safety",
+            "Baseline harmful, illegal and agent-safety policy",
+        ),
+        (
+            "strict-compliance",
+            "Strict compliance",
+            "Strict block policy across all risk categories",
+        ),
+        (
+            "minor-protection",
+            "Minor protection",
+            "Child safety and minor protection policy",
+        ),
+        (
+            "developer-assistant",
+            "Developer assistant",
+            "Prompt injection, exfiltration, tool abuse and distillation guard",
+        ),
+        (
+            "monitor-only",
+            "Monitor only",
+            "Audit every selected category without blocking",
+        ),
+    ];
+    for (key, name, description) in names {
+        let Some(spec) = hermes_core_guardrail::builtin_policy_spec(key) else {
+            continue;
+        };
+        let json = serde_json::to_string(&spec).unwrap_or_else(|_| "{}".to_string());
+        sqlx::query(
+            "INSERT INTO guardrail_policies (policy_key, name, description, builtin, config_json, revision, created_at, updated_at) \
+             VALUES (?, ?, ?, 1, ?, 1, ?, ?) ON CONFLICT(policy_key) DO NOTHING",
+        )
+        .bind(key)
+        .bind(name)
+        .bind(description)
+        .bind(json)
+        .bind(now)
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
 async fn seed_security_fence_settings(
     conn: &mut sqlx::SqliteConnection,
 ) -> Result<(), sqlx::Error> {
@@ -495,6 +551,7 @@ async fn seed_security_fence_settings(
 
 async fn run_startup_seeds(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx::Error> {
     let conn = &mut *conn;
+    seed_builtin_guardrail_policies(conn).await?;
     // AURUM_V1 D7:内置保留名目录幂等重播(目录单源 account::reserved::BUILTIN_GROUPS,
     // 迁移 SQL 不复制名单;已删名重现,自定义名零感知)
     let (groups_created, names_added) =

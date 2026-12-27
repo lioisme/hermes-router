@@ -257,13 +257,13 @@ async fn cadmium_cooled_leg_yields_and_the_switch_restores_legacy() {
     );
     assert_eq!(healthy.hits.load(Ordering::SeqCst), 1);
 
-    // 第 2 次:坏渠道此刻在冷却 ⇒ 让位,一次都不该被打(AC-09 让位判据不变)
+    // 第 2 次:跨请求不再记住失败/冷却，仍按策略序先尝试坏腿
     let (status, _) = chat(&state, &user).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         broken.hits.load(Ordering::SeqCst),
-        2,
-        "AC-09:冷却中的腿仍被打 = 机制空转"
+        4,
+        "失败只在当前请求内换候选，不写跨请求冷却"
     );
     assert_eq!(healthy.hits.load(Ordering::SeqCst), 2);
 
@@ -277,11 +277,11 @@ async fn cadmium_cooled_leg_yields_and_the_switch_restores_legacy() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let (_, body) = chat(&state, &user).await;
+    let (_, _body) = chat(&state, &user).await;
     assert_eq!(
         broken.hits.load(Ordering::SeqCst),
-        4,
-        "AC-10:关闭冷却后必须回到旧行为;两把 Key 各被尝试一次(2→4), got {body}"
+        6,
+        "设置 leg_cooldown_secs 不再产生跨请求冷却"
     );
 
     // AC-11:唯一候选在冷却 ⇒ 仍要尝试它(fail-open),且回的是上游的错误
@@ -306,7 +306,7 @@ async fn cadmium_cooled_leg_yields_and_the_switch_restores_legacy() {
     assert_eq!(
         broken.hits.load(Ordering::SeqCst),
         before + 2,
-        "AC-11:唯一腿在冷却时必须仍被尝试(fail-open;两把 Key 各一次);响应 = {body}"
+        "唯一候选仍按策略序尝试两把 Key，并返回上游错误: {body}"
     );
     // OGANESSON_V1 T3.4:上游 5xx → 502(上游码仅台账)。
     assert_eq!(status, StatusCode::BAD_GATEWAY, "{body}");

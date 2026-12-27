@@ -47,6 +47,12 @@ pub struct ChannelCredentialRow {
     pub weight: i64,
     #[sqlx(default)]
     pub position: i64,
+    #[sqlx(default)]
+    pub max_concurrency: i64,
+    #[sqlx(default)]
+    pub rpm: i64,
+    #[sqlx(default)]
+    pub tpm: i64,
 }
 
 impl ChannelCredentialRow {
@@ -283,7 +289,10 @@ pub async fn update<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
          is_active = COALESCE(?, is_active), \
          priority = COALESCE(?, priority), \
          weight = COALESCE(?, weight), \
-         position = COALESCE(?, position) \
+         position = COALESCE(?, position), \
+         max_concurrency = COALESCE(?, max_concurrency), \
+         rpm = COALESCE(?, rpm), \
+         tpm = COALESCE(?, tpm) \
          WHERE id = ? AND channel_id = ? RETURNING *",
     )
     .bind(label)
@@ -293,6 +302,9 @@ pub async fn update<'e, E: sqlx::Executor<'e, Database = sqlx::Sqlite>>(
     .bind(scheduling.priority)
     .bind(scheduling.weight)
     .bind(scheduling.position)
+    .bind(scheduling.max_concurrency)
+    .bind(scheduling.rpm)
+    .bind(scheduling.tpm)
     .bind(id)
     .bind(channel_id)
     .fetch_optional(executor)
@@ -309,12 +321,18 @@ pub async fn set_scheduling(
         "UPDATE channel_credentials SET \
          priority = COALESCE(?, priority), \
          weight = COALESCE(?, weight), \
-         position = COALESCE(?, position) \
+         position = COALESCE(?, position), \
+         max_concurrency = COALESCE(?, max_concurrency), \
+         rpm = COALESCE(?, rpm), \
+         tpm = COALESCE(?, tpm) \
          WHERE id = ? RETURNING *",
     )
     .bind(scheduling.priority)
     .bind(scheduling.weight)
     .bind(scheduling.position)
+    .bind(scheduling.max_concurrency)
+    .bind(scheduling.rpm)
+    .bind(scheduling.tpm)
     .bind(id)
     .fetch_all(pool)
     .await?;
@@ -327,6 +345,9 @@ pub struct CredentialScheduling {
     pub priority: Option<i64>,
     pub weight: Option<i64>,
     pub position: Option<i64>,
+    pub max_concurrency: Option<i64>,
+    pub rpm: Option<i64>,
+    pub tpm: Option<i64>,
 }
 
 /// DUBNIUM_D8 域单源「占位落行 → 以行 id 为 AAD 重封」的写回步:
@@ -461,6 +482,9 @@ mod tests {
                 priority: Some(5),
                 weight: Some(3),
                 position: None,
+                max_concurrency: None,
+                rpm: None,
+                tpm: None,
             },
         )
         .await

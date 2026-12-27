@@ -309,6 +309,9 @@ async fn credential_scheduling_fields_roundtrip() {
             priority: Some(10),
             weight: Some(4),
             position: None,
+            max_concurrency: None,
+            rpm: None,
+            tpm: None,
         },
     )
     .await

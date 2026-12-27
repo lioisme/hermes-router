@@ -72,8 +72,10 @@ Rust binary** with the console embedded.
 - **Provider egress** — HTTP(S), SOCKS5/SOCKS5H or `vless://` (TCP destinations,
   RAW/TCP or WebSocket). REALITY needs `sni` and `pbk`; no `pqv`. Vision requires
   RAW/TCP with TLS 1.3 or REALITY. Proxy URLs are sealed; lists show a masked hint.
-- **Capacity** — a temporary busy marker, not a channel error-rate failure or a
-  channel-wide circuit break.
+- **Guardrail policies** — reusable risk-category policies with severity
+  levels, built-in policies and per-provider policy selection; input checks
+  before any upstream call. Requests route only by explicit platform-model
+  route order, with request-scoped failover.
 - **Request-scoped failover** — a failed attempt advances to the next candidate
   within the same request when the failure responsibility allows; classified
   failures feed bounded process-local cooldown state (cleared on restart and

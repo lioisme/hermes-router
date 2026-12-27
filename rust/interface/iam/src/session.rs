@@ -84,18 +84,31 @@ pub(crate) async fn list_sessions(
     let now = hermes_core_primitives::time::now_epoch();
     Ok(Json(json!({
         "object": "list",
-        "data": rows.iter().map(|row| json!({
-            "id": row.id,
-            "user_agent": row.user_agent,
-            "ip": row.ip,
-            "created_at": row.created_at,
-            "last_seen_at": row.last_seen_at,
-            "expires_at": row.expires_at,
-            "revoked_at": row.revoked_at,
-            "revoked_reason": row.revoked_reason,
-            "current": current.as_deref() == Some(row.id.as_str()),
-            "active": row.revoked_at.is_none() && row.expires_at > now,
-        })).collect::<Vec<_>>(),
+        "data": rows.iter().map(|row| {
+            let is_current = current.as_deref() == Some(row.id.as_str());
+            let status = if row.revoked_at.is_some() {
+                "revoked"
+            } else if row.expires_at <= now {
+                "expired"
+            } else if is_current {
+                "current"
+            } else {
+                "active"
+            };
+            json!({
+                "id": row.id,
+                "user_agent": row.user_agent,
+                "ip": row.ip,
+                "created_at": row.created_at,
+                "last_seen_at": row.last_seen_at,
+                "expires_at": row.expires_at,
+                "revoked_at": row.revoked_at,
+                "revoked_reason": row.revoked_reason,
+                "current": is_current,
+                "active": row.revoked_at.is_none() && row.expires_at > now,
+                "status": status,
+            })
+        }).collect::<Vec<_>>(),
         "total": rows.len(),
     })))
 }

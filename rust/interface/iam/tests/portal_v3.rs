@@ -1395,6 +1395,7 @@ async fn sessions_list_revoke_and_logout() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["total"], json!(1), "{body}");
     assert_eq!(body["data"][0]["current"], json!(true));
+    assert_eq!(body["data"][0]["status"], json!("current"));
     let sid = body["data"][0]["id"].as_str().unwrap().to_string();
 
     // Revoking the current session must block the token immediately

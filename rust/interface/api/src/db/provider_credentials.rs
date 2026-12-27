@@ -100,6 +100,12 @@ pub struct ProviderCredentialView {
     pub weight: i64,
     #[sqlx(default)]
     pub position: i64,
+    #[sqlx(default)]
+    pub max_concurrency: i64,
+    #[sqlx(default)]
+    pub rpm: i64,
+    #[sqlx(default)]
+    pub tpm: i64,
 }
 
 const VIEW_SELECT: &str =
@@ -108,7 +114,8 @@ const VIEW_SELECT: &str =
      pc.submitter_user_id, COALESCE(u.username, pc.submitter_user_id) AS submitter_username, \
      cc.label, pc.auth_method, pc.visibility, cc.account_key, cc.is_active, pc.validated_at, \
      cc.key_hint, cc.kind, cc.oauth_provider_id, cc.expires_at, pc.created_at, pc.updated_at, \
-     cc.priority, cc.weight, cc.position \
+     cc.priority, cc.weight, cc.position, \
+     cc.max_concurrency, cc.rpm, cc.tpm \
      FROM provider_credentials pc \
      JOIN provider_instances pi ON pi.id = pc.instance_id \
      JOIN channel_credentials cc ON cc.id = pc.channel_credential_id \

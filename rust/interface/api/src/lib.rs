@@ -436,9 +436,7 @@ impl AppState {
             },
             business: BusinessState {
                 gateway_settings: std::sync::Arc::clone(&gateway_settings),
-                fence_runtime: std::sync::Arc::new(
-                    crate::api::fence_response::FenceRuntimeCache::default(),
-                ),
+                fence_runtime: std::sync::Arc::new(crate::api::fence_response::FenceRuntimeCache),
                 public_config: std::sync::Arc::clone(&public_config),
                 oauth: std::sync::Arc::clone(&oauth),
                 pool,
@@ -935,6 +933,7 @@ pub fn build_app(state: AppState) -> Router {
         // RADON_V1 D3/D5/D6/D7:平台实例/实例模型/实例凭证管理面(单一写入口)
         .merge(api::provider_instances::admin_routes())
         .merge(api::security_fence::admin_routes())
+        .merge(api::guardrail::admin_routes())
         .merge(api::provider_credentials::admin_routes())
         .merge(api::upstream_oauth::admin_routes())
         // 令②(第一百一十九次):公告管理面(CRUD/发布/撤回/统计)

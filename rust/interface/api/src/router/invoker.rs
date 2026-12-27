@@ -64,11 +64,21 @@ pub(crate) struct Attempt {
     /// MENDELEVIUM_V1 D2(令⑧⑨):凭证提交者(生产腿收益归属)。
     /// `provider_credentials.submitter_user_id` 解析;匿名/平台直配腿 = None。
     pub(crate) owner_user_id: Option<String>,
+    /// 单凭证限额（0 = 不限）；由凭据行带入，只用于提供商内部准入。
+    pub(crate) credential_max_concurrency: u64,
+    pub(crate) credential_rpm: u64,
+    pub(crate) credential_tpm: u64,
 }
 
 /// 计费费率快照(APOGEE_V1 D3.1:`hermes_router_commerce::billing` 整数类型直通 ——
 /// 流式路径脱离虚拟模型行生命周期,按调用快照计价,后台改价
 /// 不影响在途请求结算口径;行读取 = `VirtualModelRow::billing_rates()`)。
+#[derive(Default)]
+pub(crate) struct CredentialWindowState {
+    pub(crate) rpm: std::collections::VecDeque<std::time::Instant>,
+    pub(crate) tokens: std::collections::VecDeque<(std::time::Instant, u64)>,
+}
+
 pub(crate) type BillingRates = hermes_router_commerce::billing::BillingRates;
 
 pub struct ModelInvoker {
@@ -86,6 +96,9 @@ pub struct ModelInvoker {
     /// Key 轮询游标(RECTIFY_V1 D3;YTTRIUM D1.7 收编):D-15 决策原语
     /// (`routing::planning::KeyRotation`),进程内每请求 +1(取模)。
     pub(crate) key_rotation: KeyRotation,
+    /// 单凭证 RPM/TPM 进程内滚动窗口（60s，惰性修剪；无后台任务）。
+    pub(crate) credential_windows:
+        parking_lot::Mutex<std::collections::HashMap<i64, CredentialWindowState>>,
     /// LUTETIUM_V2 D2:热快照(计划三轴/额度窗/settings;写后失效)。
     /// 权益解析在这里读一次,热路径零逐请求回源(整改 LU-14)。
     /// CADMIUM_V1 R5(V144):候选腿失败域记忆(进程内冷却;时长 = settings 键,
@@ -93,7 +106,6 @@ pub struct ModelInvoker {
     pub(crate) leg_health: LegHealth,
     /// 业主令（2026-12-11 第二批）：上游 `Capacity` 失败后的短 TTL 繁忙标记
     /// (physical_model_id → until epoch)。进程内、成功即清、不升级退役。
-    pub(crate) busy_models: parking_lot::Mutex<std::collections::HashMap<i64, i64>>,
     /// PRASEODYMIUM_V1 D1:least_inflight 在途计数(ADR-P7 进程内计数器)。
     pub(crate) inflight: Arc<InflightCounters>,
     /// PRASEODYMIUM_V1 D7:决策链写入口(ADR-P6;适配住组合根 decision::DbDecisionSink)。
@@ -354,8 +366,8 @@ impl ModelInvoker {
             metrics,
             channel_secret,
             key_rotation: KeyRotation::default(),
+            credential_windows: parking_lot::Mutex::new(std::collections::HashMap::new()),
             leg_health: LegHealth::default(),
-            busy_models: parking_lot::Mutex::new(std::collections::HashMap::new()),
             inflight: Arc::new(InflightCounters::default()),
             decisions,
             gateway_settings,
@@ -552,23 +564,6 @@ impl ModelInvoker {
     /// 人工解除渠道级瞬态熔断与错误率窗（仅内存，无持久化/后台）。
     pub fn reset_channel_health(&self, channel_id: i64) -> bool {
         self.leg_health.reset_channel(channel_id)
-    }
-
-    /// 当前仍处于短 TTL 繁忙的上游模型集合（顺带清理过期项）。
-    pub(crate) fn busy_models(&self, now: i64) -> std::collections::HashSet<i64> {
-        let mut busy = self.busy_models.lock();
-        busy.retain(|_, until| *until > now);
-        busy.keys().copied().collect()
-    }
-
-    pub(crate) fn mark_model_busy(&self, physical_model_id: i64, until_epoch: i64) {
-        self.busy_models
-            .lock()
-            .insert(physical_model_id, until_epoch);
-    }
-
-    pub(crate) fn clear_model_busy(&self, physical_model_id: i64) {
-        self.busy_models.lock().remove(&physical_model_id);
     }
 
     /// PRASEODYMIUM_V1 D5(AC-RG4)+ HYDRARGYUM_V1 D5:账号窗人工解除

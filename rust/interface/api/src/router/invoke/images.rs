@@ -189,13 +189,12 @@ impl ModelInvoker {
         let routes = route_rows?;
         let mut targets = target_rows?;
         let capacity_snapshot = self.gateway_settings.load_full();
-        let capacity_deadline = tokio::time::Instant::now()
-            + Duration::from_millis(capacity_snapshot.capacity_queue_wait_ms as u64);
+        let capacity_deadline = tokio::time::Instant::now();
         let model_permit = Some(
             match ModelCapacityPermit::acquire_observed(
                 self.inflight.clone(),
                 vm.id,
-                targets.capacity_limit()?,
+                0,
                 Duration::from_millis(capacity_snapshot.capacity_queue_wait_ms as u64),
                 capacity_snapshot.capacity_queue_max_waiters as usize,
                 capacity_generation,

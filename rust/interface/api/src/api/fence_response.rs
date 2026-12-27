@@ -1,92 +1,103 @@
-//! 安全围栏网关闸与四协议合成响应（FENCE_V1）。
+//! 安全护栏网关闸与四协议拒绝响应。
 //!
-//! 请求在任何上游调用前检查；命中直接返回协议原生模板响应（200），不进入
-//! 计费/上游尝试，不记录命中原文。拒绝与提示共用模板回复机制，文案由
-//! `hermes_core_drivers::fence` 决定。
+//! 策略按提供商实例选择：平台模型可达实例所绑定的策略在输入阶段取并集评估，
+//! 最严格动作生效；拒绝不调用上游，不记入计费。
 
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use hermes_core_drivers::fence::{self, FenceGroups, FencePolicy, FenceRuleSpec, FenceRuntime};
 use hermes_core_drivers::wire::UnifiedRequest;
 use hermes_core_drivers::Protocol;
-use serde_json::{json, Value};
+use hermes_core_guardrail::{evaluate_policies, Action, CompiledPolicy, PolicySpec, Stage};
+use serde_json::json;
 
 use crate::BusinessState;
+
 #[derive(Default)]
-pub struct FenceRuntimeCache {
-    inner: std::sync::RwLock<Option<CachedFenceRuntime>>,
-}
+pub struct FenceRuntimeCache;
 
-struct CachedFenceRuntime {
-    key: String,
-    runtime: Result<std::sync::Arc<FenceRuntime>, String>,
-}
-
-impl FenceRuntimeCache {
-    fn runtime_for(
-        &self,
-        snapshot: &hermes_router_platform::db::settings::GatewaySnapshot,
-    ) -> Result<std::sync::Arc<FenceRuntime>, String> {
-        let rules_raw = snapshot.security_fence_rules.trim();
-        let rules_json = if rules_raw.is_empty() {
-            serde_json::to_string(&fence::default_rules())
-                .map_err(|e| format!("default fence rules: {e}"))?
-        } else {
-            rules_raw.to_string()
+/// 请求输入阶段护栏。无实例选择策略时直接放行；策略无效或评估失败按拒绝处理。
+pub(crate) async fn gate(
+    app: &BusinessState,
+    model: &str,
+    unified: &UnifiedRequest,
+    streaming: bool,
+    ingress: Protocol,
+    gemini_json_array: bool,
+) -> Option<Response> {
+    let rows = match crate::db::guardrail::selected_policies_for_model(&app.pool, model).await {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::error!(%error, model, "guardrail policy lookup failed; failing closed");
+            return Some(render(
+                ingress,
+                model,
+                streaming,
+                gemini_json_array,
+                "Request blocked by guardrail.",
+            ));
+        }
+    };
+    if rows.is_empty() {
+        return None;
+    }
+    let mut compiled = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let spec: PolicySpec = match serde_json::from_str(&row.config_json) {
+            Ok(spec) => spec,
+            Err(_) => {
+                tracing::error!(
+                    policy_id = row.id,
+                    "stored guardrail policy JSON invalid; failing closed"
+                );
+                return Some(render(
+                    ingress,
+                    model,
+                    streaming,
+                    gemini_json_array,
+                    "Request blocked by guardrail.",
+                ));
+            }
         };
-        let template_zh = if snapshot.security_fence_template_zh.trim().is_empty() {
-            fence::DEFAULT_TEMPLATE_ZH.to_string()
-        } else {
-            snapshot.security_fence_template_zh.trim().to_string()
-        };
-        let template_en = if snapshot.security_fence_template_en.trim().is_empty() {
-            fence::DEFAULT_TEMPLATE_EN.to_string()
-        } else {
-            snapshot.security_fence_template_en.trim().to_string()
-        };
-        let key = format!(
-            "{}\u{1f}{}\u{1f}{}\u{1f}{}",
-            rules_json, template_zh, template_en, snapshot.security_fence_defensive_exempt
-        );
-        {
-            let guard = self
-                .inner
-                .read()
-                .unwrap_or_else(|poison| poison.into_inner());
-            if let Some(cached) = guard.as_ref() {
-                if cached.key == key {
-                    return cached.runtime.clone();
-                }
+        match CompiledPolicy::compile(&spec) {
+            Ok(policy) => compiled.push(policy),
+            Err(_) => {
+                tracing::error!(
+                    policy_id = row.id,
+                    "stored guardrail policy failed validation; failing closed"
+                );
+                return Some(render(
+                    ingress,
+                    model,
+                    streaming,
+                    gemini_json_array,
+                    "Request blocked by guardrail.",
+                ));
             }
         }
-        let runtime = serde_json::from_str::<Vec<FenceRuleSpec>>(&rules_json)
-            .map_err(|e| format!("fence rules JSON invalid: {e}"))
-            .and_then(|rules| {
-                FenceRuntime::compile(
-                    &rules,
-                    &template_zh,
-                    &template_en,
-                    snapshot.security_fence_defensive_exempt,
-                )
-                .map_err(|e| e.to_string())
-            })
-            .map(std::sync::Arc::new);
-        let mut guard = self
-            .inner
-            .write()
-            .unwrap_or_else(|poison| poison.into_inner());
-        *guard = Some(CachedFenceRuntime {
-            key,
-            runtime: runtime.clone(),
-        });
-        runtime
     }
+    let text = serde_json::to_string(unified).unwrap_or_default();
+    let evaluation = evaluate_policies(&compiled, &text, Stage::Input);
+    if evaluation.action == Action::Block {
+        tracing::warn!(
+            model,
+            policy_count = rows.len(),
+            findings = evaluation.findings.len(),
+            "guardrail blocked request before upstream"
+        );
+        return Some(render(
+            ingress,
+            model,
+            streaming,
+            gemini_json_array,
+            "Request blocked by guardrail policy.",
+        ));
+    }
+    None
 }
 
-/// 阈值常量：模板响应零用量，避免估算计费。
-fn canonical_envelope(model: &str, text: &str) -> Value {
+fn canonical_envelope(model: &str, text: &str) -> serde_json::Value {
     json!({
-        "id": "hermes-fence-gateway",
+        "id": "hermes-guardrail-gateway",
         "object": "chat.completion",
         "created": hermes_core_primitives::time::now_epoch() as i64,
         "model": model,
@@ -99,83 +110,6 @@ fn canonical_envelope(model: &str, text: &str) -> Value {
     })
 }
 
-/// 请求是否应按围栏拒绝并返回合成响应。
-///
-/// 默认关闭：全局 `security_fence_enabled=false` 时直接放行（不查库、不扫描）。
-/// 开启后按管理员勾选的三个违法违规规则组扫描；平台模型的候选 provider
-/// instance 必须显式设置 `config.security_fence=true`（缺省/`false` 不启用）。
-/// 查询失败时保守扫描（fail-closed）。模型不存在时由正常路由返回模型错误。
-pub(crate) async fn gate(
-    app: &BusinessState,
-    model: &str,
-    unified: &UnifiedRequest,
-    streaming: bool,
-    ingress: Protocol,
-    gemini_json_array: bool,
-) -> Option<Response> {
-    let snapshot = app.gateway_settings.load();
-    if !snapshot.security_fence_enabled {
-        return None;
-    }
-    let policy = FencePolicy::new(
-        true,
-        FenceGroups {
-            malware_creation: snapshot.security_fence_malware,
-            fraud_abuse: snapshot.security_fence_fraud_abuse,
-            prohibited_material: snapshot.security_fence_prohibited_material,
-        },
-    );
-    if !policy.is_active() {
-        return None;
-    }
-    let runtime = match app.fence_runtime.runtime_for(&snapshot) {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            tracing::error!(%error, model, "security fence runtime config invalid; refusing fail-closed");
-            let template = if snapshot.security_fence_template_zh.trim().is_empty() {
-                fence::DEFAULT_TEMPLATE_ZH
-            } else {
-                snapshot.security_fence_template_zh.trim()
-            };
-            return Some(render(
-                ingress,
-                model,
-                streaming,
-                gemini_json_array,
-                template,
-            ));
-        }
-    };
-    drop(snapshot);
-    let enabled = match crate::db::provider_instances::fence_enabled_for_model(&app.pool, model)
-        .await
-    {
-        Ok(enabled) => enabled,
-        Err(error) => {
-            tracing::warn!(%error, model, "security fence eligibility query failed; scanning fail-closed");
-            true
-        }
-    };
-    if !enabled {
-        return None;
-    }
-    let block = runtime.scan_request(unified, policy)?;
-    tracing::warn!(
-        group = block.group.as_str(),
-        rule_id = %block.rule_id,
-        model,
-        "security fence refused request before upstream"
-    );
-    Some(render(
-        ingress,
-        model,
-        streaming,
-        gemini_json_array,
-        &block.template,
-    ))
-}
-
-/// 按入口方言生成模板响应（非流式 JSON / 流式 SSE）。
 pub(crate) fn render(
     ingress: Protocol,
     model: &str,

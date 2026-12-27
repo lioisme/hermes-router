@@ -135,6 +135,7 @@ Admin routes are grouped by domain; every non-GET admin request is written to
 | Operations | `POST /backup`, `POST /restore`, `POST /rotate-secret` (initial admin), `GET /audit-events` |
 | Reserved names | `/reserved-groups`, `/reserved-names` |
 | Provider instances | `/provider-instances` and credential/OAuth administration; `GET /provider-drivers` returns the runtime driver catalog plus `unlinked_drivers` (instance rows whose driver is not linked in this binary); writes accept `config.proxy_url` (sealed, see CONFIGURATION), `config.security_fence` (boolean, default off; per-instance opt-in; see DRIVERS), `credential_policy` (`rotate` | `ordered` | `weighted`) and `GET /provider-instances/{id}/proxy-url/reveal` returns the plaintext with an audit event |
+| Guardrails | `/guardrail-policies` CRUD, duplicate; provider instances bind `guardrail_policy_ids` |
 | Announcements | `/announcements` CRUD |
 | List events | `GET /admin/events/{calls,wallet,credentials}` (SSE invalidation stream; `credentials` accepts `instance_uid`) |
 

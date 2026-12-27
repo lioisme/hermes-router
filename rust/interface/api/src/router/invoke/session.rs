@@ -27,7 +27,7 @@ use hermes_core_routing::planning::{
 };
 use hermes_core_routing::policy::{route_policy, PolicyCtx, RoutePolicyKind};
 use hermes_core_routing::resilience::{BackoffGrowth, ResilienceParams, RetryBudget};
-use hermes_core_routing::{demote_key_for, LegHealth, RouteLeg};
+use hermes_core_routing::RouteLeg;
 use hermes_router_platform::error::{
     self as openai, ApiError, ERROR_CODE_INVALID_PAYLOAD, ERROR_CODE_UNSUPPORTED_PARAMETER,
     ERROR_CODE_UPSTREAM_BILLING, ERROR_CODE_UPSTREAM_QUOTA,
@@ -240,109 +240,19 @@ impl ModelInvoker {
             .as_str()
             .to_string()
     }
-    /// 业主令（2026-12-11 第二批）：容量感知选路。
-    ///
-    /// 策略序仍由 `order_by_kind` 单源生成（旋转态语义不变）；本件把“已知繁忙”
-    /// 的腿移到队尾：路由/凭据健康、实例/凭据余量、private 可见性、上游容量繁忙
-    /// 标记。全部繁忙时 fail-open 回退策略序，由既有容量队列与重试环处理。
+    /// 平台模型只按显式关联的上游模型策略顺序派单，不感知容量/凭证/健康。
+    /// 繁忙在请求内尝试失败后由候选循环换下一候选；不做候选预排序或共享状态。
     pub(crate) fn order_routable_by_kind(
         &self,
         kind: &str,
         vm_id: i64,
         routes: &[RouteLeg],
-        targets: &route_targets::InvocationTargets,
-        caller: Option<&str>,
+        _targets: &route_targets::InvocationTargets,
+        _caller: Option<&str>,
     ) -> Vec<RouteLeg> {
-        let ordered = self.order_by_kind(kind, vm_id, routes);
-        let now = hermes_core_primitives::time::now_epoch();
-        let busy = self.busy_models(now);
-        let mut available = Vec::with_capacity(ordered.len());
-        let mut blocked = Vec::new();
-        for leg in ordered {
-            if Self::leg_has_capacity(&leg, targets, caller, &busy, now, &self.inflight.capacity) {
-                available.push(leg);
-            } else {
-                blocked.push(leg);
-            }
-        }
-        if available.is_empty() {
-            // 全部已知繁忙/冷却：不硬拒绝，按策略序放行并交给容量队列。
-            blocked
-        } else {
-            available.extend(blocked);
-            available
-        }
+        self.order_by_kind(kind, vm_id, routes)
     }
 
-    /// One candidate leg's known availability. Read-only: never consumes a
-    /// half-open probe (the candidate loop owns `LegHealth` transitions).
-    fn leg_has_capacity(
-        leg: &RouteLeg,
-        targets: &route_targets::InvocationTargets,
-        caller: Option<&str>,
-        busy_models: &std::collections::HashSet<i64>,
-        now: i64,
-        capacity: &hermes_core_routing::capacity::CapacityState,
-    ) -> bool {
-        if busy_models.contains(&leg.physical_model_id) {
-            return false;
-        }
-        let Some(pm) = targets.models.get(&leg.physical_model_id) else {
-            return false;
-        };
-        if pm.is_active == 0 || !targets.active_models.contains(&pm.id) {
-            return false;
-        }
-        if targets.blocked_models.contains(&pm.id) {
-            return false;
-        }
-        let Some(channel) = targets.channels.get(&pm.channel_id) else {
-            return false;
-        };
-        if !channel.is_active() || !targets.instances.contains_key(&channel.id) {
-            return false;
-        }
-        if targets.endpoints.get(&channel.id).is_some_and(|pool| {
-            !pool.is_empty() && pool.iter().all(|endpoint| !endpoint.is_active())
-        }) {
-            return false;
-        }
-        let all = targets
-            .credentials
-            .get(&channel.id)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let limits = targets
-            .capacity
-            .get(&channel.id)
-            .copied()
-            .unwrap_or_default();
-        // 容量计数与许可同键：`CapacityPermit`/`resolve_channel_attempts` 用
-        // `provider_instances.id`，候选排序必须同源（channel.id 与 instance.id
-        // 在删除重建/迁移后可能不相等）。
-        let instance_id = targets
-            .instances
-            .get(&channel.id)
-            .map_or(-channel.id, |instance| instance.id);
-        if all.is_empty() {
-            // Anonymous channel: only the instance slot applies.
-            return capacity.headroom(instance_id, &[], limits).instance_free;
-        }
-        // 与 `resolve_channel_attempts` 同判据：active/未过期/非 disabled/
-        // private 仅权利人；全冷却时 fail-open 交给既有让位逻辑。
-        let eligible = targets.eligible_credential_ids(channel.id, caller, now);
-        if eligible.is_empty() {
-            return false;
-        }
-        let live: Vec<i64> = eligible
-            .iter()
-            .copied()
-            .filter(|id| !targets.cooling_credentials.contains(id))
-            .collect();
-        let candidates = if live.is_empty() { eligible } else { live };
-        let headroom = capacity.headroom(instance_id, &candidates, limits);
-        headroom.instance_free && headroom.credential_free
-    }
     /// OGANESSON_V1 T3.1:按路由策略出候选序(两种策略的唯一消费点;`weighted` 吃
     /// 旋转态,`ordered` 不碰)。序生成唯一入口,四条调用链(chat/images/embeddings/media)共用。
     pub(crate) fn order_by_kind(
@@ -359,12 +269,13 @@ impl ModelInvoker {
         route_id: i64,
         attempt: &Attempt,
     ) -> Result<CapacityPermit, GatewayError> {
-        CapacityPermit::acquire(
+        let permit = CapacityPermit::acquire_with_credential_limit(
             self.inflight.clone(),
             route_id,
             attempt.instance_id,
             attempt.credential_id,
             attempt.capacity,
+            attempt.credential_max_concurrency,
         )
         .map_err(|rejection| match rejection {
             CapacityRejection::Cooling { retry_after_secs } => {
@@ -375,111 +286,77 @@ impl ModelInvoker {
             CapacityRejection::InstanceFull | CapacityRejection::CredentialFull => {
                 GatewayError::provider_capacity_exhausted()
             }
-        })
+        })?;
+        if let Some(id) = attempt.credential_id {
+            if !self.credential_window_ready(id, attempt.credential_rpm, attempt.credential_tpm) {
+                let mut permit = permit;
+                permit.finish(false);
+                return Err(GatewayError::provider_capacity_exhausted());
+            }
+        }
+        Ok(permit)
     }
-    pub(crate) fn finish_capacity(permit: &mut CapacityPermit, error: &GatewayError) {
-        let cool_down = error
-            .fault
-            .as_deref()
-            .and_then(fault_class_from_str)
-            .is_some_and(FailureClass::cool_down);
-        permit.finish(cool_down);
+
+    /// 原子检查并占用凭证的 60s RPM 窗口；TPM 只检查已有用量，实际用量在成功结算时记账。
+    pub(crate) fn credential_window_ready(&self, credential_id: i64, rpm: u64, tpm: u64) -> bool {
+        let now = std::time::Instant::now();
+        let cutoff = now.checked_sub(std::time::Duration::from_secs(60));
+        let mut windows = self.credential_windows.lock();
+        let state = windows.entry(credential_id).or_default();
+        state.rpm.retain(|at| cutoff.is_some_and(|c| *at > c));
+        state
+            .tokens
+            .retain(|(at, _)| cutoff.is_some_and(|c| *at > c));
+        if rpm > 0 && state.rpm.len() as u64 >= rpm {
+            return false;
+        }
+        if tpm > 0 && state.tokens.iter().map(|(_, n)| *n).sum::<u64>() >= tpm {
+            return false;
+        }
+        state.rpm.push_back(now);
+        true
     }
-    /// CADMIUM_V1 R5(V144):冷却过滤 + fail-open。
-    ///
-    /// 全在冷却时**原样返回**入参 —— 运维态不得变成对用户的硬拒绝;
-    /// 冷却时长为 0(关闭位)时同样原样返回,零额外开销。
+
+    pub(crate) fn note_credential_tokens(&self, credential_id: i64, tokens: u64) {
+        if tokens == 0 {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let mut windows = self.credential_windows.lock();
+        windows
+            .entry(credential_id)
+            .or_default()
+            .tokens
+            .push_back((now, tokens));
+    }
+    pub(crate) fn finish_capacity(permit: &mut CapacityPermit, _error: &GatewayError) {
+        // 容量/上游失败只在当前请求内换下一候选，不写跨请求冷却。
+        permit.finish(false);
+    }
+
+    /// 尝试序列只看当前请求的账号事实，不做跨请求健康/冷却预过滤。
     pub(crate) fn live_attempts(
         &self,
         attempts: Vec<Attempt>,
-        channel_id: i64,
-        cooldown_secs: i64,
-        rate: Option<&ResilienceParams>,
+        _channel_id: i64,
+        _cooldown_secs: i64,
+        _rate: Option<&ResilienceParams>,
     ) -> Vec<Attempt> {
-        // PRASEODYMIUM_V1 D5:账号窗过滤**先于**腿窗(资金语义 fail-closed,
-        // V-RG6 例外 —— 账号窗不在 fail-open 之列:撞已耗尽的账号只会再收一张
-        // 同款 429,让位是唯一正确动作)。窗口关闭 + 腿窗关闭位时零开销短路。
-        let (live_accounts, _blocked_accounts): (Vec<Attempt>, Vec<Attempt>) =
-            attempts.into_iter().partition(|a| {
-                a.account_key.as_deref().is_none_or(|k| {
-                    !self
-                        .leg_health
-                        .is_account_cooling(channel_id, Some(k.to_string()))
-                })
-            });
-        if live_accounts.is_empty() {
-            // 该渠道整账号域都在窗内 = 让位(非 fail-open:资金窗撞了也无益)
-            return Vec::new();
-        }
-        let attempts = live_accounts;
-        // PLATINUM_V2 D7 / AC-10:渠道级错误率窗 Open ⇒ 本渠道让位(与三态
-        // 熔断正交;窗口滑出即自动恢复)。全候选窗开仍由上层 fail-open 处理。
-        if let Some(p) = rate {
-            if p.error_rate_window_secs > 0
-                && self.leg_health.is_channel_error_rate_open(
-                    channel_id,
-                    p.error_rate_min_samples,
-                    p.error_rate_threshold_permille,
-                )
-            {
-                return Vec::new();
-            }
-        }
-        if cooldown_secs <= 0 {
-            return attempts;
-        }
-        let is_cooled = |a: &Attempt| {
-            let ch_open = self
-                .leg_health
-                .is_cooling(LegHealth::key(channel_id, None, None));
-            let ep_open = a.endpoint_id.is_some_and(|ep| {
-                self.leg_health
-                    .is_cooling(LegHealth::key(channel_id, Some(ep), None))
-            });
-            let cred_open = a.credential_id.is_some_and(|c| {
-                self.leg_health
-                    .is_cooling(LegHealth::key(channel_id, None, Some(c)))
-            });
-            ch_open || ep_open || cred_open
-        };
-        let (live, cooled): (Vec<Attempt>, Vec<Attempt>) =
-            attempts.into_iter().partition(|a| !is_cooled(a));
-        // fail-open(CADMIUM 在册立场):全冷却照常放行。
-        if live.is_empty() {
-            cooled
-        } else {
-            live
-        }
+        attempts
     }
-    /// 尝试成功 = 渠道/接入点熔断闭合 + 凭证/模型健康复位。
-    /// DB 写入走节流(稳态行零写);模型/凭证各归各域。
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record_leg_success(
         &self,
-        channel_id: i64,
-        physical_model_id: Option<i64>,
-        endpoint_id: Option<i64>,
-        credential_id: Option<i64>,
-        rate: Option<&ResilienceParams>,
+        _channel_id: i64,
+        _physical_model_id: Option<i64>,
+        _endpoint_id: Option<i64>,
+        _credential_id: Option<i64>,
+        _rate: Option<&ResilienceParams>,
     ) {
-        if let Some(pm) = physical_model_id {
-            self.clear_model_busy(pm);
-        }
-        if let Some(p) = rate {
-            self.leg_health
-                .note_channel_outcome(channel_id, true, p.error_rate_window_secs);
-        }
-        self.leg_health
-            .record_success(LegHealth::key(channel_id, None, None));
-        if let Some(ep) = endpoint_id {
-            self.leg_health
-                .record_success(LegHealth::key(channel_id, Some(ep), None));
-        }
-        if let Some(credential_id) = credential_id {
-            self.leg_health
-                .record_success(LegHealth::key(channel_id, None, Some(credential_id)));
-        }
+        // 路由不保留跨请求成功/失败记忆。
     }
+
     /// 失败责任分层(TELLURIUM_V1;业主令⑥):
     /// * `Credential`/`Billing`/`Quota` → 凭证健康(DB,按类落 disabled/cooling);
     /// * `ModelUnavailable` → 上游模型健康(DB,只冷该 physical model);
@@ -488,104 +365,19 @@ impl ModelInvoker {
     ///
     /// 参数方言分歧/客户端请求错误零健康写入(责任在用户/请求)。
     #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn maybe_demote_with_params(
         &self,
-        e: &GatewayError,
-        rt: &RoutingRuntime,
-        virtual_model_id: i64,
-        channel_id: i64,
-        physical_model_id: Option<i64>,
-        endpoint_id: Option<i64>,
-        credential_id: Option<i64>,
-        secs: i64,
+        _e: &GatewayError,
+        _rt: &RoutingRuntime,
+        _virtual_model_id: i64,
+        _channel_id: i64,
+        _physical_model_id: Option<i64>,
+        _endpoint_id: Option<i64>,
+        _credential_id: Option<i64>,
+        _secs: i64,
     ) {
-        let Some(class) = e.fault.as_deref().and_then(fault_class_from_str) else {
-            return;
-        };
-        // Billing 不在 cool_down 闭集,但必须落凭证/账号停用;其余按 cool_down。
-        if class != FailureClass::Billing && !FailureClass::cool_down(class) {
-            return;
-        }
-        // 容量饱和是模型级事实，不是渠道劣化：不喂渠道错误率窗，也不开渠道熔断，
-        // 避免一个模型的容量失败连坐同渠道其他模型。
-        if class != FailureClass::Capacity {
-            self.leg_health.note_channel_outcome(
-                channel_id,
-                false,
-                rt.params.error_rate_window_secs,
-            );
-        }
-        let now = hermes_core_primitives::time::now_epoch();
-        let mut params = rt.params;
-        params.cooldown_floor_secs = secs;
-        match class {
-            FailureClass::Credential | FailureClass::Billing | FailureClass::Quota => {
-                if let Some(credential_id) = credential_id {
-                    // 无持久健康表：凭证失败在当前进程内冷却，成功即闭合，重启即恢复。
-                    self.leg_health.demote_with(
-                        LegHealth::key(channel_id, None, Some(credential_id)),
-                        &params,
-                        secs,
-                        e.upstream_retry_after.map(u64::from),
-                    );
-                }
-            }
-            FailureClass::ModelUnavailable => {
-                if let Some(physical_model_id) = physical_model_id {
-                    match crate::db::virtual_model_route_health::route_id_for(
-                        &self.pool,
-                        virtual_model_id,
-                        physical_model_id,
-                    )
-                    .await
-                    {
-                        Ok(Some(route_id)) => {
-                            if let Err(error) =
-                                crate::db::virtual_model_route_health::record_failure(
-                                    &self.pool,
-                                    route_id,
-                                    e.upstream_retry_after,
-                                    now,
-                                    &params,
-                                )
-                                .await
-                            {
-                                tracing::warn!(
-                                    %error,
-                                    route_id,
-                                    "route health failure write failed"
-                                );
-                            }
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            tracing::warn!(%error, "route health lookup failed");
-                        }
-                    }
-                }
-            }
-            _ => {
-                // 上游宕机/传输/解析/信封:接入点或渠道层,与凭证/模型无关。
-                // 业主令（2026-12-11 第二批）：容量类失败额外写短 TTL 繁忙标记，
-                // 使后续请求直接避开该上游模型（不升级退役）。
-                if class == FailureClass::Capacity {
-                    if let Some(pm) = physical_model_id {
-                        let ttl = self.gateway_settings.load().capacity_busy_ttl_secs;
-                        if ttl > 0 {
-                            self.mark_model_busy(pm, now.saturating_add(ttl.min(300)));
-                        }
-                    }
-                } else {
-                    let key = demote_key_for(class, channel_id, endpoint_id, credential_id);
-                    self.leg_health.demote_with(
-                        key,
-                        &params,
-                        secs,
-                        e.upstream_retry_after.map(u64::from),
-                    );
-                }
-            }
-        }
+        // 失败只影响当前请求的候选循环，不写跨请求健康/冷却记忆。
     }
     /// PRASEODYMIUM_V1 D4(ADR-P5):同腿瞬态重试判据(三分共识的第三动作,
     /// 上游网关 `shouldRetryUpstreamError` 形态)。
@@ -697,6 +489,11 @@ impl ModelInvoker {
         client_ip: &str,
         live_trail: Vec<crate::router::inflight::MatchAttempt>,
     ) -> UsageRecord {
+        if let Some(id) = attempt.credential_id {
+            if attempt.credential_tpm > 0 {
+                self.note_credential_tokens(id, resp.total_tokens() as u64);
+            }
+        }
         let book = vm.price_book();
         let rates = vm.billing_rates();
         // WO-149 T4(业主令③):非流式下行 = 客户端实收信封(原生直传体优先,
@@ -1077,6 +874,10 @@ impl ModelInvoker {
                     credential,
                     account_key: key.and_then(|key| account_keys.get(&key.id).cloned()),
                     owner_user_id: key.and_then(|key| submitters.get(&key.id).cloned()),
+                    credential_max_concurrency: key
+                        .map_or(0, |key| key.max_concurrency.max(0) as u64),
+                    credential_rpm: key.map_or(0, |key| key.rpm.max(0) as u64),
+                    credential_tpm: key.map_or(0, |key| key.tpm.max(0) as u64),
                 });
             }
             return Ok(attempts);
@@ -1158,6 +959,15 @@ impl ModelInvoker {
                 owner_user_id: slot
                     .credential_pos
                     .and_then(|ki| submitters.get(&keys[ki].id).cloned()),
+                credential_max_concurrency: slot
+                    .credential_pos
+                    .map_or(0, |ki| keys[ki].max_concurrency.max(0) as u64),
+                credential_rpm: slot
+                    .credential_pos
+                    .map_or(0, |ki| keys[ki].rpm.max(0) as u64),
+                credential_tpm: slot
+                    .credential_pos
+                    .map_or(0, |ki| keys[ki].tpm.max(0) as u64),
             });
         }
         Ok(attempts)

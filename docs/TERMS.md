@@ -15,6 +15,7 @@ not leak into user-facing text in a different form.
 | `channel_credential` | Credential | An upstream key or OAuth material used by a provider |
 | `provider_instance` | Provider | The upstream service configured by an operator; the only user-facing identity |
 | `provider_credential` | Credential | A user-submitted upstream credential for a provider; same display term as `channel_credential` |
+| `guardrail_policy` | Guardrail policy | A reusable combination of risk rules selected by provider instances |
 | `virtual_model_route` | Route | A weighted link from a platform model to an upstream model |
 | `routing_policy` | Routing policy | The strategy used to choose a route |
 | `user` | User | A person or service account |

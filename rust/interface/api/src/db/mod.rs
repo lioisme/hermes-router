@@ -14,6 +14,7 @@ pub mod channel_credentials;
 pub mod channel_endpoints;
 pub mod channels;
 // RADON_V1 D3/D7:平台实例聚合根 + 用户凭证零密文侧表
+pub mod guardrail;
 pub mod provider_credential_health;
 pub mod provider_credentials;
 pub mod provider_instances;

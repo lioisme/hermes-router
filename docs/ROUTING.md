@@ -51,34 +51,15 @@ single decision is the core HTTP responsibility classifier:
 A generic upstream 4xx without a recognized client signal remains upstream
 responsibility and may rematch; it is never assumed to be the caller's fault.
 
-### Known capacity before ordering
+### No known-capacity preselection
 
-Before the policy order is applied, candidates are partitioned by known,
-process-local availability: instance and credential slots
-(`max_concurrency`, `max_concurrency_per_credential`), credential and route
-health, the private/public visibility for the caller, and a short TTL busy
-marker written after an upstream capacity failure. Known-available legs keep
-policy order and are tried first; known-busy legs move behind them. If every
-leg is known busy, ordering falls back to the policy order and the existing
-capacity queue decides whether to wait. Upstream capacity failures never retire
-a route association, and a route busy marker never becomes health state.
-
-Capacity identity is the provider-instance id, not the channel id: instance
-recreation or migration can leave the two id spaces different, and candidate
-headroom must read the same counter that admission writes. A capacity failure
-writes only the short TTL model/leg busy marker; it does not feed the channel
-error-rate window or demote the channel. The shared model
-queue limit only counts credentials every caller can use; `private` credentials
-add capacity at the instance/credential admission layer, not to the shared
-queue. Capacity failures are a model-level fact: they write the busy marker and
-the channel error-rate window, but never open a channel-wide circuit, so one
-saturated model does not take other models on the same channel down.
-
-The busy marker lifetime is its own setting (`capacity_busy_ttl_secs`, default
-30 s, `0` disables it). It is a local inference from an upstream capacity
-failure, not an upstream-reported busy/idle state. Chat, images, embeddings and
-media all use the same all-candidates-busy wait loop; the request remains
-`queued` only while it is actually waiting.
+Platform routing never pre-sorts candidates by capacity, credentials, health or
+a busy marker. Candidates are tried strictly in the platform model's explicit
+route policy order. A saturated provider or unavailable credential is a
+request-scoped attempt failure; the same request advances to the next
+candidate. If every candidate is unavailable, the request fails immediately
+with a capacity-exhausted error; it never waits in a model queue. There is no
+process-local route health, busy TTL or cooldown memory across requests.
 
 ## Endpoint and credential scheduling
 
@@ -102,13 +83,12 @@ credential rows is an anonymous channel: each endpoint is tried once.
 
 ## Credential and upstream failover
 
-There is no persisted credential or route health table. A failing attempt is
-classified in the current request and advances to the next candidate when
-responsibility allows; classified failures update the process-local runtime
-cooldown state, which is cleared on restart and resettable by an administrator.
-Administrators control durable availability with the `enabled` switch. Capacity
-and in-flight counters are bounded per-process transient permits, not
-historical routing memory.
+There is no persisted or process-local credential/route health cooldown state.
+A failing attempt is classified in the current request and advances to the next
+candidate when responsibility allows; success or failure is not remembered for
+later requests. Administrators control durable availability with the `enabled`
+switch. Per-credential concurrency/RPM/TPM counters are bounded process-local
+scheduling state and are not visible to platform models.
 
 ## Failover and retries
 
@@ -142,8 +122,9 @@ This is the primary tool for answering "why did this request go there?".
 ## What does not exist
 
 - No subscription plans or plan-level multipliers.
-- No cross-process or persistent concurrency reservation (capacity counters
-  are process-local, matching the one-process-per-database deployment).
+- No platform-model capacity queue, busy marker, route health preselection or
+  cross-request cooldown. Per-credential limits live inside the provider instance
+  and are process-local, matching the one-process-per-database deployment.
 - No user/route “group” entity. `reserved_groups` is a username reservation
   table, not a routing group.
 

@@ -338,36 +338,62 @@ pub async fn set_gift_enabled(
     Ok(())
 }
 
-pub async fn soft_delete_gift(pool: &SqlitePool, id: i64, now: i64) -> Result<(), RewardError> {
+/// Soft-delete a gift inside the caller's transaction.
+///
+/// A gift is a reusable template, not a ledger owner. Deleting it must never be
+/// blocked by live references: linked live activities are disabled and
+/// unlinked, linked batches are disabled (their codes stop redeeming), and the
+/// caller receives the newly-disabled batch ids so it can release escrow in the
+/// same transaction. Claims, issues, cards and wallet rows stay untouched.
+pub async fn soft_delete_gift_tx(
+    conn: &mut SqliteConnection,
+    id: i64,
+    now: i64,
+) -> Result<Vec<i64>, RewardError> {
     let n = sqlx::query(
-        "UPDATE gifts SET deleted_at = ?, is_enabled = 0, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+        "UPDATE gifts SET deleted_at = ?, is_enabled = 0, updated_at = ? \
+         WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(now)
     .bind(now)
     .bind(id)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?
     .rows_affected();
     if n == 0 {
         return Err(RewardError::NotFound);
     }
-    Ok(())
-}
-
-/// A gift referenced by a live activity or a code batch is not removable.
-pub async fn gift_in_use(pool: &SqlitePool, id: i64) -> Result<bool, RewardError> {
-    let used: i64 = sqlx::query_scalar(
-        "SELECT CASE WHEN EXISTS (SELECT 1 FROM activity_gifts ag \
-                                   JOIN activities a ON a.id = ag.activity_id \
-                                   WHERE ag.gift_id = ? AND a.deleted_at IS NULL) \
-                     OR EXISTS (SELECT 1 FROM gift_code_batch_gifts bgg WHERE bgg.gift_id = ?) \
-                THEN 1 ELSE 0 END",
+    let batch_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT b.id FROM gift_code_batch_gifts bg \
+         JOIN gift_code_batches b ON b.id = bg.batch_id \
+         WHERE bg.gift_id = ? AND b.deleted_at IS NULL AND b.is_active = 1 \
+         ORDER BY b.id",
     )
     .bind(id)
-    .bind(id)
-    .fetch_one(pool)
+    .fetch_all(&mut *conn)
     .await?;
-    Ok(used != 0)
+    sqlx::query(
+        "UPDATE activities SET is_enabled = 0, updated_at = ? \
+         WHERE deleted_at IS NULL AND id IN \
+           (SELECT activity_id FROM activity_gifts WHERE gift_id = ?)",
+    )
+    .bind(now)
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("DELETE FROM activity_gifts WHERE gift_id = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "UPDATE gift_code_batches SET is_active = 0 \
+         WHERE deleted_at IS NULL AND id IN \
+           (SELECT batch_id FROM gift_code_batch_gifts WHERE gift_id = ?)",
+    )
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(batch_ids)
 }
 
 pub async fn get_gift(pool: &SqlitePool, id: i64) -> Result<Option<GiftRow>, RewardError> {
@@ -545,30 +571,41 @@ pub async fn set_task_enabled(
     Ok(())
 }
 
-pub async fn soft_delete_task(pool: &SqlitePool, id: i64, now: i64) -> Result<(), RewardError> {
+/// Soft-delete a task inside the caller's transaction. Linked live activities
+/// are disabled and unlinked so the task can never be stuck in use; historical
+/// claims remain intact.
+pub async fn soft_delete_task_tx(
+    conn: &mut SqliteConnection,
+    id: i64,
+    now: i64,
+) -> Result<(), RewardError> {
     let n = sqlx::query(
-        "UPDATE tasks SET deleted_at = ?, is_enabled = 0, updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+        "UPDATE tasks SET deleted_at = ?, is_enabled = 0, updated_at = ? \
+         WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(now)
     .bind(now)
     .bind(id)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?
     .rows_affected();
     if n == 0 {
         return Err(RewardError::NotFound);
     }
-    Ok(())
-}
-
-pub async fn task_in_use(pool: &SqlitePool, id: i64) -> Result<bool, RewardError> {
-    let used: i64 = sqlx::query_scalar(
-        "SELECT CASE WHEN EXISTS (SELECT 1 FROM activity_tasks WHERE task_id = ?) THEN 1 ELSE 0 END",
+    sqlx::query(
+        "UPDATE activities SET is_enabled = 0, updated_at = ? \
+         WHERE deleted_at IS NULL AND id IN \
+           (SELECT activity_id FROM activity_tasks WHERE task_id = ?)",
     )
+    .bind(now)
     .bind(id)
-    .fetch_one(pool)
+    .execute(&mut *conn)
     .await?;
-    Ok(used != 0)
+    sqlx::query("DELETE FROM activity_tasks WHERE task_id = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 pub async fn get_task(pool: &SqlitePool, id: i64) -> Result<Option<TaskRow>, RewardError> {
@@ -1349,7 +1386,7 @@ pub async fn list_code_batches_admin(
     offset: i64,
 ) -> Result<(Vec<GiftCodeBatchRow>, i64), RewardError> {
     let like = q.map(|v| format!("%{}%", v.replace('%', "\\%").replace('_', "\\_")));
-    let mut clauses = vec!["1 = 1"];
+    let mut clauses = vec!["deleted_at IS NULL"];
     if is_active.is_some() {
         clauses.push("is_active = ?");
     }
@@ -1386,7 +1423,8 @@ pub async fn get_code_batch(
     pool: &SqlitePool,
     id: i64,
 ) -> Result<Option<GiftCodeBatchRow>, RewardError> {
-    let sql = format!("SELECT {BATCH_COLS} FROM gift_code_batches WHERE id = ?");
+    let sql =
+        format!("SELECT {BATCH_COLS} FROM gift_code_batches WHERE id = ? AND deleted_at IS NULL");
     Ok(sqlx::query_as::<_, GiftCodeBatchRow>(&sql)
         .bind(id)
         .fetch_optional(pool)
@@ -1398,12 +1436,14 @@ pub async fn set_code_batch_active(
     id: i64,
     active: bool,
 ) -> Result<(), RewardError> {
-    let n = sqlx::query("UPDATE gift_code_batches SET is_active = ? WHERE id = ?")
-        .bind(i64::from(active))
-        .bind(id)
-        .execute(pool)
-        .await?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE gift_code_batches SET is_active = ? WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(i64::from(active))
+    .bind(id)
+    .execute(pool)
+    .await?
+    .rows_affected();
     if n == 0 {
         return Err(RewardError::NotFound);
     }
@@ -1415,36 +1455,36 @@ pub async fn set_code_batch_active_tx(
     id: i64,
     active: bool,
 ) -> Result<(), RewardError> {
-    let n = sqlx::query("UPDATE gift_code_batches SET is_active = ? WHERE id = ?")
-        .bind(i64::from(active))
-        .bind(id)
-        .execute(&mut *conn)
-        .await?
-        .rows_affected();
+    let n = sqlx::query(
+        "UPDATE gift_code_batches SET is_active = ? WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(i64::from(active))
+    .bind(id)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     if n == 0 {
         return Err(RewardError::NotFound);
     }
     Ok(())
 }
 
-pub async fn delete_code_batch_tx(conn: &mut SqliteConnection, id: i64) -> Result<(), RewardError> {
-    let n = sqlx::query("DELETE FROM gift_code_batches WHERE id = ?")
-        .bind(id)
-        .execute(&mut *conn)
-        .await?
-        .rows_affected();
-    if n == 0 {
-        return Err(RewardError::NotFound);
-    }
-    Ok(())
-}
-
-pub async fn delete_code_batch(pool: &SqlitePool, id: i64) -> Result<(), RewardError> {
-    let n = sqlx::query("DELETE FROM gift_code_batches WHERE id = ?")
-        .bind(id)
-        .execute(pool)
-        .await?
-        .rows_affected();
+/// Archive a batch inside the caller's transaction. Codes, claims, issues and
+/// wallet anchors stay intact; only future redemptions stop.
+pub async fn delete_code_batch_tx(
+    conn: &mut SqliteConnection,
+    id: i64,
+    now: i64,
+) -> Result<(), RewardError> {
+    let n = sqlx::query(
+        "UPDATE gift_code_batches SET is_active = 0, deleted_at = ? \
+         WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(now)
+    .bind(id)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     if n == 0 {
         return Err(RewardError::NotFound);
     }
@@ -1515,7 +1555,7 @@ pub async fn redeem_code_tx(
         "SELECT c.id AS code_id, c.max_uses, c.expires_at AS code_expires, c.is_active AS code_active, \
                 b.id AS batch_id, b.is_active AS batch_active \
          FROM gift_codes c JOIN gift_code_batches b ON b.id = c.batch_id \
-         WHERE c.code_hash = ?",
+         WHERE c.code_hash = ? AND b.deleted_at IS NULL",
     )
     .bind(code_hash)
     .fetch_optional(&mut *conn)
@@ -1559,11 +1599,13 @@ pub async fn redeem_code_tx(
     }
     let mut gifts = Vec::with_capacity(gift_ids.len());
     for gift_id in &gift_ids {
-        gifts.push(
-            get_gift_tx(&mut *conn, *gift_id)
-                .await?
-                .ok_or(RewardError::NotFound)?,
-        );
+        let gift = get_gift_tx(&mut *conn, *gift_id)
+            .await?
+            .ok_or(RewardError::NotFound)?;
+        if gift.deleted_at.is_some() || gift.is_enabled == 0 {
+            return Err(RewardError::CodeInactive);
+        }
+        gifts.push(gift);
     }
     let claim_id: i64 = sqlx::query_scalar(
         "INSERT INTO gift_code_claims (code_id, user_id, redeemed_at) VALUES (?, ?, ?) RETURNING id",
@@ -1649,6 +1691,25 @@ pub async fn code_batch_unredeemed(pool: &SqlitePool, batch_id: i64) -> Result<i
     )
     .bind(batch_id)
     .fetch_one(pool)
+    .await?;
+    Ok(outstanding)
+}
+
+/// Same as `code_batch_unredeemed`, inside the caller's transaction.
+pub async fn code_batch_unredeemed_tx(
+    conn: &mut SqliteConnection,
+    batch_id: i64,
+) -> Result<i64, RewardError> {
+    let outstanding: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM((c.max_uses - \
+             (SELECT COUNT(*) FROM gift_code_claims cl WHERE cl.code_id = c.id)) * g.amount_micros), 0) \
+         FROM gift_codes c \
+         JOIN gift_code_batch_gifts bg ON bg.batch_id = c.batch_id \
+         JOIN gifts g ON g.id = bg.gift_id \
+         WHERE c.batch_id = ? AND c.is_active = 1 AND g.kind = 'balance' AND g.amount_micros IS NOT NULL",
+    )
+    .bind(batch_id)
+    .fetch_one(&mut *conn)
     .await?;
     Ok(outstanding)
 }

@@ -291,7 +291,7 @@ impl ModelInvoker {
             ModelCapacityPermit::acquire_observed(
                 self.inflight.clone(),
                 vm.id,
-                targets.capacity_limit()?,
+                0,
                 Duration::from_millis(capacity_snapshot.capacity_queue_wait_ms as u64),
                 capacity_snapshot.capacity_queue_max_waiters as usize,
                 self.inflight.capacity.generation(),
@@ -322,8 +322,7 @@ impl ModelInvoker {
         let mut pending: VecDeque<hermes_core_routing::RouteLeg> = ordered.into_iter().collect();
         let mut yielded: Vec<i64> = Vec::new();
         let mut attempts_consumed: i64 = 0;
-        let capacity_deadline = tokio::time::Instant::now()
-            + Duration::from_millis(capacity_snapshot.capacity_queue_wait_ms as u64);
+        let capacity_deadline = tokio::time::Instant::now();
         let mut capacity_changed = self.inflight.capacity.subscribe_availability();
         let mut capacity_waiter = None;
 

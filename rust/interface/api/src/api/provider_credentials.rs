@@ -136,28 +136,8 @@ fn credential_view_payload(
     health: &std::collections::HashMap<i64, crate::db::provider_credential_health::HealthSnapshot>,
 ) -> Value {
     let mut m = serde_json::to_value(v).expect("ProviderCredentialView 可序列化");
-    let capacity = configs
-        .get(&v.instance_id)
-        .and_then(|config| crate::router::capacity::capacity_limits(config).ok())
-        .map(|limits| {
-            app.invoker
-                .capacity_status(v.instance_id, Some(v.channel_credential_id), limits)
-        });
-    let h = health.get(&v.channel_credential_id);
+    let _ = (app, configs, health);
     if let Some(obj) = m.as_object_mut() {
-        obj.insert("capacity".into(), json!(capacity));
-        obj.insert(
-            "health".into(),
-            json!({
-                "state": h.map(|h| h.state.as_str()).unwrap_or("active"),
-                "reason": h.map(|h| h.reason.as_str()).unwrap_or(""),
-                "cooldown_until": h.and_then(|h| h.cooldown_until),
-                "failure_streak": h.map(|h| h.failure_streak).unwrap_or(0),
-                "cooldown_count": h.map(|h| h.cooldown_count).unwrap_or(0),
-                "open_count": h.map(|h| h.open_count).unwrap_or(0),
-                "last_success_at": h.and_then(|h| h.last_success_at),
-            }),
-        );
         obj.insert("id".into(), json!(v.credential_uid));
         obj.insert("instance_id".into(), json!(v.instance_uid));
         obj.remove("credential_uid");
@@ -1506,6 +1486,13 @@ struct AdminUpdateCredentialRequest {
     weight: Option<i64>,
     #[serde(default)]
     position: Option<i64>,
+    /// 单凭证限额：0 = 不限（并发 / 每分钟请求 / 每分钟 token）。
+    #[serde(default)]
+    max_concurrency: Option<i64>,
+    #[serde(default)]
+    rpm: Option<i64>,
+    #[serde(default)]
+    tpm: Option<i64>,
 }
 
 /// `POST /admin/provider-credentials/batch`(WO-118 令④):管理端凭证批量启停/删除
@@ -1637,8 +1624,21 @@ async fn admin_update_credential(
         return Err(GatewayError::bad_request("credential weight must be >= 0")
             .with_code("invalid_credential_weight"));
     }
-    let has_scheduling =
-        body.priority.is_some() || body.weight.is_some() || body.position.is_some();
+    if [body.max_concurrency, body.rpm, body.tpm]
+        .into_iter()
+        .flatten()
+        .any(|v| v < 0)
+    {
+        return Err(
+            GatewayError::bad_request("credential limits must be >= 0").with_code("invalid_config")
+        );
+    }
+    let has_scheduling = body.priority.is_some()
+        || body.weight.is_some()
+        || body.position.is_some()
+        || body.max_concurrency.is_some()
+        || body.rpm.is_some()
+        || body.tpm.is_some();
     if body.is_active.is_none()
         && label.is_none()
         && secret.is_none()
@@ -1730,6 +1730,9 @@ async fn admin_update_credential(
                 priority: body.priority,
                 weight: body.weight,
                 position: body.position,
+                max_concurrency: body.max_concurrency,
+                rpm: body.rpm,
+                tpm: body.tpm,
             },
         )
         .await?
@@ -1751,6 +1754,9 @@ async fn admin_update_credential(
                     "priority": updated.priority,
                     "weight": updated.weight,
                     "position": updated.position,
+                    "max_concurrency": updated.max_concurrency,
+                    "rpm": updated.rpm,
+                    "tpm": updated.tpm,
                 }
             })));
         }
@@ -1768,6 +1774,9 @@ async fn admin_update_credential(
             "priority": scheduling_result.as_ref().map(|c| c.priority).unwrap_or(resolved.priority),
             "weight": scheduling_result.as_ref().map(|c| c.weight).unwrap_or(resolved.weight),
             "position": scheduling_result.as_ref().map(|c| c.position).unwrap_or(resolved.position),
+            "max_concurrency": scheduling_result.as_ref().map(|c| c.max_concurrency).unwrap_or(0),
+            "rpm": scheduling_result.as_ref().map(|c| c.rpm).unwrap_or(0),
+            "tpm": scheduling_result.as_ref().map(|c| c.tpm).unwrap_or(0),
         }
     })))
 }

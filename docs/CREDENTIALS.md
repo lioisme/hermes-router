@@ -54,6 +54,16 @@ non-secret metadata.
 - The frontend uses a single secret-input component with a controlled reveal
   affordance; it does not copy secrets into local storage.
 
+## Per-credential limits
+
+Each credential owned by a provider instance may set `max_concurrency`, `rpm`
+and `tpm` (0 = unlimited). They are enforced inside the provider instance:
+concurrency uses a request-scoped permit released when the upstream response
+stream ends or the request is cancelled; RPM uses a 60-second sliding window;
+TPM counts actual usage reported by completed upstream calls in a 60-second
+window. Limits are scheduling details of the provider instance and are never
+exposed to platform models or used to reorder platform routes.
+
 ## Lifecycle
 
 Credentials have one durable switch: `is_active`. Disabling is immediate and

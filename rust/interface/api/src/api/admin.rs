@@ -930,6 +930,12 @@ struct CredentialRequest {
     weight: Option<i64>,
     #[serde(default)]
     position: Option<i64>,
+    #[serde(default)]
+    max_concurrency: Option<i64>,
+    #[serde(default)]
+    rpm: Option<i64>,
+    #[serde(default)]
+    tpm: Option<i64>,
 }
 
 fn valid_label(label: &str) -> bool {
@@ -944,10 +950,22 @@ fn credential_scheduling(
         return Err(GatewayError::bad_request("credential weight must be >= 0")
             .with_code("invalid_credential_weight"));
     }
+    if [body.max_concurrency, body.rpm, body.tpm]
+        .into_iter()
+        .flatten()
+        .any(|v| v < 0)
+    {
+        return Err(
+            GatewayError::bad_request("credential limits must be >= 0").with_code("invalid_config")
+        );
+    }
     Ok(db::channel_credentials::CredentialScheduling {
         priority: body.priority,
         weight: body.weight,
         position: body.position,
+        max_concurrency: body.max_concurrency,
+        rpm: body.rpm,
+        tpm: body.tpm,
     })
 }
 
@@ -1999,7 +2017,6 @@ fn public_physical_with_uid(
     json!({
         // DUBNIUM D4(令④):`id` 出参 = 专业 ID(`mdl_<uuidv7>`);int 行 id 退役于 DTO。
         "id": uid,
-        "channel_id": r.channel_id,
         "vendor_model_id": r.vendor_model_id,
         "config": r.config_json(), "is_active": r.is_active != 0,
         // NOVA_V1 D4:模型协议集 = 提供商有效集(运行时派生;调用期门禁为权威)
@@ -3429,9 +3446,7 @@ async fn get_virtual_model(
     let vm = virtual_models::find_by_id(&app.pool, id)
         .await?
         .ok_or_else(GatewayError::admin_not_found)?;
-    let mut model = public_virtual(&vm);
-    model["capacity_limit"] = json!(route_targets::model_capacity_limit(&app.pool, id).await?);
-    Ok(Json(json!({ "virtual_model": model })))
+    Ok(Json(json!({ "virtual_model": public_virtual(&vm) })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -3486,78 +3501,6 @@ async fn route_snapshot(
     })
 }
 
-/// Known route-leg availability for the admin surface: process-local instance
-/// headroom plus the short upstream-busy marker. It is a snapshot, never a probe.
-async fn route_capacity_payload(
-    pool: &sqlx::SqlitePool,
-    r: &route_targets::RouteTargetRow,
-    invoker: &crate::router::ModelInvoker,
-) -> Value {
-    let instance = crate::db::provider_instances::find_by_channel(pool, r.channel_id)
-        .await
-        .ok()
-        .flatten();
-    let limits = match instance.as_ref() {
-        Some(row) => {
-            let config: serde_json::Value =
-                serde_json::from_str(&row.config).unwrap_or(Value::Null);
-            crate::router::capacity::capacity_limits(&config).unwrap_or_default()
-        }
-        None => hermes_core_routing::capacity::CapacityLimits::default(),
-    };
-    // Capacity identity must match admission (`provider_instances.id`), not the
-    // channel id; the fallback mirrors `resolve_channel_attempts`.
-    let instance_id = instance.as_ref().map_or(-r.channel_id, |row| row.id);
-    let headroom = invoker.headroom(instance_id, &[], limits);
-    let now = hermes_core_primitives::time::now_epoch();
-    let busy = invoker.busy_models(now).contains(&r.physical_model_id);
-    let available =
-        !busy && r.pm_is_active != 0 && r.channel_is_active != 0 && headroom.instance_free;
-    json!({
-        "available": available,
-        "busy": busy,
-        "inflight": headroom.instance_inflight,
-        "limit": headroom.instance_limit,
-        "instance_free": headroom.instance_free,
-    })
-}
-
-/// 路由健康只读视图：复用同一进程内 LegHealth 快照（无持久健康表）。
-fn route_health_for_channel(
-    invoker: &crate::router::ModelInvoker,
-    channel_id: i64,
-) -> Option<crate::db::virtual_model_route_health::RouteHealthSnapshot> {
-    use crate::db::virtual_model_route_health::RouteHealthSnapshot;
-    let mut worst: Option<(u8, hermes_core_routing::LegHealthRow)> = None;
-    for leg in invoker.leg_health_snapshot() {
-        if leg.channel_id != channel_id {
-            continue;
-        }
-        let rank = match leg.state.as_str() {
-            "open" => 2,
-            "half_open" => 1,
-            _ => continue,
-        };
-        if worst
-            .as_ref()
-            .is_none_or(|(r, row)| rank > *r || (rank == *r && leg.streak > row.streak))
-        {
-            worst = Some((rank, leg));
-        }
-    }
-    worst.map(|(rank, leg)| RouteHealthSnapshot {
-        state: if rank == 2 { "open" } else { "cooling" }.to_string(),
-        reason: if rank == 2 { "cooldown" } else { "half_open" }.to_string(),
-        cooldown_until: (rank == 2).then_some(leg.until_epoch),
-        failure_streak: i64::from(leg.streak),
-        cooldown_count: 0,
-        open_count: 0,
-        last_success_at: None,
-        last_failure_at: None,
-        updated_at: hermes_core_primitives::time::now_epoch(),
-    })
-}
-
 /// ORION_V1 D5:路由 + 上游模型归属出参(渠道 id/slug、wire 锚;编辑态换绑 =
 /// 渠道锁定 + 渠道内重选)。APEX_V1 D11:写路径(create/update)
 /// 一律经 [`route_targets::get_route_with_target`] 取同形富化快照 ——
@@ -3568,8 +3511,7 @@ async fn public_route_target(
     r: &route_targets::RouteTargetRow,
     invoker: &crate::router::ModelInvoker,
 ) -> Value {
-    let health = route_health_for_channel(invoker, r.channel_id);
-    let capacity = route_capacity_payload(pool, r, invoker).await;
+    let _ = (pool, invoker);
     json!({
         "id": r.id,
         "virtual_model_id": r.virtual_model_id,
@@ -3589,16 +3531,6 @@ async fn public_route_target(
         // 随行自带 ⇒ 管理台可呈现「开着却不会被调用」,不再靠猜(不变量 V52)。
         "physical_model_is_active": r.pm_is_active != 0,
         "channel_is_active": r.channel_is_active != 0,
-        "capacity": capacity,
-        "health": {
-            "state": health.as_ref().map(|h| h.state.as_str()).unwrap_or("active"),
-            "reason": health.as_ref().map(|h| h.reason.as_str()).unwrap_or(""),
-            "cooldown_until": health.as_ref().and_then(|h| h.cooldown_until),
-            "failure_streak": health.as_ref().map(|h| h.failure_streak).unwrap_or(0),
-            "cooldown_count": health.as_ref().map(|h| h.cooldown_count).unwrap_or(0),
-            "open_count": health.as_ref().map(|h| h.open_count).unwrap_or(0),
-            "last_success_at": health.as_ref().and_then(|h| h.last_success_at),
-        },
     })
 }
 

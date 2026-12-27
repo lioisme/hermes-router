@@ -32,7 +32,9 @@ use hermes_router_platform::error::{
 };
 use sqlx::SqlitePool;
 
-use super::params::{parse_numeric_ids, validate_batch, BatchItem, BatchOp, BatchRequest};
+use super::params::{
+    batch_response, parse_numeric_ids, validate_batch, BatchItem, BatchOp, BatchRequest,
+};
 use hermes_router_reward::{
     ActivityRow, ActivityUpsert, CodeBatchUpsert, GiftRow, GiftUpsert, SealedGiftCode, TaskRow,
     TaskUpsert,
@@ -278,20 +280,6 @@ fn invalid_config_param(param: &str, message: &str) -> GatewayError {
     GatewayError::new(
         StatusCode::BAD_REQUEST,
         ApiError::new(message, ERROR_TYPE_INVALID_REQUEST).with_code("invalid_config"),
-    )
-}
-
-fn gift_in_use() -> GatewayError {
-    GatewayError::new(
-        StatusCode::CONFLICT,
-        ApiError::new("gift is in use", ERROR_TYPE_INVALID_REQUEST).with_code("gift_in_use"),
-    )
-}
-
-fn task_in_use() -> GatewayError {
-    GatewayError::new(
-        StatusCode::CONFLICT,
-        ApiError::new("task is in use", ERROR_TYPE_INVALID_REQUEST).with_code("task_in_use"),
     )
 }
 
@@ -1635,24 +1623,43 @@ async fn admin_update_gift(
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn delete_gift_with_cleanup(
+    app: &BusinessState,
+    id: i64,
+    now: i64,
+) -> Result<(), GatewayError> {
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let batches = hermes_router_reward::soft_delete_gift_tx(&mut tx, id, now)
+        .await
+        .promotion()?;
+    for batch_id in batches {
+        let outstanding = hermes_router_reward::code_batch_unredeemed_tx(&mut tx, batch_id)
+            .await
+            .promotion()?;
+        if outstanding > 0 {
+            hermes_router_commerce::redeem_escrow::release_escrow_tx(
+                &mut tx,
+                batch_id,
+                outstanding,
+                TimeStamp(now),
+            )
+            .await
+            .map_err(|error| {
+                tracing::error!(error = %error, batch_id, "gift code escrow release failed");
+                GatewayError::server()
+            })?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn admin_delete_gift(
     State(app): State<BusinessState>,
     _admin: AdminContext,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, GatewayError> {
-    if hermes_router_reward::gift_in_use(&app.pool, id)
-        .await
-        .promotion()?
-    {
-        return Err(gift_in_use());
-    }
-    hermes_router_reward::soft_delete_gift(
-        &app.pool,
-        id,
-        hermes_core_primitives::time::now_epoch(),
-    )
-    .await
-    .promotion()?;
+    delete_gift_with_cleanup(&app, id, hermes_core_primitives::time::now_epoch()).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1663,7 +1670,30 @@ async fn admin_batch_gifts(
 ) -> Result<Json<Value>, GatewayError> {
     let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let ids = parse_numeric_ids(ids)?;
-    Ok(batch_results!(&app.pool, ids, op, batch_one_gift))
+    if op != BatchOp::Delete {
+        return Ok(batch_results!(&app.pool, ids, op, batch_one_gift));
+    }
+    let now = hermes_core_primitives::time::now_epoch();
+    let mut results = Vec::with_capacity(ids.len());
+    for id in ids {
+        match delete_gift_with_cleanup(&app, id, now).await {
+            Ok(()) => results.push(BatchItem {
+                id: id.to_string(),
+                ok: true,
+                error: None,
+            }),
+            Err(error) => results.push(BatchItem {
+                id: id.to_string(),
+                ok: false,
+                error: error
+                    .error
+                    .code
+                    .clone()
+                    .or_else(|| Some("delete_failed".into())),
+            }),
+        }
+    }
+    Ok(batch_response(results))
 }
 
 async fn batch_one_gift(pool: &SqlitePool, id: i64, op: BatchOp) -> Result<(), String> {
@@ -1671,15 +1701,7 @@ async fn batch_one_gift(pool: &SqlitePool, id: i64, op: BatchOp) -> Result<(), S
     match op {
         BatchOp::Enable => hermes_router_reward::set_gift_enabled(pool, id, true, now).await,
         BatchOp::Disable => hermes_router_reward::set_gift_enabled(pool, id, false, now).await,
-        BatchOp::Delete => {
-            if hermes_router_reward::gift_in_use(pool, id)
-                .await
-                .map_err(|e| e.to_string())?
-            {
-                return Err("gift_in_use".into());
-            }
-            hermes_router_reward::soft_delete_gift(pool, id, now).await
-        }
+        BatchOp::Delete => return Err("gift delete requires cleanup path".into()),
     }
     .map_err(|e| e.to_string())
 }
@@ -1780,24 +1802,25 @@ async fn admin_update_task(
     Ok(Json(json!({ "ok": true })))
 }
 
+async fn delete_task_with_cleanup(
+    app: &BusinessState,
+    id: i64,
+    now: i64,
+) -> Result<(), GatewayError> {
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
+    hermes_router_reward::soft_delete_task_tx(&mut tx, id, now)
+        .await
+        .promotion()?;
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn admin_delete_task(
     State(app): State<BusinessState>,
     _admin: AdminContext,
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, GatewayError> {
-    if hermes_router_reward::task_in_use(&app.pool, id)
-        .await
-        .promotion()?
-    {
-        return Err(task_in_use());
-    }
-    hermes_router_reward::soft_delete_task(
-        &app.pool,
-        id,
-        hermes_core_primitives::time::now_epoch(),
-    )
-    .await
-    .promotion()?;
+    delete_task_with_cleanup(&app, id, hermes_core_primitives::time::now_epoch()).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1808,7 +1831,30 @@ async fn admin_batch_tasks(
 ) -> Result<Json<Value>, GatewayError> {
     let (ids, op) = validate_batch(&body, app.gateway_settings.load().batch_limit)?;
     let ids = parse_numeric_ids(ids)?;
-    Ok(batch_results!(&app.pool, ids, op, batch_one_task))
+    if op != BatchOp::Delete {
+        return Ok(batch_results!(&app.pool, ids, op, batch_one_task));
+    }
+    let now = hermes_core_primitives::time::now_epoch();
+    let mut results = Vec::with_capacity(ids.len());
+    for id in ids {
+        match delete_task_with_cleanup(&app, id, now).await {
+            Ok(()) => results.push(BatchItem {
+                id: id.to_string(),
+                ok: true,
+                error: None,
+            }),
+            Err(error) => results.push(BatchItem {
+                id: id.to_string(),
+                ok: false,
+                error: error
+                    .error
+                    .code
+                    .clone()
+                    .or_else(|| Some("delete_failed".into())),
+            }),
+        }
+    }
+    Ok(batch_response(results))
 }
 
 async fn batch_one_task(pool: &SqlitePool, id: i64, op: BatchOp) -> Result<(), String> {
@@ -1816,15 +1862,7 @@ async fn batch_one_task(pool: &SqlitePool, id: i64, op: BatchOp) -> Result<(), S
     match op {
         BatchOp::Enable => hermes_router_reward::set_task_enabled(pool, id, true, now).await,
         BatchOp::Disable => hermes_router_reward::set_task_enabled(pool, id, false, now).await,
-        BatchOp::Delete => {
-            if hermes_router_reward::task_in_use(pool, id)
-                .await
-                .map_err(|e| e.to_string())?
-            {
-                return Err("task_in_use".into());
-            }
-            hermes_router_reward::soft_delete_task(pool, id, now).await
-        }
+        BatchOp::Delete => return Err("task delete requires cleanup path".into()),
     }
     .map_err(|e| e.to_string())
 }
@@ -2425,14 +2463,14 @@ async fn admin_delete_code_batch(
         .await
         .promotion()?
         .ok_or_else(|| invalid_config("code batch not found"))?;
+    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     let outstanding = if batch.is_active != 0 {
-        hermes_router_reward::code_batch_unredeemed(&app.pool, id)
+        hermes_router_reward::code_batch_unredeemed_tx(&mut tx, id)
             .await
             .promotion()?
     } else {
         0
     };
-    let mut tx = app.pool.begin_with("BEGIN IMMEDIATE").await?;
     if outstanding > 0 {
         hermes_router_commerce::redeem_escrow::release_escrow_tx(
             &mut tx,
@@ -2446,7 +2484,7 @@ async fn admin_delete_code_batch(
             GatewayError::server()
         })?;
     }
-    hermes_router_reward::delete_code_batch_tx(&mut tx, id)
+    hermes_router_reward::delete_code_batch_tx(&mut tx, id, now)
         .await
         .promotion()?;
     tx.commit().await?;

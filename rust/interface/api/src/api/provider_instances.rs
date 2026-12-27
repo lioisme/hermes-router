@@ -549,14 +549,6 @@ fn endpoint_json(e: &crate::db::channel_endpoints::ChannelEndpointRow) -> Value 
     })
 }
 
-fn instance_capacity(
-    app: &BusinessState,
-    row: &provider_instances::ProviderInstanceRow,
-) -> Option<hermes_core_routing::capacity::ProviderCapacityStatus> {
-    let limits = crate::router::capacity::capacity_limits(&row.config_json()).ok()?;
-    Some(app.invoker.capacity_status(row.id, None, limits))
-}
-
 /// UNBIQUADIUM_V1 D5(WO-122 令④):实例生效官网(解析单源 = `resolve_driver_
 /// website`:实例 config.website > 驱动 manifest 内置)。凭证提交面「前往官网
 /// 创建凭证」一键跳转的数据源(管理/用户两面同源)。
@@ -606,7 +598,6 @@ fn instance_json(
             .or_else(|| endpoints.first())
             .and_then(|e| e["base_url"].as_str())
             .unwrap_or_default(),
-        "capacity": instance_capacity(app, row),
         "protocols": row.protocols_set(),
         "config": row.config_json(),
         // OGANESSON_V1 T4.1(F3):代理只回显脱敏 hint(scheme://host:port),
@@ -641,13 +632,20 @@ async fn instance_public(
         .iter()
         .map(endpoint_json)
         .collect();
-    Ok(instance_json(
+    let mut payload = instance_json(
         app,
         row,
         models.len() as i64,
         credentials.get(&row.id).copied().unwrap_or(0),
         endpoints,
-    ))
+    );
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "guardrail_policy_ids".into(),
+            serde_json::json!(crate::db::guardrail::instance_policy_ids(&app.pool, row.id).await?),
+        );
+    }
+    Ok(payload)
 }
 
 async fn list_instances(
@@ -836,6 +834,28 @@ struct CreateInstanceRequest {
     user_agent: Option<String>,
     #[serde(default)]
     credential_policy: Option<String>,
+    /// 安全护栏策略选择（null/缺省 = 不选策略；不是全局开关）。
+    #[serde(default)]
+    guardrail_policy_ids: Option<Vec<i64>>,
+}
+
+async fn set_guardrail_policies(
+    app: &BusinessState,
+    instance_id: i64,
+    ids: &[i64],
+) -> Result<(), GatewayError> {
+    for id in ids {
+        if crate::db::guardrail::get_policy(&app.pool, *id)
+            .await?
+            .is_none()
+        {
+            return Err(
+                GatewayError::bad_request("unknown guardrail policy").with_code("invalid_config")
+            );
+        }
+    }
+    crate::db::guardrail::set_instance_policies(&app.pool, instance_id, ids).await?;
+    Ok(())
 }
 
 async fn create_instance(
@@ -958,6 +978,9 @@ async fn create_instance(
     )
     .await?;
     let row = apply_proxy_update(&app, row, proxy).await?;
+    if let Some(ids) = body.guardrail_policy_ids.as_deref() {
+        set_guardrail_policies(&app, row.id, ids).await?;
+    }
     if seeded > 0 {
         tracing::info!(
             instance = row.id,
@@ -1068,6 +1091,8 @@ struct UpdateInstanceRequest {
     /// OGANESSON_V1 T3.5:凭证调度策略(`rotate` | `ordered` | `weighted`;None = 保留)
     #[serde(default)]
     credential_policy: Option<String>,
+    #[serde(default)]
+    guardrail_policy_ids: Option<Vec<i64>>,
 }
 
 async fn update_instance(
@@ -1191,6 +1216,9 @@ async fn update_instance(
         .await?
         .ok_or_else(instance_not_found)?;
     let row = apply_proxy_update(&app, row, proxy).await?;
+    if let Some(ids) = body.guardrail_policy_ids.as_deref() {
+        set_guardrail_policies(&app, row.id, ids).await?;
+    }
     let limits = crate::router::capacity::capacity_limits(&row.config_json())?;
     app.invoker.update_capacity_limits(row.id, limits);
     for model_id in db::route_targets::virtual_models_for_instance(&app.pool, row.id).await? {
@@ -2113,7 +2141,6 @@ fn user_instance_view(
         "display_name": row.display_name,
         "driver_name": row.driver_name,
         "icon_key": manifest.and_then(|m| m.icon_key),
-        "capacity": instance_capacity(app, row),
         "protocols": row.protocols_set(),
         "is_active": row.is_active(),
         "is_public": row.is_public(),

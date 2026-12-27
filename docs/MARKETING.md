@@ -37,9 +37,11 @@ or used to create a code batch.
 
 A gift also carries a generated `code` (`gift_<uuid>`), title, description,
 `is_enabled` and its model list. Editing a gift changes future issuance only;
-issued cards snapshot their token amount, expiry and model names. A gift
-referenced by a live activity or by any code batch cannot be deleted (409
-`gift_in_use`); deletion is a soft delete.
+issued cards snapshot their token amount, expiry and model names. Deleting a
+gift is always allowed: in one transaction the gift is soft-deleted, linked
+activities are disabled and unlinked, and linked code batches are disabled;
+claims, gift issues, quota cards and wallet history are preserved. There is no
+reference deadlock or `gift_in_use` block.
 
 ## Tasks (conditions)
 
@@ -122,7 +124,7 @@ reconcilable.
 | Active | A batch can be deactivated and reactivated; an inactive code or batch returns 409 `redeem_inactive` |
 | Reveal | `GET /admin/marketing/code-items/{id}/reveal` decrypts one code, is audited and is `no-store` |
 | Escrow | Balance gifts freeze `Σ(amount_micros) × quantity` at batch creation; tokens gifts have no escrow |
-| Delete | Deletes the batch; codes, claims and their gift issues cascade |
+| Delete | Archives the batch (disables it and releases escrow); codes, claims and gift issues are preserved |
 
 Deactivating or deleting a balance batch releases the outstanding unredeemed
 escrow; reactivating freezes it again. Outstanding escrow is recomputed from

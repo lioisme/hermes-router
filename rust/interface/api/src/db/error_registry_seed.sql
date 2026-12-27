@@ -299,8 +299,6 @@ VALUES
     ('reward_activity_not_started', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('reward_activity_ended', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('reward_task_not_met', 422, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
-    ('gift_in_use', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
-    ('task_in_use', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-13T00:00:00Z'),
     ('reward_total_limit_reached', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-08T00:00:00Z'),
     ('reward_per_user_limit_reached', 409, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-08T00:00:00Z'),
     ('legal_not_enabled', 404, NULL, 'platform', NULL, 0, 0, 1, 'ctor', 1, '2026-12-01T00:00:00Z'),
@@ -371,5 +369,6 @@ INSERT INTO _tmp_error_registry_guard (ok)
 -- 2026-12-13 promotion/session: gift/task/activity/code codes replace the retired
 -- reward item/gate/task/drop and redeem-admin codes ⇒ 298→294。
 -- 2026-12-14 T3(MIGRATION_LEDGER_V1): +marketing_ref_conflict(营销外键引用冲突;409)⇒ 294→295。
-SELECT (SELECT COUNT(*) FROM error_registry) = 299;
+-- 2026-12-27: -gift_in_use / -task_in_use（礼品/任务删除改为解除引用事务处理）⇒ 299→297。
+SELECT (SELECT COUNT(*) FROM error_registry) = 297;
 DROP TABLE _tmp_error_registry_guard;

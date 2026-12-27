@@ -218,13 +218,16 @@ async fn instance_policy_and_credential_scheduling_roundtrip() {
     assert_eq!(row["priority"], 0);
     assert_eq!(row["weight"], 1);
     assert_eq!(row["position"], 0);
+    assert_eq!(row["max_concurrency"], 0);
+    assert_eq!(row["rpm"], 0);
+    assert_eq!(row["tpm"], 0);
 
     let (status, body) = call(
         &state,
         "PATCH",
         &format!("/api/v1/admin/provider-credentials/{cred_uid}"),
         &token,
-        Some(json!({ "priority": 5, "weight": 7, "position": 2 })),
+        Some(json!({ "priority": 5, "weight": 7, "position": 2, "max_concurrency": 4, "rpm": 10, "tpm": 1000 })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -234,6 +237,9 @@ async fn instance_policy_and_credential_scheduling_roundtrip() {
     assert_eq!(c["priority"], 5);
     assert_eq!(c["weight"], 7);
     assert_eq!(c["position"], 2);
+    assert_eq!(c["max_concurrency"], 4);
+    assert_eq!(c["rpm"], 10);
+    assert_eq!(c["tpm"], 1000);
 
     // 列表回读三字段持久化
     let (status, body) = call(
@@ -253,6 +259,20 @@ async fn instance_policy_and_credential_scheduling_roundtrip() {
     assert_eq!(row["priority"], 5);
     assert_eq!(row["weight"], 7);
     assert_eq!(row["position"], 2);
+    assert_eq!(row["max_concurrency"], 4);
+    assert_eq!(row["rpm"], 10);
+    assert_eq!(row["tpm"], 1000);
+
+    let (status, body) = call(
+        &state,
+        "PATCH",
+        &format!("/api/v1/admin/provider-credentials/{cred_uid}"),
+        &token,
+        Some(json!({ "max_concurrency": -1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "invalid_config");
 
     // 负权重:显式 400 invalid_credential_weight(不写库)
     let (status, body) = call(

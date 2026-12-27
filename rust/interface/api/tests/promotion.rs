@@ -685,8 +685,36 @@ async fn activity_issues_every_linked_gift_in_one_claim() {
         None,
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["error"]["code"], json!("gift_in_use"), "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, list) = call(
+        &state,
+        "GET",
+        "/api/v1/admin/marketing/activities?page=1&page_size=20",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let row = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == json!(activity))
+        .expect("activity listed");
+    assert_eq!(row["is_enabled"], json!(false), "{list}");
+    assert_eq!(row["gift_ids"], json!([tokens]), "{list}");
+
+    let (status, issues) = call(
+        &state,
+        "GET",
+        "/api/v1/rewards/issues?page=1&page_size=20",
+        Some(&alice),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{issues}");
+    assert_eq!(issues["data"].as_array().unwrap().len(), 2, "{issues}");
 }
 
 #[tokio::test]
@@ -739,4 +767,188 @@ async fn code_batch_issues_every_linked_gift_and_sums_escrow() {
     let (status, wallet) = call(&state, "GET", "/api/v1/wallet", Some(&alice), None).await;
     assert_eq!(status, StatusCode::OK, "{wallet}");
     assert_eq!(wallet["balance"], json!(2.0), "{wallet}");
+}
+
+#[tokio::test]
+async fn deleting_gift_disables_batch_without_erasing_history() {
+    let (state, pool, _dir) = setup().await;
+    let (admin, alice, _bob) = admin_and_users(&state, &pool).await;
+    let gift = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"cash","amount_micros":1_000_000,"valid_days":0}),
+    )
+    .await;
+    let (status, batch) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/marketing/codes",
+        Some(&admin),
+        Some(json!({"gift_ids":[gift], "title":"batch", "quantity":2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{batch}");
+    let batch_id = batch["id"].as_i64().unwrap();
+    let first = batch["codes"][0].as_str().unwrap().to_string();
+    let second = batch["codes"][1].as_str().unwrap().to_string();
+
+    let (status, body) = call(
+        &state,
+        "POST",
+        "/api/v1/rewards/codes/redeem",
+        Some(&alice),
+        Some(json!({"code": first})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = call(
+        &state,
+        "DELETE",
+        &format!("/api/v1/admin/marketing/gifts/{gift}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (deleted_at, active): (Option<i64>, i64) = sqlx::query_as(
+        "SELECT g.deleted_at, b.is_active FROM gifts g, gift_code_batches b WHERE g.id = ? AND b.id = ?",
+    )
+    .bind(gift)
+    .bind(batch_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(deleted_at.is_some());
+    assert_eq!(active, 0);
+
+    let (status, body) = call(
+        &state,
+        "POST",
+        "/api/v1/rewards/codes/redeem",
+        Some(&alice),
+        Some(json!({"code": second})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], json!("redeem_inactive"), "{body}");
+
+    let issues: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM gift_issues WHERE user_id = ?")
+        .bind(
+            sqlx::query_scalar::<_, String>("SELECT id FROM users WHERE username = 'promo-alice'")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(issues, 1);
+}
+
+#[tokio::test]
+async fn deleting_code_batch_archives_it_and_keeps_claims_and_issues() {
+    let (state, pool, _dir) = setup().await;
+    let (admin, alice, _bob) = admin_and_users(&state, &pool).await;
+    let gift = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"cash","amount_micros":1_000_000,"valid_days":0}),
+    )
+    .await;
+    let (status, batch) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/marketing/codes",
+        Some(&admin),
+        Some(json!({"gift_ids":[gift], "title":"batch", "quantity":2})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{batch}");
+    let batch_id = batch["id"].as_i64().unwrap();
+    let first = batch["codes"][0].as_str().unwrap().to_string();
+    let (status, body) = call(
+        &state,
+        "POST",
+        "/api/v1/rewards/codes/redeem",
+        Some(&alice),
+        Some(json!({"code": first})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = call(
+        &state,
+        "DELETE",
+        &format!("/api/v1/admin/marketing/codes/{batch_id}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, list) = call(
+        &state,
+        "GET",
+        "/api/v1/admin/marketing/codes?page=1&page_size=20",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["total"], json!(0), "{list}");
+
+    let claims: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM gift_code_claims")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let issues: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM gift_issues")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(claims, 1);
+    assert_eq!(issues, 1);
+}
+
+#[tokio::test]
+async fn deleting_task_unlinks_and_disables_activity() {
+    let (state, pool, _dir) = setup().await;
+    let (admin, _alice, _bob) = admin_and_users(&state, &pool).await;
+    let gift = create_gift(
+        &state,
+        &admin,
+        json!({"kind":"balance","title":"cash","amount_micros":1_000_000,"valid_days":0}),
+    )
+    .await;
+    let task = create_task(&state, &admin, "email_bound", json!({"verified":true})).await;
+    let activity = create_activity(&state, &admin, gift, &[task], 1).await;
+
+    let (status, body) = call(
+        &state,
+        "DELETE",
+        &format!("/api/v1/admin/marketing/tasks/{task}"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, list) = call(
+        &state,
+        "GET",
+        "/api/v1/admin/marketing/activities?page=1&page_size=20",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let row = list["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == json!(activity))
+        .expect("activity listed");
+    assert_eq!(row["is_enabled"], json!(false), "{list}");
+    assert_eq!(row["task_ids"], json!([]), "{list}");
 }

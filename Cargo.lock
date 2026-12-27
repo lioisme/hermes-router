@@ -1304,6 +1304,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "hermes-core-guardrail"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "hermes-core-modelcatalog"
 version = "0.1.0"
 dependencies = [
@@ -1840,6 +1849,7 @@ dependencies = [
  "hermes-core-ai-lexicon",
  "hermes-core-data",
  "hermes-core-drivers",
+ "hermes-core-guardrail",
  "hermes-core-modelcatalog",
  "hermes-core-primitives",
  "hermes-core-protocol-anthropic-messages",
