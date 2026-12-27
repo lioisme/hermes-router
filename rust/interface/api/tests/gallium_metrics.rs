@@ -660,7 +660,16 @@ async fn gallium_summary_carries_responsibility_fields() {
     // 断连行 → failure_domain = "client"
     let hang = spawn_mock_upstream(MockMode::StreamHang).await;
     let hang_leg = add_leg(&pool, seed.virtual_model_id, &hang.base_url, 0).await;
-    let _ = hang_leg;
+    // 无跨请求冷却后，必须只保留 hang 这一条腿才能让断连场景命中。
+    sqlx::query(
+        "UPDATE physical_models SET is_active = CASE WHEN id = ?1 THEN 1 ELSE 0 END \
+         WHERE id IN (SELECT physical_model_id FROM virtual_model_routes WHERE virtual_model_id = ?2)",
+    )
+    .bind(hang_leg)
+    .bind(seed.virtual_model_id)
+    .execute(&pool)
+    .await
+    .unwrap();
     let (status, body) = req_raw(&state, &user, chat_body(true)).await;
     assert_eq!(status, StatusCode::OK);
     drop(body);
@@ -677,7 +686,7 @@ async fn gallium_summary_carries_responsibility_fields() {
     )
     .await
     .1;
-    // UNHEXHEXIUM_V1 W7:断连属请求侧预期失败 ⇒ 有效调用 2(不进任何统计范畴)。
+    // 断连属请求侧预期失败 ⇒ 有效调用 2(不进任何统计范畴)。
     assert_eq!(s["calls"].as_i64(), Some(2), "{}", s);
     assert_eq!(s["success_count"].as_i64(), Some(1), "{}", s);
     assert!(
