@@ -12,8 +12,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 // Core routing supplies decision primitives; call facts and accounting stay here.
 use super::session::{
-    apply_rule_class, egress_upstream_path, lifecycle_error, map_driver_error, match_error_rule,
-    route_leg_of, should_advance, terminal_ctx,
+    apply_rule_class, egress_upstream_path, is_route_refusal, lifecycle_error, map_driver_error,
+    match_error_rule, route_leg_of, should_advance, terminal_ctx,
 };
 use crate::router::inflight::{AttemptRef, InflightBegin, InflightState};
 use crate::router::invoker::{
@@ -392,6 +392,9 @@ impl ModelInvoker {
         // 每条路由至多让位一次(`yielded` 记账)⇒ 队列长度单调,循环必然终止。
         let mut pending: VecDeque<RouteLeg> = order.into_iter().collect();
         let mut yielded: Vec<i64> = Vec::new();
+        // 候选实例拒绝路由（Pirten 准入/安全/敏感）只影响当前请求：
+        // 被拒实例的其它凭证/上游模型不再尝试，下次请求仍可正常命中。
+        let mut refused_channels: Vec<i64> = Vec::new();
         // UNBITRIUM_V1 D4(业主令⑦⑩⑪):重撮合政策快照(单次点读,逐尝试消费)。
         // 尝试计数 = 跨路由/接入点/凭证的**出站尝试总数**(含首个),达上限即停;
         // 空回复开关关闭时 200-空响应仍按失败记账但不换腿(延迟敏感形态)。
@@ -454,6 +457,9 @@ impl ModelInvoker {
                 }
                 if !channel.is_active() {
                     skipped_inactive += 1;
+                    continue;
+                }
+                if refused_channels.contains(&channel.id) {
                     continue;
                 }
                 // CADMIUM_V1 R5(V144)立面 + YTTRIUM_V1 D1.2(V232):该渠道的
@@ -758,12 +764,18 @@ impl ModelInvoker {
                                 if empty_hit && !rematch_on_empty {
                                     ge = ge.with_no_rematch();
                                 }
+                                let route_refusal = is_route_refusal(&ge);
                                 // PRASEODYMIUM_V1 D6(ADR-P3):DB 规则表一线改写(命中计数
-                                // 异步 +1;rule_id 随决策链落账)。
-                                let rule_hit = match_error_rule(&rt, &ge, &rt.rules).map(|r| {
-                                    apply_rule_class(&mut ge, r);
-                                    r.id
-                                });
+                                // 异步 +1;rule_id 随决策链落账)。候选实例拒绝是平台路由
+                                // 事实，不接受管理员规则改写回客户端内容拒绝。
+                                let rule_hit = if route_refusal {
+                                    None
+                                } else {
+                                    match_error_rule(&rt, &ge, &rt.rules).map(|r| {
+                                        apply_rule_class(&mut ge, r);
+                                        r.id
+                                    })
+                                };
                                 if let Some(rid) = rule_hit {
                                     // NEPTUNIUM_V1 D10c(业主令⑧ / 审计 S-03):命中计数改为
                                     // **进程内聚合** —— 每请求零 spawn、零 DB 写(旧形 = 一枚
@@ -806,6 +818,16 @@ impl ModelInvoker {
                                     )
                                     .await?;
                                     return Err(ge);
+                                }
+                                if route_refusal {
+                                    if last_err.as_ref().is_some_and(|e| !is_route_refusal(e)) {
+                                        // 已有真实上游错误时保留它，不被路由拒绝覆盖。
+                                    } else {
+                                        last_err = Some(ge);
+                                        last_leg = Some(leg);
+                                    }
+                                    refused_channels.push(channel.id);
+                                    break;
                                 }
                                 // CADMIUM_V1 R5(V144):容量/凭据/配额/传输类失败 → 降级这条腿一段时间
                                 // (PRASEODYMIUM_V1 D3:v2 开 = 参数化公式,关 = 旧公式直通)
@@ -993,11 +1015,17 @@ impl ModelInvoker {
                             if empty_hit && !rematch_on_empty {
                                 ge = ge.with_no_rematch();
                             }
+                            let route_refusal = is_route_refusal(&ge);
                             // PRASEODYMIUM_V1 D6(ADR-P3):DB 规则表一线改写(chat 非流臂)。
-                            let rule_hit = match_error_rule(&rt, &ge, &rt.rules).map(|r| {
-                                apply_rule_class(&mut ge, r);
-                                r.id
-                            });
+                            // 候选实例拒绝不可被管理员规则改写回客户端内容拒绝。
+                            let rule_hit = if route_refusal {
+                                None
+                            } else {
+                                match_error_rule(&rt, &ge, &rt.rules).map(|r| {
+                                    apply_rule_class(&mut ge, r);
+                                    r.id
+                                })
+                            };
                             if let Some(rid) = rule_hit {
                                 // NEPTUNIUM_V1 D10c:命中入进程内聚合(零 spawn / 零写窗口)。
                                 crate::db::routing_policies::record_error_rule_hit(rid);
@@ -1045,6 +1073,21 @@ impl ModelInvoker {
                                 error = %ge.error,
                                 "upstream candidate failed, trying next endpoint/route"
                             );
+                            if route_refusal {
+                                tracing::info!(
+                                    physical_model_id = pm.id,
+                                    channel_id = channel.id,
+                                    "candidate instance refused route; skipping remaining attempts for this instance"
+                                );
+                                if last_err.as_ref().is_some_and(|e| !is_route_refusal(e)) {
+                                    // 已有真实上游错误时保留它，不被路由拒绝覆盖。
+                                } else {
+                                    last_err = Some(ge);
+                                    last_leg = Some(leg);
+                                }
+                                refused_channels.push(channel.id);
+                                break;
+                            }
                             // CADMIUM_V1 R5(V144):容量/凭据/配额/传输类失败 → 降级这条腿一段时间
                             // (PRASEODYMIUM_V1 D3:v2 开 = 参数化公式,关 = 旧公式直通)
                             self.maybe_demote_with_params(
@@ -1270,6 +1313,16 @@ impl ModelInvoker {
                                         // 同腿重试仍败 ⇒ 落入正常换腿路径(last_err 已置)
                                     }
                                 }
+                            }
+                            if is_route_refusal(&ge) {
+                                if last_err.as_ref().is_some_and(|e| !is_route_refusal(e)) {
+                                    // 已有真实上游错误时保留它，不被路由拒绝覆盖。
+                                } else {
+                                    last_err = Some(ge);
+                                    last_leg = Some(leg);
+                                }
+                                refused_channels.push(channel.id);
+                                break;
                             }
                             last_leg = Some(leg);
                             last_err = Some(ge);

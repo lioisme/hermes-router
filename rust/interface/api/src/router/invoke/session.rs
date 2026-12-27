@@ -1569,6 +1569,7 @@ pub(crate) fn fault_class_from_str(s: &str) -> Option<hermes_core_drivers::fault
         "upstream_rejected" | "upstreamRejected" => F::UpstreamRejected,
         "billing" => F::Billing,
         "model_refusal" | "modelRefusal" => F::ModelRefusal,
+        "route_refused" | "routeRefused" => F::RouteRefused,
         _ => return None,
     })
 }
@@ -1673,6 +1674,11 @@ pub(crate) fn gateway_client_error(class: FailureClass) -> ApiError {
             hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
         )
         .with_code("content_policy_violation"),
+        FailureClass::RouteRefused => ApiError::new(
+            "No available upstream is able to serve this request right now.",
+            hermes_router_platform::error::ERROR_TYPE_SERVER,
+        )
+        .with_code("no_available_upstream"),
         _ => ApiError::new(
             "The upstream service returned an error.",
             hermes_router_platform::error::ERROR_TYPE_SERVER,
@@ -1802,6 +1808,21 @@ pub(crate) fn map_driver_error(
         // VELUM_V1 D4(VE-04):四条非 Upstream 臂各自归域 —— 旧形态全部落
         // 无码 502,前端连 `(code)` 尾巴都印不出(V11「错误必归域」反例)。
         // 令⑨:传输层错误详情(含上游主机名/超时串)只入服务端日志,客户端拿固定文案。
+        // 路由级候选拒绝: 实例拒绝为平台模型提供本路由，等同实例繁忙的候选失败
+        // (不出站、无上游应答)。只表达平台可用性错误，不把 reason 暴露给客户端、
+        // 不伪造成内容策略拒答。
+        DriverError::RouteRefused(reason) => {
+            tracing::debug!(reason = %reason, "candidate instance refused route");
+            GatewayError::new(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                ApiError::new(
+                    "No available upstream is able to serve this request right now.",
+                    hermes_router_platform::error::ERROR_TYPE_SERVER,
+                )
+                .with_code("no_available_upstream"),
+            )
+            .with_fault(FailureClass::RouteRefused.as_str())
+        }
         DriverError::Transport(m) => {
             // 令⑨:传输层详情(含上游主机名/超时串)只入服务端日志,客户端拿固定文案。
             tracing::warn!(detail = %m, "upstream transport failure");
@@ -1877,6 +1898,12 @@ pub(crate) fn should_advance(e: &GatewayError) -> bool {
     }
     let classified = e.fault.as_deref().and_then(fault_class_from_str);
     hermes_core_routing::rematch::rematch_after(classified)
+}
+
+/// 候选实例拒绝为平台模型提供本路由。路由必须在当前请求内跳过被拒实例，
+/// 不重试同实例其它凭证/上游模型；不冷却、不降级、不被归因规则改写。
+pub(crate) fn is_route_refusal(e: &GatewayError) -> bool {
+    e.fault.as_deref() == Some(hermes_core_drivers::fault::FailureClass::RouteRefused.as_str())
 }
 
 /// PRASEODYMIUM_V1 D6(ADR-P3):声明式归因规则表一线匹配。
@@ -1962,6 +1989,7 @@ pub(crate) fn apply_rule_class(
         "upstream_rejected" => Some("upstream_rejected"),
         "billing" => Some("billing"),
         "model_refusal" => Some("model_refusal"),
+        "route_refused" => Some("route_refused"),
         _ => None,
     };
     if let Some(c) = class {

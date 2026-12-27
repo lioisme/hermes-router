@@ -45,7 +45,7 @@ single decision is the core HTTP responsibility classifier:
 | Responsibility | Examples | Rematch |
 |---|---|---|
 | User | Context length, max tokens, unsupported parameter/feature, unsupported reasoning effort, 413/415 | Never |
-| Upstream | 401/402/403/408/429, 5xx, transport, parse, envelope, capacity/model-unavailable signals, model content-policy refusal (`model_refusal`) | Allowed |
+| Upstream | 401/402/403/408/429, 5xx, transport, parse, envelope, capacity/model-unavailable signals, model content-policy refusal (`model_refusal`), candidate-instance refusal (`route_refused`) | Allowed |
 | Gateway | Driver cannot build or represent the request; admission/configuration failures | Never |
 
 A generic upstream 4xx without a recognized client signal remains upstream
@@ -100,7 +100,14 @@ scheduling state and are not visible to platform models.
   (`model_refusal`, including a non-streaming 200 `refusal`/`content_filter`
   response) also advances to the next candidate but does **not** cool down or
   penalize the candidate; if every candidate refuses, the client receives the
-  gateway's `400 content_policy_violation` response. User responsibility
+  gateway's `400 content_policy_violation` response. A **route-level candidate
+  refusal** (`route_refused`, e.g. a provider driver refusing the platform
+  model's dispatch before any upstream request) is treated like an unavailable
+  candidate: it advances to the next candidate, skips the rest of that provider
+  instance's credentials and models for the current request, and never cools
+  down or penalizes the instance. If every candidate is route-refused, the client
+  receives the gateway's availability error `503 no_available_upstream`, never
+  `content_policy_violation`. User responsibility
   (context length, max tokens, unsupported parameter/feature/reasoning effort)
   and gateway responsibility (driver build/unsupported) terminate. Unclassified
   failures stay conservative and do not rematch. A streaming 200 response that

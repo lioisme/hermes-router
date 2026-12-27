@@ -754,7 +754,9 @@ mod tests {
         prime_line_error, rewrite_chat_upstream, success_envelope_error,
         validate_non_stream_semantics, StreamTerminal,
     };
-    use crate::router::invoke::session::{map_driver_error, should_advance, with_oauth_meta};
+    use crate::router::invoke::session::{
+        is_route_refusal, map_driver_error, should_advance, with_oauth_meta,
+    };
     use axum::http::StatusCode;
     use hermes_core_drivers::wire::openai::ImagesGenerationRequest;
     use hermes_core_drivers::DriverError;
@@ -1200,6 +1202,47 @@ mod tests {
             DriverError::transport("boom"),
             None,
         )));
+    }
+
+    #[test]
+    fn route_refused_maps_to_availability_error_and_advances_without_leaking_reason() {
+        let e = map_driver_error(DriverError::RouteRefused("short_session".into()), None);
+        assert_eq!(e.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(e.error.code.as_deref(), Some("no_available_upstream"));
+        assert_eq!(e.fault.as_deref(), Some("route_refused"));
+        assert!(is_route_refusal(&e));
+        assert!(should_advance(&e));
+        assert!(e.retry_after_secs.is_none());
+        assert!(e.upstream_status.is_none());
+        assert!(!e.error.message.contains("short_session"));
+        assert!(!e
+            .error
+            .code
+            .as_deref()
+            .unwrap_or("")
+            .contains("content_policy"));
+    }
+
+    #[test]
+    fn real_model_content_refusal_keeps_policy_error_semantics() {
+        let e = map_driver_error(
+            DriverError::Upstream {
+                status: 400,
+                message: "The response was filtered due to content policy".into(),
+                error_type: "invalid_request_error".into(),
+                param: None,
+                code: None,
+                raw_error: None,
+                request_id: None,
+                retry_after: None,
+            },
+            None,
+        );
+        assert_eq!(e.status, StatusCode::BAD_REQUEST);
+        assert_eq!(e.error.code.as_deref(), Some("content_policy_violation"));
+        assert_eq!(e.fault.as_deref(), Some("model_refusal"));
+        assert!(!is_route_refusal(&e));
+        assert!(should_advance(&e));
     }
 
     #[test]
