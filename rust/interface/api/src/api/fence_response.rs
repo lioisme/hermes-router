@@ -95,6 +95,69 @@ pub(crate) async fn gate(
     None
 }
 
+/// 输出阶段护栏（当前用于非流式响应；不静默改写）。
+pub(crate) async fn output_gate(
+    app: &BusinessState,
+    model: &str,
+    text: &str,
+    ingress: Protocol,
+    streaming: bool,
+) -> Option<Response> {
+    let rows = match crate::db::guardrail::selected_policies_for_model(&app.pool, model).await {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::error!(%error, model, "guardrail policy lookup failed; failing closed");
+            return Some(render(
+                ingress,
+                model,
+                streaming,
+                false,
+                "Response blocked by guardrail.",
+            ));
+        }
+    };
+    if rows.is_empty() {
+        return None;
+    }
+    let mut compiled = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let spec: PolicySpec = match serde_json::from_str(&row.config_json) {
+            Ok(spec) => spec,
+            Err(_) => {
+                return Some(render(
+                    ingress,
+                    model,
+                    streaming,
+                    false,
+                    "Response blocked by guardrail.",
+                ))
+            }
+        };
+        match CompiledPolicy::compile(&spec) {
+            Ok(policy) => compiled.push(policy),
+            Err(_) => {
+                return Some(render(
+                    ingress,
+                    model,
+                    streaming,
+                    false,
+                    "Response blocked by guardrail.",
+                ))
+            }
+        }
+    }
+    if evaluate_policies(&compiled, text, Stage::Output).action == Action::Block {
+        return Some(render(
+            ingress,
+            model,
+            streaming,
+            false,
+            "Response blocked by guardrail.",
+        ));
+    }
+    None
+}
+
 fn canonical_envelope(model: &str, text: &str) -> serde_json::Value {
     json!({
         "id": "hermes-guardrail-gateway",

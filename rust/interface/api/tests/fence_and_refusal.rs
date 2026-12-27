@@ -240,3 +240,69 @@ async fn provider_selected_policy_blocks_input_before_upstream() {
         "{body}"
     );
 }
+
+#[tokio::test]
+async fn output_stage_policy_blocks_non_streaming_response() {
+    let (pool, dir) = setup_db().await;
+    let mock = spawn_mock_upstream(MockMode::Ok).await;
+    let state = build_state(
+        pool.clone(),
+        test_config(&pool_path(&dir)),
+        mock.base_url.clone(),
+    )
+    .await;
+    let root = users::register_auto(&pool, "guard-root", Some("guard-root@x.com"), "h")
+        .await
+        .unwrap();
+    let admin = access_token(&state, &root.id);
+    let seed = seed_full(&pool, &mock.base_url, "priority_weight", 1).await;
+    let user = access_token(&state, &seed.user_id);
+
+    let (status, created) = call(
+        &state,
+        "POST",
+        "/api/v1/admin/guardrail-policies",
+        Some(&admin),
+        Some(json!({
+            "name": "output-only",
+            "description": "blocks hello",
+            "config": {
+                "id": "output-only",
+                "rules": [{
+                    "id": "r1",
+                    "risk_code": "fraud_illegal",
+                    "min_severity": "low",
+                    "stages": ["output"],
+                    "action": "block",
+                    "detector": {"kind": "words", "words": ["hello"]}
+                }]
+            }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created:?}");
+    let policy_id = created["guardrail_policy"]["id"].as_i64().unwrap();
+    let instance_uid: String =
+        sqlx::query_scalar("SELECT instance_uid FROM provider_instances WHERE channel_id = ?")
+            .bind(seed.channel_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let (status, body) = call(
+        &state,
+        "PATCH",
+        &format!("/api/v1/admin/provider-instances/{instance_uid}"),
+        Some(&admin),
+        Some(json!({"guardrail_policy_ids": [policy_id]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) = post_chat(&state, &user, "ordinary question").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let content = body["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(content.contains("blocked by guardrail"), "{body}");
+    assert_eq!(mock.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+}

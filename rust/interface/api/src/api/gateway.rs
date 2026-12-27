@@ -306,6 +306,17 @@ pub async fn chat_completions(
     .await?
     {
         InvokeOutcome::Json(resp) => {
+            if let Some(blocked) = crate::api::fence_response::output_gate(
+                &app,
+                &body.model,
+                &serde_json::to_string(&*resp).unwrap_or_default(),
+                Protocol::OpenAiCompletions,
+                false,
+            )
+            .await
+            {
+                return Ok(blocked);
+            }
             let enabled = app.gateway_settings.load().expose_upstream_model;
             Ok(with_upstream_model_header(
                 enabled,
@@ -1833,6 +1844,17 @@ pub async fn responses_endpoint(
     .await?
     {
         InvokeOutcome::Json(resp) => {
+            if let Some(blocked) = crate::api::fence_response::output_gate(
+                &app,
+                &model,
+                &serde_json::to_string(&*resp).unwrap_or_default(),
+                Protocol::OpenAiResponses,
+                false,
+            )
+            .await
+            {
+                return Ok(blocked);
+            }
             let enabled = app.gateway_settings.load().expose_upstream_model;
             let body = match native_envelope_for(&resp, Protocol::OpenAiResponses, &model) {
                 Some(native) => Json(native),
@@ -2032,6 +2054,17 @@ pub async fn gemini_endpoint(
     .await?
     {
         InvokeOutcome::Json(resp) => {
+            if let Some(blocked) = crate::api::fence_response::output_gate(
+                &app,
+                &model,
+                &serde_json::to_string(&*resp).unwrap_or_default(),
+                Protocol::Gemini,
+                false,
+            )
+            .await
+            {
+                return Ok(blocked);
+            }
             let enabled = app.gateway_settings.load().expose_upstream_model;
             let body = match native_envelope_for(&resp, Protocol::Gemini, &model) {
                 Some(native) => native,
@@ -2289,6 +2322,17 @@ pub async fn messages_endpoint(
         .await
     {
         Ok(InvokeOutcome::Json(resp)) => {
+            if let Some(blocked) = crate::api::fence_response::output_gate(
+                &app,
+                &model,
+                &serde_json::to_string(&*resp).unwrap_or_default(),
+                Protocol::AnthropicMessages,
+                false,
+            )
+            .await
+            {
+                return Ok(blocked);
+            }
             let enabled = app.gateway_settings.load().expose_upstream_model;
             let body = match native_envelope_for(&resp, Protocol::AnthropicMessages, &model) {
                 Some(native) => Json(native),
