@@ -110,9 +110,9 @@ policy. See [CORE_BOUNDARY.md](CORE_BOUNDARY.md).
 ## Persistence
 
 The schema baseline is `rust/db/schema_baseline.sql`; the generation constant is
-`SCHEMA_GENERATION = 38` in `rust/interface/api/src/db_init.rs`. An empty
+`SCHEMA_GENERATION = 39` in `rust/interface/api/src/db_init.rs`. An empty
 database is initialized from the baseline and seeds. An existing database must
-match the generation exactly; supported upgrades are the chain 35→36→37→38, applied
+match the generation exactly; supported upgrades are the chain 35→36→37→38→39, applied
 only through the migration command. There is no migration ledger or checksum table.
 
 Important table groups:
