@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Candidate refusals are now a typed two-kind contract (`Busy` and
+  `Requirements`) at the upstream-model boundary. Both advance to the next
+  route candidate without waiting, cooldown, health memory or repeated attempts;
+  all-refused plans return `503 no_available_upstream`. Passive routing no
+  longer waits on per-model capacity queues or reprocesses cooled-down legs.
+- Guardrails are strictly provider-instance scoped and evaluated per candidate
+  at the input and buffered-output stages. A hit is a `Requirements` refusal by
+  that upstream model, not a pre-route rejection of the caller. Legacy global
+  security-fence settings, migration re-binding and the pre-route refusal
+  response are removed.
+- Added schema 40 `guardrail_events` append-only audit metadata and admin list,
+  detail and request-replay APIs with a console replay view. Logs never store
+  prompt/response text, tool arguments or secrets.
+- Pirten explicitly refuses image/file attachments across ingress protocols
+  while retaining the 20-round floor, real tool evidence, 100-round/100-call
+  outbound ceilings and always-on context compression.
+- List pages share a single pager state/refetch wiring, show skeletons until
+  first load settles, and consume SSE refreshes silently without loading
+  overlays or error toasts. Model catalog cards place copy beside the model name
+  and status in the former action slot.
+
 ## [0.0.4] - 2026-12-23
 
 - The console supports account-password credential material (username/email plus password) for drivers that declare `account_password`: the user and admin credential forms submit the JSON material with `account_key`.

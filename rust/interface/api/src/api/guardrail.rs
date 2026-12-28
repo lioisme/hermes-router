@@ -3,7 +3,7 @@
 //! Policies are reusable rule combinations; provider instances bind one or more
 //! policies through `/admin/provider-instances`. Built-in policies are immutable.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::routing::post;
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -14,6 +14,7 @@ use hermes_router_http_auth::AdminContext;
 use hermes_router_platform::error::GatewayError;
 
 use crate::db::guardrail::{self, GuardrailPolicyRow};
+use crate::db::guardrail_log::{self, EventFilter, GuardrailEventRow};
 
 const MAX_CONFIG_BYTES: usize = 65_536;
 
@@ -33,6 +34,116 @@ pub fn admin_routes() -> Router<BusinessState> {
             "/admin/guardrail-policies/{id}/duplicate",
             post(duplicate_policy),
         )
+        .route("/admin/guardrail-logs", axum::routing::get(list_logs))
+        .route("/admin/guardrail-logs/{id}", axum::routing::get(get_log))
+        .route(
+            "/admin/guardrail-logs/replay/{request_id}",
+            axum::routing::get(replay_logs),
+        )
+}
+
+#[derive(Debug, Deserialize)]
+struct LogQuery {
+    request_id: Option<String>,
+    provider_instance_id: Option<i64>,
+    stage: Option<String>,
+    action: Option<String>,
+    from: Option<i64>,
+    to: Option<i64>,
+    #[serde(default = "default_page")]
+    page: i64,
+    #[serde(default = "default_page_size")]
+    page_size: i64,
+}
+
+fn default_page() -> i64 {
+    1
+}
+
+fn default_page_size() -> i64 {
+    20
+}
+
+fn event_json(row: &GuardrailEventRow) -> Value {
+    json!({
+        "id": row.id,
+        "schema_version": row.schema_version,
+        "request_id": row.request_id,
+        "attempt_seq": row.attempt_seq,
+        "provider_instance_id": row.provider_instance_id,
+        "provider_instance_name": row.provider_instance_name,
+        "upstream_model_id": row.upstream_model_id,
+        "upstream_model_name": row.upstream_model_name,
+        "stage": row.stage,
+        "action": row.action,
+        "outcome": row.outcome,
+        "policies": serde_json::from_str::<Value>(&row.policies_json).unwrap_or_else(|_| json!([])),
+        "findings": serde_json::from_str::<Value>(&row.findings_json).unwrap_or_else(|_| json!([])),
+        "detail": row.detail,
+        "elapsed_us": row.elapsed_us,
+        "created_at": row.created_at,
+    })
+}
+
+async fn list_logs(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+    Query(query): Query<LogQuery>,
+) -> Result<Json<Value>, GatewayError> {
+    let page_size = query.page_size.clamp(1, 100);
+    let (rows, total) = guardrail_log::list_events(
+        &app.pool,
+        &EventFilter {
+            request_id: query.request_id.as_deref().filter(|s| !s.is_empty()),
+            provider_instance_id: query.provider_instance_id,
+            stage: query.stage.as_deref().filter(|s| !s.is_empty()),
+            action: query.action.as_deref().filter(|s| !s.is_empty()),
+            from: query.from,
+            to: query.to,
+        },
+        query.page.max(1),
+        page_size,
+    )
+    .await?;
+    Ok(Json(json!({
+        "object": "list",
+        "data": rows.iter().map(event_json).collect::<Vec<_>>(),
+        "total": total,
+        "page": query.page.max(1),
+        "page_size": page_size,
+    })))
+}
+
+async fn get_log(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, GatewayError> {
+    let row = guardrail_log::get_event(&app.pool, id)
+        .await?
+        .ok_or_else(|| {
+            GatewayError::not_found(hermes_router_platform::error::ApiError::new(
+                "guardrail log event not found",
+                hermes_router_platform::error::ERROR_TYPE_INVALID_REQUEST,
+            ))
+        })?;
+    Ok(Json(json!({ "guardrail_log": event_json(&row) })))
+}
+
+async fn replay_logs(
+    State(app): State<BusinessState>,
+    _admin: AdminContext,
+    Path(request_id): Path<String>,
+) -> Result<Json<Value>, GatewayError> {
+    let rows = guardrail_log::events_for_request(&app.pool, &request_id).await?;
+    let decisions = crate::db::routing_policies::decisions_for_request(&app.pool, &request_id)
+        .await
+        .unwrap_or_default();
+    Ok(Json(json!({
+        "request_id": request_id,
+        "events": rows.iter().map(event_json).collect::<Vec<_>>(),
+        "routing_decisions": decisions,
+    })))
 }
 
 fn invalid(message: &str) -> GatewayError {
@@ -159,15 +270,15 @@ async fn delete_policy(
         .ok_or_else(GatewayError::admin_not_found)?;
     if row.builtin != 0 {
         return Err(
-            GatewayError::conflict("built-in guardrail policy cannot be deleted")
+            GatewayError::bad_request("built-in guardrail policy cannot be deleted")
                 .with_code("invalid_config"),
         );
     }
     if guardrail::policy_instance_references(&app.pool, id).await? > 0 {
-        return Err(
-            GatewayError::conflict("guardrail policy is selected by a provider instance")
-                .with_code("invalid_config"),
-        );
+        return Err(GatewayError::bad_request(
+            "guardrail policy is selected by a provider instance",
+        )
+        .with_code("invalid_config"));
     }
     if !guardrail::delete_policy(&app.pool, id).await? {
         return Err(GatewayError::admin_not_found());

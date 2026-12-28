@@ -176,8 +176,6 @@ pub struct BusinessState {
     /// 平台半边权威 reload,业务半边只读消费)。
     pub gateway_settings:
         Arc<arc_swap::ArcSwap<hermes_router_platform::db::settings::GatewaySnapshot>>,
-    /// FENCE_V3: compiled fence runtime derived cache (config change reloads on demand).
-    pub(crate) fence_runtime: Arc<crate::api::fence_response::FenceRuntimeCache>,
     /// 匿名公开配置缓存(与 PlatformState 同一实例;ingress/OAuth 写后失效)。
     pub public_config: Arc<hermes_router_platform::cache::TtlCache<serde_json::Value>>,
     /// 身份域 OAuth 注册表(绑定令牌续期;与 PlatformState 同一实例)。
@@ -232,7 +230,6 @@ impl axum::extract::FromRef<AppState> for BusinessState {
     fn from_ref(app: &AppState) -> Self {
         BusinessState {
             gateway_settings: app.business.gateway_settings.clone(),
-            fence_runtime: app.business.fence_runtime.clone(),
             public_config: app.business.public_config.clone(),
             oauth: app.business.oauth.clone(),
             pool: app.business.pool.clone(),
@@ -436,7 +433,6 @@ impl AppState {
             },
             business: BusinessState {
                 gateway_settings: std::sync::Arc::clone(&gateway_settings),
-                fence_runtime: std::sync::Arc::new(crate::api::fence_response::FenceRuntimeCache),
                 public_config: std::sync::Arc::clone(&public_config),
                 oauth: std::sync::Arc::clone(&oauth),
                 pool,

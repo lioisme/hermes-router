@@ -157,23 +157,18 @@ pub async fn set_instance_policies(
     Ok(())
 }
 
-/// Policies selected by every provider instance reachable from a platform model.
-pub async fn selected_policies_for_model(
+/// Policies explicitly bound to one provider instance. The candidate route
+/// owner calls this per candidate; there is no model-wide union or default.
+pub async fn selected_policies_for_instance(
     pool: &Pool,
-    model_name: &str,
+    instance_id: i64,
 ) -> Result<Vec<GuardrailPolicyRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT DISTINCT gp.* FROM guardrail_policies gp \
+        "SELECT gp.* FROM guardrail_policies gp \
          JOIN provider_instance_guardrail_policies b ON b.policy_id = gp.id \
-         JOIN provider_instances pi ON pi.id = b.provider_instance_id \
-         JOIN channels c ON c.id = pi.channel_id \
-         JOIN physical_models pm ON pm.channel_id = pi.channel_id \
-         JOIN virtual_model_routes r ON r.physical_model_id = pm.id \
-         JOIN virtual_models vm ON vm.id = r.virtual_model_id \
-         WHERE vm.name = ? AND c.is_active = 1 AND pm.is_active = 1 AND r.is_active = 1 \
-         ORDER BY gp.id",
+         WHERE b.provider_instance_id = ? ORDER BY gp.id",
     )
-    .bind(model_name)
+    .bind(instance_id)
     .fetch_all(pool)
     .await
 }

@@ -107,11 +107,15 @@ not implement balance must declare `query_balance=false`.
 
 ## Guardrails
 
-Drivers are stateless protocol/auth adapters and do not implement content
-policies. Gateway guardrails are reusable risk policies selected per provider
-instance; see [GUARDRAILS.md](GUARDRAILS.md). The legacy global security fence
-and the per-instance boolean are retired; existing opted-in instances migrate
-to the `core-safety` policy binding.
+Drivers are stateless protocol/auth adapters. Generic content-policy guardrails
+are reusable risk policies selected per provider instance; see
+[GUARDRAILS.md](GUARDRAILS.md). The legacy global security fence and the
+per-instance boolean are retired; existing opted-in instances migrate
+one-time to the `core-safety` policy binding. Provider-specific eligibility
+(attachments, rounds, tool evidence, protocol shape) stays inside the driver
+and is returned as a `Requirements` route refusal. Provider-mandated compliance
+baseline checks remain the driver's own business when they are intrinsic to
+that provider; generic guardrail policies are host-level and instance-bound.
 
 ## Protocols
 

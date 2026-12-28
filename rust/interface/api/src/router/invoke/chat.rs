@@ -12,9 +12,11 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 // Core routing supplies decision primitives; call facts and accounting stay here.
 use super::session::{
-    apply_rule_class, egress_upstream_path, is_route_refusal, lifecycle_error, map_driver_error,
-    match_error_rule, route_leg_of, should_advance, terminal_ctx,
+    apply_rule_class, egress_upstream_path, is_candidate_busy, is_requirement_refusal,
+    is_route_refusal, lifecycle_error, map_driver_error, match_error_rule,
+    no_available_upstream_error, route_leg_of, should_advance, terminal_ctx,
 };
+use crate::api::guardrail_runtime::{guard_stream, GuardrailContext, InstanceGuardrails};
 use crate::router::inflight::{AttemptRef, InflightBegin, InflightState};
 use crate::router::invoker::{
     settlement_payee, settlement_payer, settlement_snapshot, DecisionKey, InvokeOutcome,
@@ -26,8 +28,9 @@ use crate::router::record::{
 };
 use hermes_core_drivers::wire::{StreamHandle, UnifiedRequest, UnifiedResponse, UsageSlot};
 use hermes_core_drivers::{DriverError, EgressOp, Protocol};
+use hermes_core_guardrail::Stage;
 use hermes_core_routing::capacity::{CapacityPermit, ModelCapacityPermit};
-use hermes_core_routing::{LegHealth, RouteLeg};
+use hermes_core_routing::RouteLeg;
 use hermes_router_platform::error::{self as openai};
 
 impl ModelInvoker {
@@ -298,16 +301,14 @@ impl ModelInvoker {
         // 2. 根据路由策略选择物理模型(尝试序列)
         //    (RECTIFY_V2 D1:0 = 免费,价格不再拦截路由)
         let routes = route_rows?;
-        let mut targets = target_rows?;
-        let capacity_snapshot = self.gateway_settings.load_full();
-        let capacity_deadline = tokio::time::Instant::now();
+        let targets = target_rows?;
         let mut model_permit = Some(
             match ModelCapacityPermit::acquire_observed(
                 self.inflight.clone(),
                 vm.id,
                 0,
-                Duration::from_millis(capacity_snapshot.capacity_queue_wait_ms as u64),
-                capacity_snapshot.capacity_queue_max_waiters as usize,
+                Duration::ZERO,
+                0,
                 capacity_generation,
             )
             .await
@@ -331,14 +332,7 @@ impl ModelInvoker {
                 }
             },
         );
-        if model_permit
-            .as_ref()
-            .is_some_and(ModelCapacityPermit::was_queued)
-        {
-            targets = route_targets::invocation_targets(&self.pool, vm.id).await?;
-        }
-        let mut capacity_changed = self.inflight.capacity.subscribe_availability();
-        let mut capacity_waiter = None;
+        // 平台模型不等待容量队列；容量承诺留给提供商实例内部处理。
         // PRASEODYMIUM_V1 D1:路由策略序 = 注册表判定单点(旋转态族经注册表实现,
         // D12 等值锚;UNQUADPENTIUM_V1 令⑪:旧列回落路径随开关退役)。
         let route_kind = self.resolve_route_kind(&vm);
@@ -386,12 +380,8 @@ impl ModelInvoker {
         // 可留悬挂的只有恢复/中断类异常 ⇒ 必须计数 + 留痕,否则「库坏了」被
         // 伪装成「上游抖了一下」(旧形态三处裸 `continue`,运维面零痕迹)。
         let mut skipped_missing_target = 0usize;
-        // CADMIUM_V1 R5(V144):候选队列 = 策略序 + **冷却让位**(见循环内)。
-        // 让位的腿移到队尾而非剔除:下一条请求先试健康候选,而「全部在冷却」
-        // 时第二轮照常轮到它 ⇒ fail-open,运维态不可能变成对用户的硬拒绝。
-        // 每条路由至多让位一次(`yielded` 记账)⇒ 队列长度单调,循环必然终止。
+        // 候选按路由策略顺序各尝试一次；拒绝即换下一个，不重排、不等待。
         let mut pending: VecDeque<RouteLeg> = order.into_iter().collect();
-        let mut yielded: Vec<i64> = Vec::new();
         // 候选实例拒绝路由（Pirten 准入/安全/敏感）只影响当前请求：
         // 被拒实例的其它凭证/上游模型不再尝试，下次请求仍可正常命中。
         let mut refused_channels: Vec<i64> = Vec::new();
@@ -405,10 +395,10 @@ impl ModelInvoker {
         // messages/tools/extra 深载荷随重试次数线性放大瞬态内存);尝试循环内
         // 仅做差量改写(rewrite_chat_upstream)。
         let mut upstream_req = request.clone();
-        'capacity_routes: loop {
+        {
             let mut capacity_blocked = false;
-            let mut blocked_routes = VecDeque::new();
             'routes: while let Some(route) = pending.pop_front() {
+                // candidate loop
                 let route_id = route.id;
                 let Some(pm) = targets.models.get(&route.physical_model_id) else {
                     skipped_missing_target += 1;
@@ -462,21 +452,6 @@ impl ModelInvoker {
                 if refused_channels.contains(&channel.id) {
                     continue;
                 }
-                // CADMIUM_V1 R5(V144)立面 + YTTRIUM_V1 D1.2(V232):该渠道的
-                // **渠道层**键在冷却 ⇒ 让位到队尾(降级判据单源 = `maybe_demote`
-                // 的渠道级分支:Quota/Capacity/UpstreamServerError 类;凭据/接入点
-                // 层失败不再连坐渠道)。让位 ≠ 剔除 ⇒ 全在冷却时第二轮照常尝试
-                // (fail-open,运维态不可能变成对用户的硬拒绝)。
-                if cooldown_secs > 0
-                    && !yielded.contains(&route_id)
-                    && self
-                        .leg_health
-                        .is_cooling(LegHealth::key(channel.id, None, None))
-                {
-                    yielded.push(route_id);
-                    pending.push_back(route);
-                    continue 'routes;
-                }
                 // RADON_V1 D4:按实例 driver_name 解析驱动(未知驱动 422 显式化)。
                 let driver = match self.channel_driver(channel).await {
                     Ok(d) => d,
@@ -506,6 +481,44 @@ impl ModelInvoker {
                     skipped_protocol += 1;
                     continue;
                 };
+                let instance = targets
+                    .instances
+                    .get(&channel.id)
+                    .expect("provider instance existence checked above");
+                let guardrails = InstanceGuardrails::load(&self.pool, instance.id).await;
+                let guard_ctx = GuardrailContext {
+                    request_id: request_id.to_string(),
+                    attempt_seq: attempts_consumed + 1,
+                    provider_instance_id: instance.id,
+                    provider_instance_name: instance.display_name.clone(),
+                    upstream_model_id: pm.id,
+                    upstream_model_name: pm.vendor_model_id.clone(),
+                };
+                if let Some(guard) = guardrails.as_ref() {
+                    let input_text = serde_json::to_string(request).unwrap_or_default();
+                    let decision = guard
+                        .evaluate(&self.pool, &guard_ctx, Stage::Input, &input_text)
+                        .await;
+                    if decision.blocked {
+                        self.metrics.record_upstream_error();
+                        let ge = map_driver_error(
+                            DriverError::RouteRefused(
+                                hermes_core_drivers::fault::RouteRefusal::requirements(
+                                    "guardrail_input",
+                                ),
+                            ),
+                            driver.manifest().error_signals,
+                        );
+                        last_leg = Some(LegRef {
+                            physical_model_id: pm.id,
+                            channel_id: channel.id,
+                            credential_id: None,
+                        });
+                        last_err = Some(ge);
+                        refused_channels.push(channel.id);
+                        continue 'routes;
+                    }
+                }
                 // 凭据尝试序列(RECTIFY_V1 D3;CRAFT_V1 D2 协议作用域):接入点
                 // priority 升序 × Key 轮询,仅服务本次出站协议的行参与
                 let attempts = self.live_attempts(
@@ -555,12 +568,6 @@ impl ModelInvoker {
                         Err(error) => {
                             if error.error.code.as_deref() == Some("provider_capacity_exhausted") {
                                 capacity_blocked = true;
-                                if !blocked_routes
-                                    .iter()
-                                    .any(|blocked: &RouteLeg| blocked.id == route.id)
-                                {
-                                    blocked_routes.push_back(route);
-                                }
                             }
                             if last_err.is_none()
                                 || last_err.as_ref().is_some_and(|e| {
@@ -578,7 +585,6 @@ impl ModelInvoker {
                             continue;
                         }
                     };
-                    capacity_waiter.take();
                     attempts_consumed += 1;
                     if !route_charged {
                         self.rotation.charge(vm.id, route.id);
@@ -680,6 +686,23 @@ impl ModelInvoker {
                                 "stream establishment timed out".into(),
                             ))
                         });
+                        let stream_result = match stream_result {
+                            Ok(handle) => match guardrails.as_ref() {
+                                Some(guard) if guard.needs_output_buffer() => {
+                                    match guard_stream(guard, &self.pool, &guard_ctx, handle).await
+                                    {
+                                        Ok(handle) => Ok(handle),
+                                        Err(_) => Err(DriverError::RouteRefused(
+                                            hermes_core_drivers::fault::RouteRefusal::requirements(
+                                                "guardrail_output",
+                                            ),
+                                        )),
+                                    }
+                                }
+                                _ => Ok(handle),
+                            },
+                            Err(error) => Err(error),
+                        };
                         match stream_result {
                             Ok(handle) => {
                                 // GERMANIUM_V1 D1:单号必须在 handle 被移走前取走。
@@ -823,10 +846,12 @@ impl ModelInvoker {
                                     if last_err.as_ref().is_some_and(|e| !is_route_refusal(e)) {
                                         // 已有真实上游错误时保留它，不被路由拒绝覆盖。
                                     } else {
-                                        last_err = Some(ge);
+                                        last_err = Some(ge.clone());
                                         last_leg = Some(leg);
                                     }
-                                    refused_channels.push(channel.id);
+                                    if is_requirement_refusal(&ge) {
+                                        refused_channels.push(channel.id);
+                                    }
                                     break;
                                 }
                                 // CADMIUM_V1 R5(V144):容量/凭据/配额/传输类失败 → 降级这条腿一段时间
@@ -890,7 +915,7 @@ impl ModelInvoker {
                         &mut balance_gate_done,
                     )
                     .await?;
-                    let result = driver
+                    let mut result = driver
                         .invoke(
                             &attempt.credential,
                             &physical,
@@ -906,6 +931,23 @@ impl ModelInvoker {
                             validate_non_stream_semantics(&resp)?;
                             Ok(resp)
                         });
+                    if let Ok(resp) = result.as_ref() {
+                        if let Some(guard) = guardrails.as_ref() {
+                            if guard.needs_output_buffer() {
+                                let output_text = serde_json::to_string(resp).unwrap_or_default();
+                                let decision = guard
+                                    .evaluate(&self.pool, &guard_ctx, Stage::Output, &output_text)
+                                    .await;
+                                if decision.blocked {
+                                    result = Err(DriverError::RouteRefused(
+                                        hermes_core_drivers::fault::RouteRefusal::requirements(
+                                            "guardrail_output",
+                                        ),
+                                    ));
+                                }
+                            }
+                        }
+                    }
                     match result {
                         Ok(resp) => {
                             capacity_permit.finish(false);
@@ -1077,15 +1119,18 @@ impl ModelInvoker {
                                 tracing::info!(
                                     physical_model_id = pm.id,
                                     channel_id = channel.id,
-                                    "candidate instance refused route; skipping remaining attempts for this instance"
+                                    requirement = is_requirement_refusal(&ge),
+                                    "candidate refused route; advancing"
                                 );
                                 if last_err.as_ref().is_some_and(|e| !is_route_refusal(e)) {
                                     // 已有真实上游错误时保留它，不被路由拒绝覆盖。
                                 } else {
-                                    last_err = Some(ge);
+                                    last_err = Some(ge.clone());
                                     last_leg = Some(leg);
                                 }
-                                refused_channels.push(channel.id);
+                                if is_requirement_refusal(&ge) {
+                                    refused_channels.push(channel.id);
+                                }
                                 break;
                             }
                             // CADMIUM_V1 R5(V144):容量/凭据/配额/传输类失败 → 降级这条腿一段时间
@@ -1318,10 +1363,12 @@ impl ModelInvoker {
                                 if last_err.as_ref().is_some_and(|e| !is_route_refusal(e)) {
                                     // 已有真实上游错误时保留它，不被路由拒绝覆盖。
                                 } else {
-                                    last_err = Some(ge);
+                                    last_err = Some(ge.clone());
                                     last_leg = Some(leg);
                                 }
-                                refused_channels.push(channel.id);
+                                if is_requirement_refusal(&ge) {
+                                    refused_channels.push(channel.id);
+                                }
                                 break;
                             }
                             last_leg = Some(leg);
@@ -1334,41 +1381,9 @@ impl ModelInvoker {
                 continue 'routes;
             }
 
-            if capacity_blocked && tokio::time::Instant::now() < capacity_deadline {
-                // 业主令③：所有候选通道均因容量被拒 = 真实排队中。
-                self.reporter
-                    .transition(request_id, InflightState::Queued, None)
-                    .await
-                    .map_err(lifecycle_error)?;
-                if capacity_waiter.is_none() {
-                    match model_permit
-                        .as_ref()
-                        .expect("model slot retained while selecting candidates")
-                        .reserve_waiter(capacity_snapshot.capacity_queue_max_waiters as usize)
-                    {
-                        Ok(waiter) => capacity_waiter = Some(waiter),
-                        Err(_) => {
-                            last_err = Some(GatewayError::provider_capacity_exhausted());
-                            break 'capacity_routes;
-                        }
-                    }
-                }
-                if !tokio::time::timeout_at(capacity_deadline, capacity_changed.changed())
-                    .await
-                    .is_ok_and(|result| result.is_ok())
-                {
-                    last_err = Some(GatewayError::provider_capacity_exhausted());
-                    break 'capacity_routes;
-                }
-                targets = route_targets::invocation_targets(&self.pool, vm.id).await?;
-                self.reporter
-                    .transition(request_id, InflightState::Requesting, None)
-                    .await
-                    .map_err(lifecycle_error)?;
-                pending = blocked_routes;
-                continue 'capacity_routes;
+            if capacity_blocked {
+                last_err = Some(GatewayError::provider_capacity_exhausted());
             }
-            break 'capacity_routes;
         }
 
         // 全部候选失败:保留最后一个上游错误;候选尽为本地过滤时归因。
@@ -1376,7 +1391,10 @@ impl ModelInvoker {
         // (与 protocol_not_supported_by_vendor 对仗;启用开关即恢复)。
         // ORION_V1 D14:文案 settings 化;候选全停用 → 503 新稳定 code `model_inactive`。
         let e = match last_err {
-            // UNBITRIUM_V1 D4(业主令⑤⑥):耗尽终态 = 网关自有 503(客户端错保持)。
+            // 候选繁忙/要求不符拒绝都只表达“没有可用上游”，不伪装成用户请求被拒。
+            Some(e) if is_candidate_busy(&e) || is_route_refusal(&e) => {
+                no_available_upstream_error()
+            }
             Some(e) => e,
             None => {
                 // 归因优先级:数据腐坏 > 协议门禁 > 候选停用 > 配置缺陷。

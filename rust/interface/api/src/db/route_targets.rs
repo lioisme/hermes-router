@@ -180,16 +180,7 @@ pub async fn invocation_targets(
         targets.route_ids.insert(row.model.id, row.route_id);
         targets.models.insert(row.model.id, row.model);
     }
-    let route_ids: Vec<i64> = targets.route_ids.values().copied().collect();
-    let now = hermes_core_primitives::time::now_epoch();
-    let blocked_routes =
-        super::virtual_model_route_health::blocked_ids(pool, &route_ids, now).await?;
-    targets.blocked_models = targets
-        .route_ids
-        .iter()
-        .filter(|(_, route_id)| blocked_routes.contains(route_id))
-        .map(|(model_id, _)| *model_id)
-        .collect();
+    // 平台选路不读取跨请求健康/熔断状态；候选拒绝只作用于当前请求。
     Ok(targets)
 }
 

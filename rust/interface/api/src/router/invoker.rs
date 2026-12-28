@@ -755,7 +755,7 @@ mod tests {
         validate_non_stream_semantics, StreamTerminal,
     };
     use crate::router::invoke::session::{
-        is_route_refusal, map_driver_error, should_advance, with_oauth_meta,
+        is_requirement_refusal, is_route_refusal, map_driver_error, should_advance, with_oauth_meta,
     };
     use axum::http::StatusCode;
     use hermes_core_drivers::wire::openai::ImagesGenerationRequest;
@@ -1206,11 +1206,17 @@ mod tests {
 
     #[test]
     fn route_refused_maps_to_availability_error_and_advances_without_leaking_reason() {
-        let e = map_driver_error(DriverError::RouteRefused("short_session".into()), None);
+        let e = map_driver_error(
+            DriverError::RouteRefused(hermes_core_drivers::fault::RouteRefusal::requirements(
+                "short_session",
+            )),
+            None,
+        );
         assert_eq!(e.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(e.error.code.as_deref(), Some("no_available_upstream"));
-        assert_eq!(e.fault.as_deref(), Some("route_refused"));
+        assert_eq!(e.fault.as_deref(), Some("route_requirements"));
         assert!(is_route_refusal(&e));
+        assert!(is_requirement_refusal(&e));
         assert!(should_advance(&e));
         assert!(e.retry_after_secs.is_none());
         assert!(e.upstream_status.is_none());
@@ -1221,6 +1227,15 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("content_policy"));
+
+        let busy = map_driver_error(
+            DriverError::RouteRefused(hermes_core_drivers::fault::RouteRefusal::busy("capacity")),
+            None,
+        );
+        assert_eq!(busy.fault.as_deref(), Some("route_busy"));
+        assert!(is_route_refusal(&busy));
+        assert!(!is_requirement_refusal(&busy));
+        assert!(should_advance(&busy));
     }
 
     #[test]

@@ -96,18 +96,22 @@ scheduling state and are not visible to platform models.
 - Whether an attempt advances is decided by the semantic `FailureClass` and its
   `Responsibility`, not by a single status-code rule. Only upstream
   responsibility advances (401/402/403/408/429, 5xx, transport, parse, capacity
-  and model-unavailable signals). A model content-policy refusal
-  (`model_refusal`, including a non-streaming 200 `refusal`/`content_filter`
-  response) also advances to the next candidate but does **not** cool down or
-  penalize the candidate; if every candidate refuses, the client receives the
-  gateway's `400 content_policy_violation` response. A **route-level candidate
-  refusal** (`route_refused`, e.g. a provider driver refusing the platform
-  model's dispatch before any upstream request) is treated like an unavailable
-  candidate: it advances to the next candidate, skips the rest of that provider
-  instance's credentials and models for the current request, and never cools
-  down or penalizes the instance. If every candidate is route-refused, the client
-  receives the gateway's availability error `503 no_available_upstream`, never
-  `content_policy_violation`. User responsibility
+  and model-unavailable signals). Candidate refusal is a two-kind contract at
+  the upstream-model boundary: `Busy` (capacity/rate/concurrency/unavailable)
+  and `Requirements` (driver admission or an instance guardrail hit) are
+  sibling kinds. Both mean "this upstream model refuses the platform model's
+  route", never "the user's Agent is rejected". Both advance immediately to
+  the next candidate, never retry the same rejected upstream model in the same
+  request, never wait or reorder the policy queue, and never cool down or
+  persist health. `Requirements` also skips the rest of that provider
+  instance's credentials, endpoints and upstream models for the current
+  request.
+  Instance guardrails are evaluated per candidate; an input or buffered-output
+  hit is a `Requirements` refusal, not a pre-route caller response (see
+  [GUARDRAILS.md](GUARDRAILS.md)). If every candidate refuses or is busy, the
+  client receives only `503 no_available_upstream`, never
+  `content_policy_violation`. A real upstream model content-policy refusal
+  (`model_refusal`) remains distinct and may fail over. User responsibility
   (context length, max tokens, unsupported parameter/feature/reasoning effort)
   and gateway responsibility (driver build/unsupported) terminate. Unclassified
   failures stay conservative and do not rematch. A streaming 200 response that

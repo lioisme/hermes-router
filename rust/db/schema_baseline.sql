@@ -3562,3 +3562,28 @@ CREATE TABLE provider_instance_guardrail_policies (
     policy_id            INTEGER NOT NULL REFERENCES guardrail_policies(id) ON DELETE RESTRICT,
     PRIMARY KEY (provider_instance_id, policy_id)
 );
+-- table guardrail_events（安全围栏只追加审计事件；仅元数据，不存原文）
+CREATE TABLE guardrail_events (
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    schema_version          INTEGER NOT NULL DEFAULT 1,
+    request_id              TEXT NOT NULL,
+    attempt_seq             INTEGER NOT NULL DEFAULT 0,
+    provider_instance_id    INTEGER NULL,
+    provider_instance_name  TEXT NOT NULL DEFAULT '',
+    upstream_model_id       INTEGER NULL,
+    upstream_model_name     TEXT NOT NULL DEFAULT '',
+    stage                   TEXT NOT NULL CHECK (stage IN ('input', 'output')),
+    action                  TEXT NOT NULL CHECK (action IN ('none', 'audit', 'block')),
+    outcome                 TEXT NOT NULL CHECK (outcome IN ('clear', 'audit', 'block', 'error')),
+    policies_json           TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(policies_json)),
+    findings_json           TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(findings_json)),
+    detail                  TEXT NOT NULL DEFAULT '',
+    elapsed_us              INTEGER NOT NULL DEFAULT 0,
+    created_at              INTEGER NOT NULL
+);
+-- index idx_guardrail_events_request
+CREATE INDEX idx_guardrail_events_request ON guardrail_events(request_id, id);
+-- index idx_guardrail_events_created
+CREATE INDEX idx_guardrail_events_created ON guardrail_events(created_at);
+-- index idx_guardrail_events_instance
+CREATE INDEX idx_guardrail_events_instance ON guardrail_events(provider_instance_id, created_at);

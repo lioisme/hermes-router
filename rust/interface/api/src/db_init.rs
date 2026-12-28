@@ -42,7 +42,8 @@ use crate::config::{Config, DbKind};
 /// 增 `proxy_url_cipher`(AAD 绑定实例行 id)与 `proxy_url_hint`(脱敏回显);
 /// `migrate` 在 37→38 后把存量 `config.proxy_url` 密封并从 config 移除。
 /// v39(2026-12-27):营销兑换码批次改归档软删,保留核销/发放/钱包历史。
-pub const SCHEMA_GENERATION: i64 = 39;
+/// v40(2026-12-28):安全围栏审计事件表;退役全局旧围栏设置。
+pub const SCHEMA_GENERATION: i64 = 40;
 
 /// 基线 schema + 一次性种子数据(全新安装的唯一建库事实源;禁手改,再生走转储工具)。
 pub const BASELINE_SQL: &str = include_str!("../../../db/schema_baseline.sql");
@@ -54,6 +55,7 @@ const UPGRADE_CHAIN: &[(i64, &str)] = &[
     (36, include_str!("db/upgrade_36_to_37.sql")),
     (37, include_str!("db/upgrade_37_to_38.sql")),
     (38, include_str!("db/upgrade_38_to_39.sql")),
+    (39, include_str!("db/upgrade_39_to_40.sql")),
 ];
 
 pub async fn init_pool(config: &Config) -> Result<SqlitePool, sqlx::Error> {
@@ -215,8 +217,6 @@ pub async fn ensure_schema_current(config: &Config) -> Result<(), sqlx::Error> {
     let mut conn =
         sqlx::SqliteConnection::connect_with(&baseline_connect_options(config, false)).await?;
     ensure_generation_matches(&mut conn).await?;
-    // 存量库补齐新增配置键（幂等 INSERT OR IGNORE，不覆盖管理员改值）。
-    seed_security_fence_settings(&mut conn).await?;
     conn.close().await?;
     Ok(())
 }
@@ -277,7 +277,6 @@ pub async fn migrate_existing_database(config: &Config) -> Result<(), sqlx::Erro
     seal_legacy_proxy_urls(&mut tx, &master_secret).await?;
     rebuild_error_registry_tx(&mut tx).await?;
     seed_builtin_guardrail_policies(&mut tx).await?;
-    migrate_legacy_security_fence(&mut tx).await?;
     tx.commit().await?;
     conn.close().await?;
     info!(generation = SCHEMA_GENERATION, "database upgraded");
@@ -446,36 +445,6 @@ pub async fn migration_status(config: &Config) -> Result<String, sqlx::Error> {
 }
 
 /// 代码派生种子(每启幂等重播;原 run_migrations 尾段原样迁移)。
-/// 安全围栏默认配置幂等补齐（只插入缺失键，不覆盖管理员已有配置）。
-/// 旧全局 Security fence 的实例布尔与规则迁移为实例绑定 core-safety 策略。
-async fn migrate_legacy_security_fence(
-    conn: &mut sqlx::SqliteConnection,
-) -> Result<(), sqlx::Error> {
-    let enabled: Option<String> = sqlx::query_scalar(
-        "SELECT value FROM system_settings WHERE key = 'security_fence_enabled'",
-    )
-    .fetch_optional(&mut *conn)
-    .await?;
-    if enabled.as_deref() != Some("true") {
-        return Ok(());
-    }
-    sqlx::query(
-        "INSERT OR IGNORE INTO provider_instance_guardrail_policies (provider_instance_id, policy_id) \
-         SELECT pi.id, gp.id FROM provider_instances pi \
-         JOIN guardrail_policies gp ON gp.policy_key = 'core-safety' \
-         WHERE json_valid(pi.config) AND COALESCE(json_extract(pi.config, '$.security_fence'), 0) = 1",
-    )
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "UPDATE provider_instances SET config = json_remove(config, '$.security_fence') \
-         WHERE json_valid(config) AND json_extract(config, '$.security_fence') IS NOT NULL",
-    )
-    .execute(&mut *conn)
-    .await?;
-    Ok(())
-}
-
 /// 内置护栏策略只由初始化/迁移写入（幂等，不覆盖管理员自定义副本）。
 async fn seed_builtin_guardrail_policies(
     conn: &mut sqlx::SqliteConnection,
@@ -522,56 +491,6 @@ async fn seed_builtin_guardrail_policies(
         .bind(description)
         .bind(json)
         .bind(now)
-        .bind(now)
-        .execute(&mut *conn)
-        .await?;
-    }
-    Ok(())
-}
-
-async fn seed_security_fence_settings(
-    conn: &mut sqlx::SqliteConnection,
-) -> Result<(), sqlx::Error> {
-    let rules = serde_json::to_string(&hermes_core_drivers::fence::default_rules())
-        .unwrap_or_else(|_| "[]".to_string());
-    let entries: [(&str, String); 8] = [
-        (
-            crate::db::settings::KEY_SECURITY_FENCE_ENABLED,
-            crate::db::settings::SECURITY_FENCE_ENABLED_DEFAULT.to_string(),
-        ),
-        (
-            crate::db::settings::KEY_SECURITY_FENCE_MALWARE,
-            crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT.to_string(),
-        ),
-        (
-            crate::db::settings::KEY_SECURITY_FENCE_FRAUD_ABUSE,
-            crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT.to_string(),
-        ),
-        (
-            crate::db::settings::KEY_SECURITY_FENCE_PROHIBITED_MATERIAL,
-            crate::db::settings::SECURITY_FENCE_RULE_GROUP_DEFAULT.to_string(),
-        ),
-        (
-            crate::db::settings::KEY_SECURITY_FENCE_DEFENSIVE_EXEMPT,
-            crate::db::settings::SECURITY_FENCE_DEFENSIVE_EXEMPT_DEFAULT.to_string(),
-        ),
-        (crate::db::settings::KEY_SECURITY_FENCE_RULES, rules),
-        (
-            crate::db::settings::KEY_SECURITY_FENCE_TEMPLATE_ZH,
-            hermes_core_drivers::fence::DEFAULT_TEMPLATE_ZH.to_string(),
-        ),
-        (
-            crate::db::settings::KEY_SECURITY_FENCE_TEMPLATE_EN,
-            hermes_core_drivers::fence::DEFAULT_TEMPLATE_EN.to_string(),
-        ),
-    ];
-    let now = hermes_core_primitives::time::now_epoch();
-    for (key, value) in entries {
-        sqlx::query(
-            "INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)",
-        )
-        .bind(key)
-        .bind(value)
         .bind(now)
         .execute(&mut *conn)
         .await?;
@@ -901,8 +820,6 @@ async fn run_startup_seeds(conn: &mut sqlx::SqliteConnection) -> Result<(), sqlx
             info!("response compression setting seeded (default on)");
         }
     }
-    // FENCE_V2/PASSIVE:安全围栏完整默认配置种子（管理员可全部改写）。
-    seed_security_fence_settings(conn).await?;
     // 邀请码必填种子(与 invite_enabled 分离;幂等,不覆盖管理员改值)
     {
         let seeded = sqlx::query(

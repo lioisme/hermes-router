@@ -224,16 +224,6 @@ fn validate_config(
     // UNHEXHEXIUM_V1 W6(令②):`website` 是底座保留键(驱动 form_schema 不再声明),
     // 必须显式放行;否则移除 custom 重复字段后所有驱动写官网都会 400。
     allowed.push("website");
-    // FENCE_V2:安全围栏实例开关（全驱动保留键，布尔；默认关闭，显式 true 才启用）。
-    allowed.push("security_fence");
-    if let Some(raw) = obj.get("security_fence") {
-        if !raw.is_boolean() {
-            return Err(
-                GatewayError::bad_request("config key 'security_fence' must be a boolean")
-                    .with_code("invalid_instance_config"),
-            );
-        }
-    }
     // UNBIQUADIUM_V1 D5(WO-122 令④):`website` = 底座保留键(官网参数,同
     // base_url「像 Base URL 一样的参数」业主口径,实例级自定义入口)。形态校验
     // 复用 `driver_website_invalid`(COPERNICIUM 注册行,写路径唯一遗留发射点;

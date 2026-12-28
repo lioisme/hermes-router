@@ -107,15 +107,6 @@ fn code_defined_keys() -> BTreeSet<&'static str> {
     out.insert(gw::KEY_TOPUP_ENABLED);
     out.insert(gw::KEY_WITHDRAW_ENABLED);
     out.insert(gw::KEY_WALLET_HOLD_ENABLED);
-    // FENCE_V2:公共安全围栏四键
-    out.insert(gw::KEY_SECURITY_FENCE_ENABLED);
-    out.insert(gw::KEY_SECURITY_FENCE_MALWARE);
-    out.insert(gw::KEY_SECURITY_FENCE_FRAUD_ABUSE);
-    out.insert(gw::KEY_SECURITY_FENCE_PROHIBITED_MATERIAL);
-    out.insert(gw::KEY_SECURITY_FENCE_DEFENSIVE_EXEMPT);
-    out.insert(gw::KEY_SECURITY_FENCE_RULES);
-    out.insert(gw::KEY_SECURITY_FENCE_TEMPLATE_ZH);
-    out.insert(gw::KEY_SECURITY_FENCE_TEMPLATE_EN);
     out
 }
 

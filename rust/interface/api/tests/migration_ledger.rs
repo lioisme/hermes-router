@@ -84,6 +84,7 @@ async fn downgrade_to_gen_36_shape(pool: &DbPool) {
         ALTER TABLE provider_instances DROP COLUMN proxy_url_cipher;
         ALTER TABLE provider_instances DROP COLUMN proxy_url_hint;
         ALTER TABLE gift_code_batches DROP COLUMN deleted_at;
+        DROP TABLE IF EXISTS guardrail_events;
         DROP TABLE IF EXISTS provider_instance_guardrail_policies;
         DROP TABLE IF EXISTS guardrail_policies;
         ALTER TABLE channel_credentials DROP COLUMN max_concurrency;
@@ -175,6 +176,7 @@ async fn upgrade_35_to_36_allows_duplicate_legacy_redeem_refs() {
             "would upgrade schema generation 36 -> 37".to_string(),
             "would upgrade schema generation 37 -> 38".to_string(),
             "would upgrade schema generation 38 -> 39".to_string(),
+            "would upgrade schema generation 39 -> 40".to_string(),
         ]
     );
     assert_eq!(db_init::database_generation(&cfg).await.unwrap(), 35);
@@ -241,7 +243,8 @@ async fn upgrade_37_to_38_reads_persisted_master_secret_file() {
         "ALTER TABLE provider_instances DROP COLUMN proxy_url_cipher;
          ALTER TABLE provider_instances DROP COLUMN proxy_url_hint;
          ALTER TABLE gift_code_batches DROP COLUMN deleted_at;
-         DROP TABLE IF EXISTS provider_instance_guardrail_policies;
+         DROP TABLE IF EXISTS guardrail_events;
+        DROP TABLE IF EXISTS provider_instance_guardrail_policies;
          DROP TABLE IF EXISTS guardrail_policies;
          ALTER TABLE channel_credentials DROP COLUMN max_concurrency;
          ALTER TABLE channel_credentials DROP COLUMN rpm;
@@ -267,6 +270,7 @@ async fn upgrade_37_to_38_reads_persisted_master_secret_file() {
         vec![
             "would upgrade schema generation 37 -> 38".to_string(),
             "would upgrade schema generation 38 -> 39".to_string(),
+            "would upgrade schema generation 39 -> 40".to_string(),
         ]
     );
     assert_eq!(db_init::database_generation(&cfg).await.unwrap(), 37);
@@ -384,6 +388,7 @@ async fn upgrade_36_to_37_folds_policies_onto_their_owners() {
             "would upgrade schema generation 36 -> 37".to_string(),
             "would upgrade schema generation 37 -> 38".to_string(),
             "would upgrade schema generation 38 -> 39".to_string(),
+            "would upgrade schema generation 39 -> 40".to_string(),
         ]
     );
     assert_eq!(db_init::database_generation(&cfg).await.unwrap(), 36);
@@ -458,7 +463,8 @@ async fn upgrade_37_to_38_seals_legacy_proxy_url() {
         "ALTER TABLE provider_instances DROP COLUMN proxy_url_cipher;
          ALTER TABLE provider_instances DROP COLUMN proxy_url_hint;
          ALTER TABLE gift_code_batches DROP COLUMN deleted_at;
-         DROP TABLE IF EXISTS provider_instance_guardrail_policies;
+         DROP TABLE IF EXISTS guardrail_events;
+        DROP TABLE IF EXISTS provider_instance_guardrail_policies;
          DROP TABLE IF EXISTS guardrail_policies;
          ALTER TABLE channel_credentials DROP COLUMN max_concurrency;
          ALTER TABLE channel_credentials DROP COLUMN rpm;
@@ -535,7 +541,8 @@ async fn upgrade_37_to_38_refuses_without_master_key_when_legacy_proxy_exists() 
         "ALTER TABLE provider_instances DROP COLUMN proxy_url_cipher;
          ALTER TABLE provider_instances DROP COLUMN proxy_url_hint;
          ALTER TABLE gift_code_batches DROP COLUMN deleted_at;
-         DROP TABLE IF EXISTS provider_instance_guardrail_policies;
+         DROP TABLE IF EXISTS guardrail_events;
+        DROP TABLE IF EXISTS provider_instance_guardrail_policies;
          DROP TABLE IF EXISTS guardrail_policies;
          ALTER TABLE channel_credentials DROP COLUMN max_concurrency;
          ALTER TABLE channel_credentials DROP COLUMN rpm;

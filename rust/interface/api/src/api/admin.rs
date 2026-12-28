@@ -5729,7 +5729,8 @@ fn is_valid_failure_class(s: &str) -> bool {
         F::Billing,
         F::UpstreamRejected,
         F::ModelRefusal,
-        F::RouteRefused,
+        F::RouteBusy,
+        F::RouteRequirements,
     ]
     .iter()
     .any(|c| c.as_str() == s)

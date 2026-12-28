@@ -59,12 +59,12 @@ and produce misleading failures.
 ## Database schema
 
 - The only schema source is `rust/db/schema_baseline.sql`; `SCHEMA_GENERATION`
-  in `rust/interface/api/src/db_init.rs` is `39`.
+  in `rust/interface/api/src/db_init.rs` is `40`.
 - An empty database is created from the baseline with `hermes-router migrate`.
-  Supported data upgrades are the chain 35→36→37→38→39 (35→36 removes
+  Supported data upgrades are the chain 35→36→37→38→39→40 (35→36 removes
   hold/outbox/ledger/health storage and adds wallet statement anchors; 36→37 moves
   routing and credential policies onto the rows that use them, adds explicit route
-  order and credential scheduling columns, and retires `routing_policies`; 38→39 adds guardrail tables, credential limits and batch archive state; 37→38
+  order and credential scheduling columns, and retires `routing_policies`; 38→39 adds guardrail tables, credential limits and batch archive state; 39→40 adds guardrail audit events and retires the legacy global security-fence settings; 37→38
   encrypts the provider egress proxy into `provider_instances.proxy_url_cipher`
   and seals legacy `config.proxy_url` values). The
   server startup itself never writes seeds, repairs or migrations.

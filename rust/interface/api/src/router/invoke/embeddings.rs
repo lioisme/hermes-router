@@ -174,8 +174,8 @@ impl ModelInvoker {
                 self.inflight.clone(),
                 vm.id,
                 0,
-                Duration::from_millis(capacity_snapshot.capacity_queue_wait_ms as u64),
-                capacity_snapshot.capacity_queue_max_waiters as usize,
+                Duration::ZERO,
+                0,
                 capacity_generation,
             )
             .await

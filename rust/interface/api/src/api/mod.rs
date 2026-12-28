@@ -8,8 +8,8 @@ pub mod announcements;
 pub mod balance;
 pub mod catalog;
 pub(crate) mod events;
-pub mod fence_response;
 pub mod gateway;
+pub(crate) mod guardrail_runtime;
 pub mod ingress_lines;
 pub mod keys;
 // WO-164 令⑦:隐私政策/服务条款(公开只读启用页 + 管理读写)

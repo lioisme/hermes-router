@@ -42,16 +42,35 @@ for host-injected classifiers.
 
 ## Enforcement
 
-For an inference request, the gateway resolves the policies selected by the
-provider instances reachable from the platform model and evaluates the request
-text at the `input` stage before an upstream call. An input block returns a
-protocol-native refusal without an upstream call or caller charge. Findings are logged as
-metadata (category, severity, action, rule id), never as evaluated text.
-Invalid stored policy fails closed. Non-streaming responses and buffered
-streaming responses are evaluated at the `output` stage before delivery; when
-output policies are selected, the upstream stream is buffered so no partial
-violating content reaches the caller. Tool-call arguments and tool results are
-included in the evaluated content.
+Policies are evaluated **per candidate provider instance** while the platform
+model walks its route policy. There is no reachable-instance union and no
+pre-route global gate: an instance with no bound policy performs no evaluation,
+no buffering and writes no guardrail event. A hit is a route-level
+`Requirements` refusal by that upstream candidate; the platform model advances
+to the next candidate. If every candidate refuses, the client receives the
+gateway availability error `503 no_available_upstream`, never a content-policy
+refusal of the caller's Agent.
+
+The `input` stage runs before that candidate's upstream call. `block` refuses
+the candidate without an upstream request or caller charge; `audit` records the
+finding and continues. Invalid stored policy config fails closed only for that
+instance. The `output` stage runs before the candidate's response is committed:
+non-streaming responses and streams with output rules are buffered completely
+before evaluation, so a blocked output is another candidate `Requirements`
+refusal (eligible for failover) and no partial violating content, success
+record or caller charge leaks out. Candidates without output rules stream
+through without buffering. An `audit` action still records metadata and
+delivers the response.
+
+Findings are written to the append-only `guardrail_events` table with request
+id, candidate attempt, provider instance/upstream model snapshots, stage,
+action/outcome, policy id/revision, rule/category/severity metadata, elapsed
+time and UTC timestamp. Prompt/response text, tool arguments and secrets are
+never stored. Administrators query `/api/v1/admin/guardrail-logs`, inspect an
+event, or replay a request timeline (guardrail events plus routing decisions)
+from the guardrail console page. Replay reconstructs the recorded decision
+chain; it does not re-evaluate original content. The log API exposes no update
+or delete operations.
 
 The current generation covers text/tool content; binary media payloads are not
 semantically inspected and are not represented as covered by rule detectors.
